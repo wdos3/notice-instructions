@@ -6,11 +6,11 @@ import {
   resultSchema,
   type Analysis,
   type AnalysisResult,
-} from '../shared/schema';
-import { loadConfig, type AppConfig } from './config';
-import { calculateCost, readUsage } from './cost';
-import { AppError, providerError } from './errors';
-import type { ValidatedImage } from './image';
+} from '../shared/schema.js';
+import { loadConfig, type AppConfig } from './config.js';
+import { calculateCost, readUsage } from './cost.js';
+import { AppError, providerError } from './errors.js';
+import type { ValidatedImage } from './image.js';
 
 export interface ProviderRequest {
   model: string;

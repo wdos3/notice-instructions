@@ -8,7 +8,7 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { demos } from '../shared/fixtures';
+import { demos } from '../shared/fixtures.js';
 import {
   comparisonSchema,
   configSchema,
@@ -16,11 +16,11 @@ import {
   normalizeAnalysis,
   resultSchema,
   type AnalysisResult,
-} from '../shared/schema';
-import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer';
-import type { AppConfig } from './config';
-import { AppError, providerError } from './errors';
-import { validateImage } from './image';
+} from '../shared/schema.js';
+import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer.js';
+import type { AppConfig } from './config.js';
+import { AppError, providerError } from './errors.js';
+import { validateImage } from './image.js';
 
 export interface AppOptions {
   config: AppConfig;

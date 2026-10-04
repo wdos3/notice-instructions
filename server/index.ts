@@ -1,8 +1,8 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './app';
-import { loadConfig } from './config';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

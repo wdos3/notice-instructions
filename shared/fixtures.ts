@@ -3,7 +3,7 @@ import {
   normalizeAnalysis,
   type Analysis,
   type Fact,
-} from './schema';
+} from './schema.js';
 
 export function fact(text: string, source_quote: string): Fact {
   return { text, source_quote, certainty: 'confirmed', reason: null };

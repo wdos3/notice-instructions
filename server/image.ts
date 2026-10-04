@@ -1,6 +1,6 @@
 import sharp from 'sharp';
-import { AppError } from './errors';
-import type { AppConfig } from './config';
+import { AppError } from './errors.js';
+import type { AppConfig } from './config.js';
 
 export interface ValidatedImage {
   bytes: Buffer;

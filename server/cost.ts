@@ -1,4 +1,4 @@
-import type { ModelPricing } from './config';
+import type { ModelPricing } from './config.js';
 
 export interface TokenUsage {
   inputTokens: number | null;
