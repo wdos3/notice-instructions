@@ -1,0 +1,255 @@
+# Notice Instructions
+
+A research prototype that turns photographs of Korean notices into simple English instructions for international students. It identifies what the reader needs to do, puts those actions in a useful order, and keeps deadlines, eligibility, documents, benefits, warnings, and contact details beside the flow.
+
+The product is an instruction aid. A translated copy of the poster is not its main output. For example, a recruitment poster can become **Check eligibility → Form a team → Prepare documents → Submit**, with the supported deadline and requirements shown separately.
+
+## Architecture
+
+```text
+JPG / PNG / WEBP image from upload or camera
+    ↓
+Browser: preserve smaller originals; prepare oversized photos locally
+    ↓
+Express: bounded in-memory upload and image validation
+    ↓
+OpenAI Responses API: original image + extraction instructions
+    ↓
+Strict structured JSON
+    ↓
+Shared Zod validation and conservative normalization
+    ↓
+React components + CSS + SVG icons
+    ↓
+English instruction flow and supporting cards
+```
+
+The OpenAI call runs on the server. It receives the image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
+
+The primary pipeline has no mandatory OCR step or separate translation service. The API receives document pixels directly, not OCR text. Server image decoding validates the upload. An OCR fallback could later be added behind the analyzer interface without changing the renderer or schema.
+
+## Local setup
+
+Use Node.js 24 LTS. Vite requires Node 20.19+ or 22.12+; the bundled test environment is best run on Node 24. Install dependencies from this directory:
+
+```powershell
+npm.cmd install
+Copy-Item .env.example .env
+npm.cmd run dev
+```
+
+On platforms without PowerShell, copy `.env.example` to `.env` using the normal file command and use `npm` in place of `npm.cmd`.
+
+Open [http://localhost:5178](http://localhost:5178). Vite serves the frontend on port 5178 and proxies `/api` to the Express server on port 3018. Keep both processes running; `npm run dev` starts them together.
+
+The synthetic demos work without an API key. Live image analysis requires server configuration.
+
+### OpenAI configuration
+
+Create an API key in the [OpenAI API platform](https://platform.openai.com/api-keys) and configure it in the local `.env` file or your hosting environment:
+
+```dotenv
+OPENAI_API_KEY=your-server-api-key
+OPENAI_MODEL=your-chosen-model-id
+```
+
+Both values stay on the server. Never put the key in a `VITE_` variable, a frontend source file, a screenshot, or a committed environment file. `.env.example` contains configuration names and safe placeholders, not a real key.
+
+Choose a model that your OpenAI account can access and whose current documentation supports both image input and Structured Outputs. `OPENAI_MODEL` is explicit: the application does not silently choose a model or infer capabilities from its name. A configured model can still be unavailable or incompatible; the API failure is handled as an analysis error.
+
+The implementation uses the current official JavaScript SDK, Responses API image input, and structured output parsing. Consult the official [image understanding guide](https://developers.openai.com/api/docs/guides/images-vision), [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs), and [model catalog](https://developers.openai.com/api/docs/models) when selecting a model. API availability and prices can change independently of this prototype.
+
+### Environment variables
+
+| Variable                               | Default    | Meaning                                                                                                                                        |
+| -------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`                       | Unset      | Server API key; required for live analysis.                                                                                                    |
+| `OPENAI_MODEL`                         | Unset      | Explicit model ID; required for live analysis.                                                                                                 |
+| `PORT`                                 | `3018`     | Express server port; the development Vite proxy also uses 3018.                                                                                |
+| `OPENAI_IMAGE_DETAIL`                  | `auto`     | API image detail: `auto`, `low`, `high`, or `original`; use only settings supported by the selected model.                                     |
+| `OPENAI_TIMEOUT_MS`                    | `90000`    | Timeout per model request.                                                                                                                     |
+| `OPENAI_MAX_OUTPUT_TOKENS`             | `10000`    | Output-token limit; an incomplete response is rejected.                                                                                        |
+| `SUPPORTED_DOCUMENT_LANGUAGES`         | `ko,en`    | Comma-separated supported source-language codes. Output stays English.                                                                         |
+| `MAX_IMAGE_BYTES`                      | `26214400` | Maximum source-file size accepted by the UI and server: 25 MiB. The browser prepares files above the separate 4,000,000-byte transport target. |
+| `MAX_IMAGE_PIXELS`                     | `60000000` | Maximum decoded width × height: 60 megapixels.                                                                                                 |
+| `RATE_LIMIT_WINDOW_MS`                 | `60000`    | Analysis rate-limit window.                                                                                                                    |
+| `RATE_LIMIT_REQUESTS`                  | `10`       | Maximum analysis/comparison requests per client in that window.                                                                                |
+| `MAX_CONCURRENT_ANALYSES`              | `2`        | Maximum simultaneous upload/analysis requests per server process; a comparison runs up to three model calls within one request.                |
+| `DEBUG_PANEL_ENABLED`                  | `false`    | Show the optional developer details panel.                                                                                                     |
+| `MODEL_COMPARISON_ENABLED`             | `false`    | Enable developer model comparison.                                                                                                             |
+| `COMPARISON_MODELS`                    | Empty      | Comma-separated allowlist of two or three model IDs when comparison is enabled.                                                                |
+| `MODEL_INPUT_PRICE_PER_MILLION`        | Unset      | Input price for `OPENAI_MODEL`, in USD per million tokens.                                                                                     |
+| `MODEL_OUTPUT_PRICE_PER_MILLION`       | Unset      | Output price for `OPENAI_MODEL`, in USD per million tokens.                                                                                    |
+| `MODEL_CACHED_INPUT_PRICE_PER_MILLION` | Unset      | Cached-input price for `OPENAI_MODEL`, needed when cached tokens are reported.                                                                 |
+| `MODEL_PRICING_JSON`                   | Unset      | Per-model pricing map for comparisons; overrides matching default-model prices.                                                                |
+
+Boolean flags accept `true` or `false`. Limits must be positive integers; prices must be finite nonnegative numbers. Invalid configuration fails at startup instead of silently ignoring mistakes. If you change `PORT` during development, update the proxy target in `vite.config.ts` to match. Expanding the language list permits experiments; it does not establish the chosen model's accuracy in that language.
+
+## Using the application
+
+1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
+2. Inspect the preview before selecting **Generate Instructions**.
+3. Read the numbered action flow and relevant supporting cards.
+4. Check the visible uncertainty warnings before acting on important details.
+5. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
+
+The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; your selected theme is saved locally, without saving document content.
+
+**Take Photo** uses a native file input with `capture="environment"`, requesting the rear camera on supporting mobile browsers. Browser and device support determine whether a camera or file chooser opens. Upload and drag/drop remain available. JPG/JPEG, PNG, and WEBP are supported; HEIC files need conversion to a supported format.
+
+Phone photographs are normal input. The model is instructed to work with legible regions despite an angle, perspective, uneven lighting, glare, shadows, or background clutter. Useful partial content is retained and genuinely unreadable details remain uncertain. The app does not reconstruct hidden text from context. Take a closer, sharper photograph when important small text cannot be read.
+
+Images at or below **4,000,000 bytes** keep their original bytes. Larger files, up to the configured 25 MiB source cap, are prepared on your device before upload. The browser first tries full-resolution JPEG copies with bounded quality settings. If needed, it reduces dimensions without taking an originally larger image below a 2400-pixel long edge. If a usable copy still does not fit, it asks for a closer crop or smaller source. This preparation can affect tiny text; review the result against the retained original. It does not decode QR codes, run OCR, or upload the source to a separate image service.
+
+**Cancel** stops waiting for the result in the browser. It does not guarantee cancellation of a provider request that has already begun, and that request may still incur an API charge.
+
+The three built-in demos represent a university research recruitment poster, a scholarship notice, and an event/application announcement. Their images and JSON are synthetic fixtures. Loading a demo does not analyze an arbitrary uploaded image and does not measure a real model's accuracy.
+
+## Structured data and source transparency
+
+`shared/schema.ts` is the authoritative schema shared by the server and frontend. Top-level fields include:
+
+| Field                                               | Purpose                                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                      |
+| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                          |
+| `quality`                                           | Assessment and readable-image limitations.                                                       |
+| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts. |
+| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                |
+| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                          |
+| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                  |
+| `contact`                                           | Nullable department, phone, email, and website facts.                                            |
+| `extracted_information`                             | Readable English information with original-language evidence.                                    |
+| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                     |
+
+All schema keys are required for strict Structured Outputs. A section that does not exist uses an empty array; an absent contact or scalar value uses `null` where the schema permits it. The UI omits empty sections.
+
+An evidence-bearing fact has this shape:
+
+```json
+{
+  "text": "Submit the application and research plan.",
+  "source_quote": "신청서 및 연구계획서 제출",
+  "certainty": "confirmed",
+  "reason": null
+}
+```
+
+An action also has `step`, `title`, `instruction`, an allowlisted `icon`, `importance`, and one or more `source_quotes`. An uncertain value must remain marked `uncertain`, with its ambiguity explained. Deadline `start` and `end` use complete `YYYY-MM-DD` dates or `null`; calendar validity and forward ranges are checked. Times and exact wording stay in `display_text`. Missing year or time information must not be guessed.
+
+The analyzer explicitly instructs the model to avoid invented dates, money, eligibility, documents, procedures, locations, and contact details. Validation rejects unknown keys, invalid enums, missing fields, malformed JSON, and oversized strings/collections. Normalization makes step numbers sequential and surfaces uncertain facts and image-quality issues as warnings. The renderer keeps uncertain details visible for inspection and excludes them from confident instruction cards.
+
+These measures protect the data contract; they do not prove that the model read the photograph correctly. A plausible source excerpt can itself be a model error. Always compare important details with the original notice, and evaluate factual accuracy separately from schema validity.
+
+QR codes are ignored. The application does not scan or follow their destinations, and the model is instructed not to create facts or action steps from QR payloads. An ordinary URL or text printed independently of a QR code may still be extracted when readable and source-supported.
+
+## Visualization
+
+Reusable React components render the instruction flow, step cards, deadlines, eligibility, requirements, document checklists, benefits, warnings, and contact details. Only populated sections appear. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
+
+The flow uses a horizontal layout with arrows on larger screens and a vertical layout on phones. Cards wrap long text, emphasize critical information, and expose uncertainty without turning it into a definite instruction. Original-image and extracted-information views preserve a path back to the source.
+
+## Pricing and research configuration
+
+Token usage comes from the API response. Image token usage is included in the provider's reported input usage; the application does not estimate image tokens from dimensions.
+
+Prices are configuration values in US dollars per million tokens:
+
+```dotenv
+MODEL_INPUT_PRICE_PER_MILLION=
+MODEL_OUTPUT_PRICE_PER_MILLION=
+```
+
+Set them from the current [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) for the model being tested. The cost is an estimate computed from reported usage and configured prices. Missing usage or pricing is shown as unavailable rather than as zero. If the response reports cached input tokens, configure the cached-input rate too; the application will not silently charge those tokens at a guessed rate.
+
+The optional developer panel shows the reported model, processing duration, input/output tokens, estimated cost, schema validation status, and whether uncertainty was detected. It is disabled by default. Model comparison is also an explicitly enabled developer feature with a server-side allowlist; normal users do not get an unrestricted model selector.
+
+For example, enable comparison with actual compatible model IDs that your account can use:
+
+```dotenv
+DEBUG_PANEL_ENABLED=true
+MODEL_COMPARISON_ENABLED=true
+COMPARISON_MODELS=your-model-a,your-model-b
+```
+
+Use `MODEL_PRICING_JSON` for multiple models. Its shape is `{"your-model-a":{"input":RATE,"output":RATE,"cached_input":RATE}}`; replace `RATE` with each model's actual numeric price. `cached_input` is optional only when cached usage is zero. This map is server configuration and is not passed to the model.
+
+Switching `OPENAI_MODEL` lets you analyze the same photograph with cheaper and more capable compatible models without source changes. Restart the server after changing configuration. Compare factual accuracy, actionable coverage, omissions, uncertainty, latency, and cost; valid JSON alone is not a measure of document understanding. Side-by-side comparison makes separate API calls and can incur a charge for each model, including partial failures after work has begun.
+
+## Privacy and security
+
+- Uploads are validated using MIME type, file signature, and image decoding. A filename extension alone is insufficient.
+- File-size and decoded-pixel limits bound accepted images. The API analysis endpoint is rate limited.
+- Source photographs, prepared upload copies, and model results remain in browser/server memory and are not permanently saved by default.
+- The application does not log image contents, extracted text, prompts, or API keys.
+- OpenAI requests use `store: false`. This controls response storage; it does **not** guarantee zero provider retention. Review the official [API data controls](https://developers.openai.com/api/docs/guides/your-data) for your account and use case.
+- Live analysis sends the original image or its prepared copy to OpenAI, including visible personal information. Original bytes may contain image metadata. Obtain permission when needed and avoid uploading sensitive documents unnecessarily.
+- The frontend renders text safely, and contact links are restricted to supported safe formats.
+
+The prototype has no image/output persistence option or research database. If an experiment needs retained artifacts, implement explicit consent, access control, retention limits, and a documented storage design before adding persistence.
+
+## Errors and limitations
+
+### Invalid API key
+
+An `API_INVALID_KEY` error means OpenAI rejected the credential with `401 invalid_api_key`. Replace `OPENAI_API_KEY` in the server `.env` with a valid key from the [OpenAI Platform API keys page](https://platform.openai.com/api-keys), save the file, and restart the server. Keep the key in server configuration; do not paste it into chat or frontend code. A key being present only means configuration is loaded, not that OpenAI has authenticated it.
+
+Permission errors are reported separately. A restricted key must allow the Responses API endpoint, and the associated project must have access to the selected model. See the official [API error guide](https://developers.openai.com/api/docs/guides/error-codes). Model compatibility and account access are separate checks.
+
+The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, malformed/refused model output, unreadable or non-document images, unsupported language, rate limiting, network failure, and server failure. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
+
+Korean and English notices are the intended scope. Small text, glare, shadows, dense tables, seals, handwriting, and strong perspective distortion can still defeat a multimodal model. The prototype cannot guarantee complete extraction or hallucination-free instructions. No inference supplies missing years, deadlines, amounts, or submission procedures.
+
+This is a research prototype, not a production service. A public deployment needs an appropriate authentication/abuse-control strategy, monitoring without document content, and operational limits. The in-memory rate limiter and concurrency guard are per server process or warm function instance. They do not enforce a global API budget across Vercel instances. There is no cross-instance rate-limit store or automatic OCR fallback.
+
+The local server binds to `127.0.0.1`. Vercel uses the separate exported Express application rather than this local listener.
+
+## GitHub and Vercel deployment
+
+The repository includes a Vercel configuration; inclusion of that configuration is not proof of a completed deployment. See `IMPLEMENTATION_STATUS.md` for verified repository/deployment URLs and checks.
+
+1. Push the reviewed source to GitHub. Keep `.env`, local secrets, uploaded photographs, generated model outputs, and private test artifacts excluded. A private repository is the default for this prototype.
+2. Import the repository into Vercel with the **Vite** framework, `npm run build` as the build command, and `dist` as the output directory.
+3. Add `OPENAI_API_KEY` and an explicitly selected `OPENAI_MODEL` in Vercel's server environment settings. Add pricing only when current rates are known. Keep debug and comparison flags disabled for the ordinary interface.
+4. Deploy, then verify `/`, `/api/health`, `/api/config`, synthetic demos, their SVG assets, mobile layout, theme switching, and error handling. A successful live OpenAI call is a separate check; a configured key can still be invalid or lack model access.
+
+`api/index.ts` exports one cached Express application per warm Node function instance. `vercel.json` serves the Vite build as static assets and rewrites `/api/:path*` to that handler. It enables Fluid compute, configures a 120-second function, and requests the `icn1` region. Verify availability of these settings for the Vercel account and plan. The hosted handler trusts one Vercel proxy hop for client-IP rate limiting; the local server does not trust forwarded headers.
+
+Vercel Functions have a **4.5 MB request/response body limit**, including multipart overhead. The browser's 4,000,000-byte target leaves headroom; the configured source cap does not raise Vercel's platform limit. Direct API clients must also stay below the platform limit. An oversized platform request can be rejected before the application returns its usual JSON error. See the official [Vercel Function limits](https://vercel.com/docs/functions/limitations) and [function duration configuration](https://vercel.com/docs/functions/configuring-functions/duration).
+
+The 120-second function limit leaves room for image decoding and result validation around the default 90-second provider timeout. If you change those settings, keep the function duration longer than the expected complete request. Sharp requires the Node runtime; do not move this handler to the Edge runtime. Static assets use Vercel's output directory rather than relying on Express static serving.
+
+## Development and verification
+
+```powershell
+npm.cmd run format:check
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run test:e2e
+npm.cmd run build
+npm.cmd start
+```
+
+`npm run format` applies Prettier formatting. The production build type-checks the application and creates the Vite frontend in `dist`. `npm start` runs the TypeScript Express server and serves the built frontend on [http://localhost:3018](http://localhost:3018). Build first before using this production mode. This prototype uses `tsx` at runtime, so deployment must retain its runtime tooling.
+
+Unit and component tests use synthetic fixtures and injected API mocks to exercise schema failures, optional sections, source content, uncertainty, long instructions, upload validation, error handling, and cost calculations without spending API credits. Playwright exercises the app in a browser, including mobile layout. If Playwright has no browser installed, install Chromium with `npx.cmd playwright install chromium` before running its suite.
+
+Automated SDK mocks and synthetic demos verify behavior and request construction. They do not establish a successful paid API call or real phone-photo accuracy. Consult `IMPLEMENTATION_STATUS.md` for the actual checks performed, remaining limitations, and whether live-model testing was possible.
+
+## Project structure
+
+```text
+shared/                   Strict schema, normalization, synthetic fixtures
+server/                   Configuration, image validation, analyzer, API
+src/                      React upload workflow and deterministic renderer
+api/                      Vercel Node handler
+tests/                    Browser smoke tests
+vercel.json               Static build, API routing, and function limits
+IMPLEMENTATION_PLAN.md    Design and acceptance plan
+IMPLEMENTATION_STATUS.md Verified state and remaining work
+```
+
+The analyzer is the boundary for model experiments; keep provider calls there and retain the shared result contract. Add renderer features as deterministic components based on supported fields, rather than asking a model to generate HTML, SVG, or a final diagram.
+
+`server/analyzer.ts` exports `analyzeDocument(image, model)` and `createDocumentAnalyzer(config, provider?)`. The former is a simple experiment entrypoint; use the factory to reuse one SDK client across repeated runs. A `ValidatedImage` contains the original `Buffer`, validated MIME, width, and height. Call `validateImage` first, then pass the validated image and an explicitly selected model to the analyzer. Tests inject an `AnalysisProvider` rather than contacting OpenAI. SDK automatic retries are disabled to avoid unexpected duplicate analysis charges.

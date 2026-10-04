@@ -1,0 +1,146 @@
+import { ZodError, type ZodType } from 'zod';
+import { prepareImageUpload } from './imageUpload';
+import {
+  configSchema,
+  demoSummarySchema,
+  resultSchema,
+  comparisonSchema,
+  normalizeAnalysis,
+  type AnalysisResult,
+  type ComparisonResult,
+} from '../shared/schema';
+
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string,
+  ) {
+    super(message);
+    this.name = 'RequestError';
+  }
+}
+
+async function request<T>(
+  url: string,
+  schema: ZodType<T>,
+  init: RequestInit = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError')
+      throw error;
+    throw new RequestError(
+      'We couldn’t connect to the server. Check your connection and try again.',
+      'NETWORK_ERROR',
+    );
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new RequestError(
+      'The server returned an unreadable response. Please try again.',
+      'INVALID_RESPONSE',
+    );
+  }
+  if (!response.ok) {
+    const error = (
+      body as { error?: { message?: unknown; code?: unknown } } | null
+    )?.error;
+    throw new RequestError(
+      typeof error?.message === 'string'
+        ? error.message
+        : 'Something went wrong on the server. Please try again.',
+      typeof error?.code === 'string' ? error.code : 'SERVER_ERROR',
+    );
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new RequestError(
+      'The instructions could not be validated. Please try again or use a clearer photo.',
+      'INVALID_RESPONSE',
+    );
+  }
+  return parsed.data;
+}
+
+function normalizedResult(result: AnalysisResult): AnalysisResult {
+  if (result.analysis.status !== 'readable') {
+    throw new RequestError(
+      'We couldn’t reliably read this notice. Try a closer photo with less glare.',
+      result.analysis.status,
+    );
+  }
+  try {
+    return { ...result, analysis: normalizeAnalysis(result.analysis) };
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    throw new RequestError(
+      'The instructions could not be validated. Please try again or use a clearer photo.',
+      'INVALID_RESPONSE',
+    );
+  }
+}
+
+export const loadConfig = (signal: AbortSignal) =>
+  request('/api/config', configSchema, { signal });
+export const loadDemos = (signal: AbortSignal) =>
+  request('/api/demos', demoSummarySchema.array(), { signal });
+export async function loadDemo(id: string, signal: AbortSignal) {
+  return normalizedResult(
+    await request(`/api/demo/${encodeURIComponent(id)}`, resultSchema, {
+      method: 'POST',
+      signal,
+    }),
+  );
+}
+export async function analyzeImage(
+  file: File,
+  signal: AbortSignal,
+  model?: string,
+) {
+  const body = new FormData();
+  body.append('image', await prepareImageUpload(file, signal));
+  if (model) body.append('model', model);
+  return normalizedResult(
+    await request('/api/analyze', resultSchema, {
+      method: 'POST',
+      body,
+      signal,
+    }),
+  );
+}
+export async function compareImage(
+  file: File,
+  signal: AbortSignal,
+): Promise<ComparisonResult> {
+  const body = new FormData();
+  body.append('image', await prepareImageUpload(file, signal));
+  const comparison = await request('/api/compare', comparisonSchema, {
+    method: 'POST',
+    body,
+    signal,
+  });
+  return {
+    results: comparison.results.map((entry) => {
+      if (!entry.result) return entry;
+      try {
+        return { ...entry, result: normalizedResult(entry.result) };
+      } catch (error) {
+        return {
+          ...entry,
+          result: null,
+          error: {
+            code: 'UNREADABLE_RESULT',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'This result could not be read.',
+          },
+        };
+      }
+    }),
+  };
+}

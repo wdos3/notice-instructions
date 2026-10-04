@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
+<rect width="900" height="1200" fill="#eff5f8"/><rect x="42" y="42" width="816" height="1116" rx="10" fill="white" stroke="#b4c9de" stroke-width="3"/>
+<g font-family="Malgun Gothic, Noto Sans KR, sans-serif" fill="#1e3b59">
+<text x="80" y="104" font-size="22">SYNTHETIC DEMONSTRATION · Example University</text>
+<text x="80" y="186" font-size="44" font-weight="bold">유학생 환영 행사 참가 신청</text>
+<path d="M80 222H820" stroke="#477dac" stroke-width="5"/>
+<g font-size="29">
+<text x="80" y="290">대상: 유학생</text>
+<text x="80" y="370">온라인 신청서 작성</text>
+<text x="80" y="450">신청 마감: 2026년 10월 8일</text>
+<text x="80" y="530">행사: 2026년 10월 12일 14:00</text>
+<text x="80" y="610">장소: 학생회관 201호</text>
+<text x="80" y="690">선착순 40명</text>
+<text x="80" y="770">참가비 무료</text>
+<text x="80" y="850">문의: 국제교류팀</text>
+<text x="80" y="920">international@example.edu</text>
+<text x="80" y="990">https://example.edu/welcome</text>
+</g><text x="80" y="1120" font-size="20">Illustrative fixture only. This is not an official notice.</text></g></svg>

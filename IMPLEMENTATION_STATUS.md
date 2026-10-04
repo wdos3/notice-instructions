@@ -1,0 +1,62 @@
+# Implementation status
+
+Verified on 2026-10-04 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1.
+
+## What works
+
+- React/TypeScript/Vite frontend, Express server, shared strict Zod schema, and server-only configurable OpenAI Responses API calls.
+- Deterministic instruction flows, supporting cards, document checklists, original-image preview, and extracted information with source quotes.
+- Light/dark mode follows the system initially and remembers a manual choice. Shorter copy and larger phone controls.
+- JPG/JPEG, PNG, and WEBP upload/drag-and-drop, separate rear-camera picker, retake, and preview before analysis. Missing browser MIME metadata is normalized; server byte signatures and decoding still validate the actual content.
+- Default source limit of 25 MiB and 60 million decoded pixels. Sources up to 4,000,000 bytes remain unchanged. Larger photos are prepared locally below the hosted request limit, using JPEG at full resolution first and resizing only when necessary. The original preview remains visible. Resizing stops before the long edge drops below 2400 pixels; smaller sources are not resized.
+- Phone photographs are expected input. Confirmed quoted partial facts survive poor overall quality scores. Actually unreadable critical fields remain uncertain and are excluded from confident cards/steps.
+- QR codes are explicitly excluded from extraction, scanning instructions, derived URLs, and omission warnings. Independently printed text/URLs can still be extracted. This is a model instruction; adherence needs empirical evaluation.
+- Strict output validation/normalization, escaped React text, safe contact links, readable errors, cancellation/race protection, bounded concurrency, rate limits, and cross-site browser upload rejection.
+- Three clearly labeled synthetic demos, injectable API mocks, gated research comparison/debug controls, reported token usage, and configurable pricing.
+- No application persistence of uploaded photos or model outputs. Secrets and document contents are not logged.
+
+## Architecture
+
+```text
+Photo/camera selection -> original preview -> bounded local preparation if needed
+                      -> in-memory server image validation
+                      -> OpenAI multimodal Responses API
+                      -> strict JSON + Zod validation/normalization
+                      -> React/CSS/SVG instructions and supporting cards
+```
+
+The model produces data; React renders the visual instructions. OCR, a separate translation service, and image generation are not mandatory parts of the pipeline. `analyzeDocument(image, model)` and an injectable analyzer factory provide the research boundary.
+
+Vercel serves the Vite `dist` assets and routes `/api/*` to a cached Node/Express handler in `api/index.ts`. Fluid Compute is enabled, the function limit is 120 seconds, and the configured region is `icn1`. One trusted platform proxy hop enables separate client rate limits. The local listener stays on loopback. Rate/concurrency limits remain per process or warm instance, not a global API budget.
+
+## Checks performed
+
+| Check                          | Result                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Vitest                         | **128 passed**: 18 shared schema, 80 backend, 30 frontend                                      |
+| Playwright                     | **16 passed**, desktop Chromium and mobile Chromium emulation                                  |
+| Formatting, ESLint, TypeScript | Passed                                                                                         |
+| Production build               | Passed                                                                                         |
+| Dependency audit               | 0 vulnerabilities reported during initial implementation                                       |
+| Diff whitespace                | Passed                                                                                         |
+| Visual QA                      | Light desktop/mobile results plus dark mobile landing and desktop result screenshots inspected |
+
+Tests cover malformed responses, absent sections, Korean evidence, uncertain facts, long text, dates, safe links, image validation, API errors, actual token costs, debug/comparison gates, and cancellation that holds server capacity while provider work continues. New tests cover partial phone-photo reading, QR prompt rules, theme persistence/system changes, blocked preference storage, camera attributes/preview, missing MIME metadata, compression bounds/cancellation, actual browser JPEG preparation, cross-site rejection, and trusted-proxy rate limits.
+
+Browser tests use real demo endpoints and image validation; successful generation paths use explicitly injected synthetic responses. Camera hardware and real phone-photo accuracy are not established by emulation. The 12-megapixel EXIF-oriented JPEG test preserves original bytes. Build logs contain two harmless third-party Zod comment-annotation warnings.
+
+The replacement server API key authenticated successfully, and a non-generative configured-model request returned HTTP 200. The local server was restarted and its health/config routes passed. No paid image-analysis call was made during those authentication checks.
+
+## Publication
+
+GitHub and Vercel publication are authorized and being prepared. Production credentials are configured as sensitive Vercel environment variables; preview credentials are not enabled. `.env`, `.vercel`, screenshots, build artifacts, and uploaded images are excluded from Git. Verified repository/site URLs will be recorded after deployment checks.
+
+## Limitations and remaining evaluation
+
+- Real phone-photo accuracy, completeness, latency, and cost still need evaluation against official ground truth. Valid JSON and source quotes do not prove factual truth.
+- Camera capture uses the browser's rear-camera picker; physical phone behavior needs verification. HEIC, PDFs, and multipage input remain unsupported. OCR fallback is an extension point.
+- Korean small print, glare, dense tables, handwriting, and extreme perspective can remain unreadable. Model-specific image limits may be stricter than the application's pixel cap.
+- Browser cancellation stops waiting, but provider work can continue and incur cost.
+- Small original uploads may include metadata; larger prepared copies are browser-encoded JPEGs. Both are submitted to OpenAI for live analysis. `store: false` does not guarantee zero provider retention.
+- Hosting rate limits are per instance. Broader rollout needs shared abuse controls and an explicit operational API budget.
+- Compare models on factual/action coverage, critical omissions, uncertainty, time, and reported token cost. Test physical devices and student comprehension before making research efficacy claims.

@@ -1,0 +1,366 @@
+import express, {
+  type ErrorRequestHandler,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
+import rateLimit from 'express-rate-limit';
+import multer from 'multer';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { demos } from '../shared/fixtures';
+import {
+  comparisonSchema,
+  configSchema,
+  demoSummarySchema,
+  normalizeAnalysis,
+  resultSchema,
+  type AnalysisResult,
+} from '../shared/schema';
+import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer';
+import type { AppConfig } from './config';
+import { AppError, providerError } from './errors';
+import { validateImage } from './image';
+
+export interface AppOptions {
+  config: AppConfig;
+  analyzer?: DocumentAnalyzer;
+  productionDirectory?: string;
+  trustedProxyHops?: number;
+}
+
+function configured(config: AppConfig): void {
+  if (!config.apiKey || !config.model)
+    throw new AppError(
+      'LIVE_NOT_CONFIGURED',
+      'Live analysis is not configured yet. Ask the developer to set the server API key and model, or try a sample notice.',
+      503,
+    );
+}
+
+function visibleResult(
+  result: AnalysisResult,
+  debugEnabled: boolean,
+): AnalysisResult {
+  return resultSchema.parse({
+    ...result,
+    analysis: normalizeAnalysis(result.analysis),
+    debug: debugEnabled ? result.debug : null,
+  });
+}
+
+export function createApp({
+  config,
+  analyzer = createDocumentAnalyzer(config),
+  productionDirectory,
+  trustedProxyHops = 0,
+}: AppOptions) {
+  const app = express();
+  app.disable('x-powered-by');
+  // Hosted requests arrive through Vercel's proxy; local clients get no proxy trust.
+  if (trustedProxyHops > 0) app.set('trust proxy', trustedProxyHops);
+  app.use((_request, response, next) => {
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('Referrer-Policy', 'same-origin');
+    response.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.get('/api/health', (_request, response) =>
+    response.json({ status: 'ok' }),
+  );
+  app.get('/api/config', (_request, response) =>
+    response.json(
+      configSchema.parse({
+        live_available: Boolean(config.apiKey && config.model),
+        debug_enabled: config.debugEnabled,
+        comparison_enabled: config.comparisonEnabled,
+        models: config.comparisonEnabled ? config.comparisonModels : [],
+        max_image_bytes: config.maxImageBytes,
+      }),
+    ),
+  );
+  app.get('/api/demos', (_request, response) =>
+    response.json(
+      demos.map(({ id, title, description, image_url }) =>
+        demoSummarySchema.parse({ id, title, description, image_url }),
+      ),
+    ),
+  );
+  app.post('/api/demo/:id', (request, response) => {
+    const demo = demos.find((item) => item.id === request.params.id);
+    if (!demo)
+      throw new AppError(
+        'DEMO_NOT_FOUND',
+        'This sample notice is not available.',
+        404,
+      );
+    response.json(
+      visibleResult(
+        {
+          analysis: demo.analysis,
+          synthetic: true,
+          debug: {
+            model: 'Synthetic demo (no API call)',
+            duration_ms: 0,
+            input_tokens: null,
+            output_tokens: null,
+            cached_input_tokens: null,
+            estimated_cost_usd: null,
+            schema_validation: 'valid',
+            uncertainty_detected: demo.analysis.uncertainties.length > 0,
+          },
+        },
+        config.debugEnabled,
+      ),
+    );
+  });
+
+  const limiter = rateLimit({
+    windowMs: config.rateLimitWindowMs,
+    limit: config.rateLimitRequests,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: {
+      error: {
+        code: 'RATE_LIMIT',
+        message:
+          'You have analyzed several notices recently. Wait a moment before trying again.',
+      },
+    },
+  });
+  let activeAnalyses = 0;
+  const checkLength: RequestHandler = (request, _response, next) => {
+    const length = Number(request.get('content-length'));
+    if (Number.isFinite(length) && length > config.maxImageBytes + 64 * 1024) {
+      next(
+        new AppError(
+          'IMAGE_TOO_LARGE',
+          'This image is too large. Choose a smaller file or lower your photo resolution.',
+          413,
+        ),
+      );
+      return;
+    }
+    next();
+  };
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: config.maxImageBytes,
+      files: 1,
+      fields: 1,
+      fieldSize: 200,
+      parts: 2,
+    },
+  }).single('image');
+  function processUpload(
+    handler: (request: Request, response: Response) => Promise<void>,
+  ): RequestHandler {
+    return (request, response, next) => {
+      if (activeAnalyses >= config.maxConcurrentAnalyses) {
+        next(
+          new AppError(
+            'SERVER_BUSY',
+            'The server is analyzing other notices. Please try again shortly.',
+            503,
+          ),
+        );
+        return;
+      }
+      activeAnalyses += 1;
+      let workStarted = false;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        activeAnalyses -= 1;
+        request.off('aborted', onDisconnected);
+        response.off('close', onDisconnected);
+      };
+      const onDisconnected = () => {
+        // Cancelling the browser must not free capacity while provider work continues.
+        if (!workStarted) release();
+      };
+      request.once('aborted', onDisconnected);
+      response.once('close', onDisconnected);
+      upload(request, response, (error: unknown) => {
+        if (error) {
+          release();
+          next(
+            error instanceof multer.MulterError
+              ? error
+              : new AppError(
+                  'INVALID_UPLOAD',
+                  'This upload could not be read. Upload one JPG, PNG, or WEBP image.',
+                  400,
+                ),
+          );
+          return;
+        }
+        if (request.aborted || response.destroyed) {
+          release();
+          return;
+        }
+        workStarted = true;
+        void handler(request, response).catch(next).finally(release);
+      });
+    };
+  }
+  const ensureLive: RequestHandler = (_request, _response, next) => {
+    try {
+      configured(config);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const ensureSameOrigin: RequestHandler = (request, _response, next) => {
+    const origin = request.get('origin');
+    let foreignOrigin = request.get('sec-fetch-site') === 'cross-site';
+    if (origin) {
+      try {
+        foreignOrigin ||= new URL(origin).host !== request.get('host');
+      } catch {
+        foreignOrigin = true;
+      }
+    }
+    if (foreignOrigin) {
+      next(
+        new AppError(
+          'CROSS_SITE_UPLOAD',
+          'Open this website directly to upload a notice.',
+          403,
+        ),
+      );
+      return;
+    }
+    next();
+  };
+
+  app.post(
+    '/api/analyze',
+    ensureSameOrigin,
+    limiter,
+    ensureLive,
+    checkLength,
+    processUpload(async (request, response) => {
+      const modelField: unknown = request.body?.model;
+      let model = config.model!;
+      if (modelField !== undefined) {
+        if (
+          !config.comparisonEnabled ||
+          typeof modelField !== 'string' ||
+          !config.comparisonModels.includes(modelField)
+        ) {
+          throw new AppError(
+            'MODEL_NOT_ALLOWED',
+            'This model is not available for this prototype.',
+            400,
+          );
+        }
+        model = modelField;
+      }
+      const image = await validateImage(request.file, config);
+      const result = await analyzer(image, model);
+      response.json(visibleResult(result, config.debugEnabled));
+    }),
+  );
+  app.post(
+    '/api/compare',
+    ensureSameOrigin,
+    limiter,
+    ensureLive,
+    (request, response, next) => {
+      if (!config.comparisonEnabled) {
+        next(
+          new AppError(
+            'COMPARISON_DISABLED',
+            'Model comparison is not enabled for this prototype.',
+            404,
+          ),
+        );
+        return;
+      }
+      next();
+    },
+    checkLength,
+    processUpload(async (request, response) => {
+      if (request.body?.model !== undefined)
+        throw new AppError(
+          'MODEL_NOT_ALLOWED',
+          'Comparison uses the models configured by the developer.',
+          400,
+        );
+      const image = await validateImage(request.file, config);
+      const results = await Promise.all(
+        config.comparisonModels.map(async (model) => {
+          try {
+            return {
+              model,
+              result: visibleResult(
+                await analyzer(image, model),
+                config.debugEnabled,
+              ),
+              error: null,
+            };
+          } catch (error) {
+            const failure = providerError(error);
+            return {
+              model,
+              result: null,
+              error: { code: failure.code, message: failure.message },
+            };
+          }
+        }),
+      );
+      response.json(comparisonSchema.parse({ results }));
+    }),
+  );
+
+  app.use('/api', (_request, _response, next) =>
+    next(new AppError('NOT_FOUND', 'This API endpoint is not available.', 404)),
+  );
+  if (
+    productionDirectory &&
+    existsSync(path.join(productionDirectory, 'index.html'))
+  ) {
+    app.use(express.static(productionDirectory));
+    app.get('/{*path}', (_request, response) =>
+      response.sendFile(path.join(productionDirectory, 'index.html')),
+    );
+  }
+  const errorHandler: ErrorRequestHandler = (
+    error: unknown,
+    _request,
+    response,
+    _next,
+  ) => {
+    let failure: AppError;
+    if (error instanceof multer.MulterError) {
+      failure =
+        error.code === 'LIMIT_FILE_SIZE'
+          ? new AppError(
+              'IMAGE_TOO_LARGE',
+              'This image is too large. Choose a smaller file or lower your photo resolution.',
+              413,
+            )
+          : new AppError(
+              'INVALID_UPLOAD',
+              'Upload one image using the image field. Additional files or form fields are not supported.',
+              400,
+            );
+    } else if (error instanceof AppError) failure = error;
+    else
+      failure = new AppError(
+        'SERVER_ERROR',
+        'The server could not process this notice. Please try again shortly.',
+        500,
+      );
+    // Deliberately do not log the exception: provider errors can embed sensitive data.
+    response
+      .status(failure.status)
+      .json({ error: { code: failure.code, message: failure.message } });
+  };
+  app.use(errorHandler);
+  return app;
+}

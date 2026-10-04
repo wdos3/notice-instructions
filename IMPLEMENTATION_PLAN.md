@@ -1,0 +1,74 @@
+# Notice Instructions implementation plan
+
+Date: 2026-10-04
+
+## Scope and repository inspection
+
+The workspace contains VisNotice (React/Vite with FastAPI and evidence-backed components) and UniVis (a broader OCR/research/deployment pipeline). The user requested a separate prototype. Build in `notice-instructions`, borrowing the existing ideas of deterministic cards, source excerpts, and conservative uncertainty handling without importing their OCR, translation, database, or study dependencies.
+
+## Architecture
+
+Original JPG/PNG/WEBP image, with local preparation for oversized phone photographs -> bounded in-memory multipart upload -> signature and decoder validation -> server-side OpenAI Responses API with an image data URL and strict structured output -> shared Zod validation and conservative normalization -> React/CSS/SVG instruction flow and supporting cards.
+
+Use one TypeScript application with a Vite React frontend, Express backend, and shared Zod schema. Do not generate HTML or images with the model. Keep accepted images at or below the hosted transport target unchanged. Prepare larger photographs locally for the Vercel request limit while retaining the original preview and avoiding aggressive resolution loss. Server image processing is confined to validation; an optional OCR provider could later implement the same analyzer interface.
+
+## Data and fidelity
+
+- Required schema fields use empty arrays and null for genuinely absent sections.
+- Actionable facts retain an original-language source excerpt and confirmed/uncertain state.
+- Ambiguous deadlines, money, eligibility, documents, and contact details remain uncertain and do not enter confident instructions.
+- All detected uncertainties are visible. Extracted English information and original image remain inspectable.
+- Validation checks structure, lengths, enums, and date syntax; it cannot prove the model read the image correctly.
+- Explicit unreadable, low-quality, unsupported-language, no-document, refusal, and malformed-output paths return actionable errors.
+
+## Configuration, privacy, and experiments
+
+- Server-only `OPENAI_API_KEY` and configurable `OPENAI_MODEL`; do not silently pick a model or assume all models support vision/structured output.
+- Use Responses API `store: false`, bounded timeout/output tokens, and no provider retries that could unexpectedly spend credits.
+- Source photographs, prepared upload bytes, outputs, and logs stay out of application disk storage. Do not log request/model contents.
+- Validate MIME plus signature/decoder, constrain bytes/pixels, rate limit analyses, escape strings through React, and permit only safe contact links.
+- Debug and model comparison controls are hidden unless server configuration enables them. Comparison uses an explicit server allowlist.
+- Actual reported tokens and configuration-based pricing are shown; missing pricing/usage remains unavailable.
+- Three explicit synthetic demos run without a key; mock results must never claim to analyze an arbitrary uploaded photo.
+
+## Implementation work
+
+1. Establish shared schema, fixtures, package/tooling, and configuration contract.
+2. Build bounded upload/API pipeline and configurable OpenAI analyzer, error mapping, costs, and gated comparison.
+3. Build accessible upload/preview, truthful processing state, deterministic responsive flow/cards, uncertainty and transparency views.
+4. Write behavior tests for schema, normalization, uploads, errors, cost, UI, and mobile/desktop end-to-end smoke paths.
+5. Format/lint/type-check, run tests, build production, and exercise actual local server/browser.
+6. Write README and IMPLEMENTATION_STATUS with verified results, limits, and remaining live-model evaluation work.
+
+## Acceptance and limitations
+
+Demonstrate all three document types, upload validation and errors, responsive action flow, source comparison, absent section omission, uncertainty visibility, and developer configuration. Test OpenAI request/response paths through injected SDK mocks. A successful paid-model photo analysis depends on a usable server API key and configured compatible model; report it separately from mock and browser validation. No hallucination-free or phone-photo accuracy guarantee is possible without empirical evaluation.
+
+## Requested extension and deployment plan
+
+The user has authorized light/dark mode, camera upload, better tolerance of phone photographs, ignoring QR codes, simpler interface copy, and publishing this separate prototype to GitHub and Vercel. Extend the working application in place. Keep the source-evidence and uncertainty contract central to each change.
+
+### Interface and image understanding
+
+- Add an accessible light/dark theme control, respect system preference initially, and persist only the chosen theme locally. Check readable text, focus indicators, critical deadlines, and uncertainty states in both themes.
+- Add a clearly labeled camera input using the browser's native image-capture mechanism where supported. Keep the standard upload and drag/drop alternatives available. Camera permission and capture availability are controlled by the browser; desktop capture is not guaranteed.
+- Handle realistic angled, shadowed, glaring, and small-text photographs through direct image understanding. Use a conservative quality assessment and actionable retake advice. Do not fill unreadable text from context or promote uncertain facts to confirmed instructions.
+- Explicitly ignore QR-code patterns and encoded contents during analysis. Never decode a QR code, invent its URL, follow its destination, or derive an application procedure from it. Do not create QR-related warnings, quality issues, or uncertainties. Ordinary printed text beside a QR code may be used only when independently readable and source-supported.
+- Simplify user-facing copy while retaining visible synthetic-demo labeling, uncertainty, original-image access, and source comparison. Keep developer configuration in the optional research controls.
+
+### GitHub and Vercel
+
+- Review the source and ignored files before creating or pushing the GitHub repository. Publish application code, synthetic assets, tests, and documentation; exclude environment files, keys, uploaded photographs, model outputs, and local test artifacts containing user data.
+- Reuse the Express application through a serverless handler rather than running the local `app.listen` entrypoint in a Vercel Function. Serve the Vite build as static assets and route `/api` to the server handler. Keep Sharp decoding and OpenAI calls in the Node runtime.
+- Vercel's current request/response body limit is 4.5 MB. Accept source photographs up to 25 MiB in the normal browser workflow and target at most 4,000,000 upload bytes to leave multipart headroom. Images already within that target stay unchanged. For larger sources, try a full-resolution JPEG copy first, then limited resizing only when necessary; retain the original for comparison, tell the user when preparation occurred, and ask for a clearer/smaller source if a readable copy cannot fit. Do not introduce OCR or invent text to overcome image limits.
+- Use a Vite production build (`npm run build`, output `dist`) for static assets, a cached default-export Express handler at `api/index.ts`, and an `/api/:path*` rewrite to that handler. Configure a 120-second Node function with Fluid compute, and prefer `icn1` when supported by the account. The 90-second provider timeout must leave time for image decoding and response validation within the function duration.
+- Preserve image privacy by keeping the analysis upload in request memory. Do not introduce permanent upload storage as a workaround for hosting limits.
+- Treat in-memory rate limiting and concurrency limits as per-instance controls. They cannot impose a global budget across serverless instances. Configure practical request limits and provider spend controls, and document the remaining limitation before public use.
+- Derive hosted rate-limit keys from Vercel's verified client-IP header only when running on Vercel, normalize IPv6 keys, and keep local forwarded-header trust disabled.
+- Configure server secrets through the hosting environment. A configured key is not proof of successful authentication; verify `/api/health`, `/api/config`, static demos, error handling, and a live analysis separately when a working credential is available.
+- Report deployment as complete only after the production URL, static assets, API routes, and browser workflow are verified. Keep live-model accuracy and phone-camera testing distinct from mock and browser smoke results.
+- Use the authenticated GitHub account to create `wdos3/notice-instructions` as a private repository by default. Publish only reviewed code/assets and configure the Vercel project under the authenticated account. Supply server secrets through environment configuration without printing their values; never commit them or expose them to the frontend.
+
+### Extension validation and handoff
+
+Run formatting, lint, type checks, focused unit/component tests, the production build, and browser smoke tests for both themes, responsive flow, camera-input attributes, synthetic examples, uncertainty, and hosted upload limits. Physical-phone capture, paid model calls, and real photograph accuracy require their own evidence. Update README and IMPLEMENTATION_STATUS with the verified hosting configuration, exact limits, repository/deployment URLs, remaining gaps, and any necessary operator steps.

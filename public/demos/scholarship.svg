@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
+<rect width="900" height="1200" fill="#f7f2e9"/><rect x="42" y="42" width="816" height="1116" rx="10" fill="white" stroke="#dccb9c" stroke-width="3"/>
+<g font-family="Malgun Gothic, Noto Sans KR, sans-serif" fill="#433a22">
+<text x="80" y="104" font-size="22">SYNTHETIC DEMONSTRATION · Example University</text>
+<text x="80" y="186" font-size="43" font-weight="bold">학업 지원 장학금 신청 안내</text>
+<path d="M80 222H820" stroke="#b98b2e" stroke-width="5"/>
+<g font-size="30">
+<text x="80" y="308">재학생, 평균 평점 3.0 이상</text>
+<text x="80" y="416">성적증명서 및 장학금 신청서 제출</text>
+<text x="80" y="524">학생지원팀 방문 접수</text>
+<text x="80" y="634">신청 마감: 10월 [가려짐]일</text>
+<text x="80" y="742">선정 학생에게 30만원 지급</text>
+<text x="80" y="850">동일 장학금 수혜자는 중복 신청 불가</text>
+<text x="80" y="958">문의: 학생지원팀</text>
+</g><text x="80" y="1090" font-size="22">Deadline intentionally obscured to test uncertainty.</text>
+<text x="80" y="1126" font-size="20">Illustrative fixture only. This is not an official notice.</text></g></svg>

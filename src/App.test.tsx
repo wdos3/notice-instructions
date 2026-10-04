@@ -1,0 +1,339 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import { demos } from '../shared/fixtures';
+import type { PublicConfig } from '../shared/schema';
+
+const config: PublicConfig = {
+  live_available: true,
+  debug_enabled: false,
+  comparison_enabled: false,
+  models: [],
+  max_image_bytes: 1024 * 1024,
+};
+const fetchMock = vi.fn<typeof fetch>();
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+function setupFetch(
+  analyzeResponse?: () => Promise<Response>,
+  nextConfig = config,
+) {
+  fetchMock.mockImplementation(async (url) => {
+    if (url === '/api/config') return json(nextConfig);
+    if (url === '/api/demos')
+      return json(
+        demos.map(({ id, title, description, image_url }) => ({
+          id,
+          title,
+          description,
+          image_url,
+        })),
+      );
+    if (url === '/api/analyze')
+      return analyzeResponse
+        ? analyzeResponse()
+        : json({ analysis: demos[0].analysis, debug: null, synthetic: false });
+    if (typeof url === 'string' && url.startsWith('/api/demo/'))
+      return json({
+        analysis: demos[0].analysis,
+        debug: null,
+        synthetic: true,
+      });
+    return json(
+      { error: { code: 'UNEXPECTED', message: 'Unexpected endpoint' } },
+      404,
+    );
+  });
+}
+async function upload(
+  file = new File(['notice'], 'notice.png', { type: 'image/png' }),
+) {
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Upload Image' })).toBeEnabled(),
+  );
+  fireEvent.change(screen.getByLabelText('Upload notice image'), {
+    target: { files: [file] },
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:local-notice');
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  setupFetch();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('notice upload and processing', () => {
+  it('shows a preview before requesting analysis and sends the actual file as multipart', async () => {
+    render(<App />);
+    const file = new File(['original image bytes'], 'notice.webp', {
+      type: 'image/webp',
+    });
+    await upload(file);
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toHaveAttribute('src', 'blob:local-notice');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Build a student research team',
+      }),
+    ).toBeInTheDocument();
+    const request = fetchMock.mock.calls.find(
+      ([url]) => url === '/api/analyze',
+    );
+    expect(request?.[1]?.body).toBeInstanceOf(FormData);
+    expect((request?.[1]?.body as FormData).get('image')).toBe(file);
+    expect(screen.queryByText(/Sample notice ·/)).not.toBeInTheDocument();
+    expect(screen.getByAltText('Source notice preview')).toHaveAttribute(
+      'src',
+      'blob:local-notice',
+    );
+  });
+
+  it('rejects unsupported types and empty or oversized files before any API call', async () => {
+    render(<App />);
+    await upload(new File(['pdf'], 'notice.jpg', { type: 'application/pdf' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Other file types are not supported',
+    );
+    await upload(new File([], 'notice.jpg', { type: 'image/jpeg' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('file is empty');
+    await upload(
+      new File([new Uint8Array(config.max_image_bytes + 1)], 'notice.png', {
+        type: 'image/png',
+      }),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('image is too large');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+  });
+
+  it('keeps the uploaded photo and supports retry after a network failure', async () => {
+    let attempts = 0;
+    setupFetch(async () => {
+      if (++attempts === 1) throw new TypeError('Failed to fetch');
+      return json({
+        analysis: demos[2].analysis,
+        debug: null,
+        synthetic: false,
+      });
+    });
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'couldn’t connect to the server',
+    );
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Join the international student welcome session',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows an understandable API error and never substitutes a synthetic demo', async () => {
+    setupFetch(async () =>
+      json(
+        {
+          error: {
+            code: 'UNREADABLE',
+            message: 'Try another photo closer to the poster with less glare.',
+          },
+        },
+        422,
+      ),
+    );
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'closer to the poster with less glare',
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Build a student research team' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('rejects malformed model result envelopes', async () => {
+    setupFetch(async () => json({ analysis: { title: 'Do not render me' } }));
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'could not be validated',
+    );
+    expect(screen.queryByText('Do not render me')).not.toBeInTheDocument();
+  });
+
+  it('identifies sample notices and makes their original source available', async () => {
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Research recruitment/ }),
+    );
+    expect(
+      await screen.findByText('Sample notice · Made for this demo.'),
+    ).toBeInTheDocument();
+    expect(screen.getByAltText('Source notice preview')).toHaveAttribute(
+      'src',
+      '/demos/research.svg',
+    );
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+    expect(screen.queryByText('Research controls')).not.toBeInTheDocument();
+  });
+
+  it('cancels processing without fake percentages or stale results', async () => {
+    let resolveRequest: (response: Response) => void = () => undefined;
+    setupFetch(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Analyzing notice');
+    expect(screen.getByRole('status')).not.toHaveTextContent(/\d+%/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    resolveRequest(
+      json({ analysis: demos[0].analysis, debug: null, synthetic: false }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('status')).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Build a student research team' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not offer live analysis or model comparisons when disabled by the server', async () => {
+    setupFetch(undefined, { ...config, live_available: false });
+    render(<App />);
+    await upload();
+    expect(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/Photo analysis is unavailable/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Compare models')).not.toBeInTheDocument();
+  });
+
+  it('opens a separate rear-camera input and previews the captured photo before analysis', async () => {
+    render(<App />);
+    const camera = screen.getByLabelText('Take notice photo');
+    const regularUpload = screen.getByLabelText('Upload notice image');
+    expect(camera).toHaveAttribute('capture', 'environment');
+    expect(camera).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    expect(regularUpload).not.toHaveAttribute('capture');
+    const cameraClick = vi.spyOn(camera, 'click');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Take Photo' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Take Photo' }));
+    expect(cameraClick).toHaveBeenCalledOnce();
+    const captured = new File(['camera image'], 'photo.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(camera, { target: { files: [captured] } });
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retake photo' }));
+    expect(cameraClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a phone photo whose browser omits the MIME type, while keeping unsupported declared types rejected', async () => {
+    render(<App />);
+    await upload(new File(['phone photo'], 'PHOTO.JPEG', { type: '' }));
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Build a student research team',
+      }),
+    ).toBeInTheDocument();
+    const request = fetchMock.mock.calls.find(
+      ([url]) => url === '/api/analyze',
+    );
+    const uploaded = (request?.[1]?.body as FormData).get('image') as File;
+    expect(uploaded.type).toBe('image/jpeg');
+    expect(uploaded.size).toBe('phone photo'.length);
+  });
+
+  it('explains local preparation for a large phone photo while showing the original preview', async () => {
+    setupFetch(undefined, { ...config, max_image_bytes: 25 * 1024 * 1024 });
+    render(<App />);
+    await upload(
+      new File([new Uint8Array(4_000_001)], 'photo.jpg', {
+        type: 'image/jpeg',
+      }),
+    );
+    expect(
+      screen.getByText(
+        'Large photos are compressed for analysis. This preview shows the original.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toHaveAttribute('src', 'blob:local-notice');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+  });
+});
