@@ -47,9 +47,17 @@ Browser tests use real demo endpoints and image validation; successful generatio
 
 The replacement server API key authenticated successfully, and a non-generative configured-model request returned HTTP 200. The local server was restarted and its health/config routes passed. No paid image-analysis call was made during those authentication checks.
 
+After deployment, one live OpenAI analysis was tested through the hosted browser on an angled JPEG rendered from the synthetic Korean research notice. It completed in 16,046 ms, validated against the result schema, rendered four actions and three required documents, and matched the fixture's team size and September 20, 2026, 17:00 deadline. The mobile dark view had no horizontal overflow and debug data stayed hidden. This is one synthetic smoke check, not an evaluation of real phone photographs. No model response was saved.
+
+The first hosted API startup failed because extensionless imports did not resolve in Node ESM. Runtime imports now use explicit `.js` paths, and a separately compiled Node runtime returned a healthy response before redeployment. Hosted `/`, `/api/health`, `/api/config`, demo endpoints, JS/CSS, and demo image assets returned HTTP 200. Same-origin missing-image uploads returned `IMAGE_REQUIRED` (400), and cross-site uploads returned `CROSS_SITE_UPLOAD` (403).
+
 ## Publication
 
-GitHub and Vercel publication are authorized and being prepared. Production credentials are configured as sensitive Vercel environment variables; preview credentials are not enabled. `.env`, `.vercel`, screenshots, build artifacts, and uploaded images are excluded from Git. Verified repository/site URLs will be recorded after deployment checks.
+- Private repository: [wdos3/notice-instructions](https://github.com/wdos3/notice-instructions).
+- Production site: [notice-instructions.vercel.app](https://notice-instructions.vercel.app).
+- GitHub integration is connected; a push to `main` produced the verified corrected production deployment.
+- Production credentials are sensitive Vercel environment variables; preview credentials are not enabled.
+- `.env`, `.vercel`, screenshots, build artifacts, and uploaded images are excluded from Git and deployment uploads. A source scan found no configured API key before publication.
 
 ## Limitations and remaining evaluation
 

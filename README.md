@@ -2,6 +2,8 @@
 
 A research prototype that turns photographs of Korean notices into simple English instructions for international students. It identifies what the reader needs to do, puts those actions in a useful order, and keeps deadlines, eligibility, documents, benefits, warnings, and contact details beside the flow.
 
+[Open the website](https://notice-instructions.vercel.app) · [GitHub repository](https://github.com/wdos3/notice-instructions) (private)
+
 The product is an instruction aid. A translated copy of the poster is not its main output. For example, a recruitment poster can become **Check eligibility → Form a team → Prepare documents → Submit**, with the supported deadline and requirements shown separately.
 
 ## Architecture
@@ -206,7 +208,7 @@ The local server binds to `127.0.0.1`. Vercel uses the separate exported Express
 
 ## GitHub and Vercel deployment
 
-The repository includes a Vercel configuration; inclusion of that configuration is not proof of a completed deployment. See `IMPLEMENTATION_STATUS.md` for verified repository/deployment URLs and checks.
+The site is deployed at [notice-instructions.vercel.app](https://notice-instructions.vercel.app), connected to the private GitHub repository. Pushes to `main` create production deployments. Production credentials are sensitive Vercel environment variables; previews run without live credentials. See `IMPLEMENTATION_STATUS.md` for verified checks and remaining evaluation.
 
 1. Push the reviewed source to GitHub. Keep `.env`, local secrets, uploaded photographs, generated model outputs, and private test artifacts excluded. A private repository is the default for this prototype.
 2. Import the repository into Vercel with the **Vite** framework, `npm run build` as the build command, and `dist` as the output directory.
