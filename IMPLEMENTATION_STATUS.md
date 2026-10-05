@@ -1,6 +1,6 @@
 # Implementation status
 
-Local checks verified on 2026-10-05 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. The publication section records the earlier deployment; verification of this update is recorded below after release.
+Local checks and the hosted update verified on 2026-10-05 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1.
 
 ## What works
 
@@ -65,6 +65,7 @@ The first hosted API startup failed because extensionless imports did not resolv
 - GitHub integration is connected; a push to `main` produced the verified corrected production deployment.
 - Production credentials are sensitive Vercel environment variables; preview credentials are not enabled.
 - `.env`, `.vercel`, screenshots, build artifacts, and uploaded images are excluded from Git and deployment uploads. A source scan found no configured API key before publication.
+- The October 5 update was pushed to GitHub and automatically deployed to production. A fresh Chromium mobile context on the public production URL verified VisNotice branding, the removed paragraph, the bookmark beside the theme control, keyboard opening, explicit save, reload, reopening with extracted/source information, readable original PNG, both themes at 320 CSS pixels, and deletion across reload. Hosted health/config routes passed; live model configuration remained enabled. No browser errors occurred and no image-analysis request was made during this demo-based persistence smoke test.
 
 ## Limitations and remaining evaluation
 
