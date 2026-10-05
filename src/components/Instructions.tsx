@@ -618,7 +618,7 @@ export function PrivacyNote() {
   return (
     <p className="privacy-note">
       <Check size={14} aria-hidden="true" />
-      This app doesn’t save your photo.
+      Photos aren’t saved automatically.
     </p>
   );
 }

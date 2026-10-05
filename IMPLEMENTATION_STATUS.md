@@ -1,19 +1,22 @@
 # Implementation status
 
-Verified on 2026-10-04 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1.
+Local checks verified on 2026-10-05 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. The publication section records the earlier deployment; verification of this update is recorded below after release.
 
 ## What works
 
 - React/TypeScript/Vite frontend, Express server, shared strict Zod schema, and server-only configurable OpenAI Responses API calls.
 - Deterministic instruction flows, supporting cards, document checklists, original-image preview, and extracted information with source quotes.
 - Light/dark mode follows the system initially and remembers a manual choice. Shorter copy and larger phone controls.
+- VisNotice branding throughout the interface and documentation. The requested introductory paragraph is removed.
+- Explicit **Save instructions** keeps a validated result and its original photo in browser IndexedDB. The bookmark button beside the theme toggle opens the library, with source previews, reopening, and individual deletion. Reopening preserves uncertainties and extracted details without another analysis request.
+- Saves resolve only after transaction commit. Stored records are validated again on read; damaged records with usable identifiers appear as deletable placeholders. Unavailable/blocked storage, quota exhaustion, and transaction failures have readable errors while the current result remains available.
 - JPG/JPEG, PNG, and WEBP upload/drag-and-drop, separate rear-camera picker, retake, and preview before analysis. Missing browser MIME metadata is normalized; server byte signatures and decoding still validate the actual content.
 - Default source limit of 25 MiB and 60 million decoded pixels. Sources up to 4,000,000 bytes remain unchanged. Larger photos are prepared locally below the hosted request limit, using JPEG at full resolution first and resizing only when necessary. The original preview remains visible. Resizing stops before the long edge drops below 2400 pixels; smaller sources are not resized.
 - Phone photographs are expected input. Confirmed quoted partial facts survive poor overall quality scores. Actually unreadable critical fields remain uncertain and are excluded from confident cards/steps.
 - QR codes are explicitly excluded from extraction, scanning instructions, derived URLs, and omission warnings. Independently printed text/URLs can still be extracted. This is a model instruction; adherence needs empirical evaluation.
 - Strict output validation/normalization, escaped React text, safe contact links, readable errors, cancellation/race protection, bounded concurrency, rate limits, and cross-site browser upload rejection.
 - Three clearly labeled synthetic demos, injectable API mocks, gated research comparison/debug controls, reported token usage, and configurable pricing.
-- No application persistence of uploaded photos or model outputs. Secrets and document contents are not logged.
+- No automatic document persistence or server image/output storage. Explicit saves stay in this browser and site origin; no cloud synchronization is implemented. Secrets and document contents are not logged.
 
 ## Architecture
 
@@ -23,6 +26,8 @@ Photo/camera selection -> original preview -> bounded local preparation if neede
                       -> OpenAI multimodal Responses API
                       -> strict JSON + Zod validation/normalization
                       -> React/CSS/SVG instructions and supporting cards
+                      -> explicit Save -> IndexedDB result + original image
+                                        -> local library -> same renderer
 ```
 
 The model produces data; React renders the visual instructions. OCR, a separate translation service, and image generation are not mandatory parts of the pipeline. `analyzeDocument(image, model)` and an injectable analyzer factory provide the research boundary.
@@ -31,17 +36,19 @@ Vercel serves the Vite `dist` assets and routes `/api/*` to a cached Node/Expres
 
 ## Checks performed
 
-| Check                          | Result                                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Vitest                         | **128 passed**: 18 shared schema, 80 backend, 30 frontend                                      |
-| Playwright                     | **16 passed**, desktop Chromium and mobile Chromium emulation                                  |
-| Formatting, ESLint, TypeScript | Passed                                                                                         |
-| Production build               | Passed                                                                                         |
-| Dependency audit               | 0 vulnerabilities reported during initial implementation                                       |
-| Diff whitespace                | Passed                                                                                         |
-| Visual QA                      | Light desktop/mobile results plus dark mobile landing and desktop result screenshots inspected |
+| Check                          | Result                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Vitest                         | **165 passed**: 18 shared schema, 80 backend, 67 frontend                                               |
+| Playwright                     | **22 passed**, desktop Chromium and mobile Chromium emulation                                           |
+| Formatting, ESLint, TypeScript | Passed                                                                                                  |
+| Production build               | Passed                                                                                                  |
+| Dependency audit               | 0 vulnerabilities reported during initial implementation                                                |
+| Diff whitespace                | Passed                                                                                                  |
+| Visual QA                      | Previous result checks plus light desktop and dark 320-pixel mobile saved-library screenshots inspected |
 
 Tests cover malformed responses, absent sections, Korean evidence, uncertain facts, long text, dates, safe links, image validation, API errors, actual token costs, debug/comparison gates, and cancellation that holds server capacity while provider work continues. New tests cover partial phone-photo reading, QR prompt rules, theme persistence/system changes, blocked preference storage, camera attributes/preview, missing MIME metadata, compression bounds/cancellation, actual browser JPEG preparation, cross-site rejection, and trusted-proxy rate limits.
+
+The October 5 tests add explicit-only saves, original image association, schema validation on save/read, newest-first ordering, record corruption, commit/abort/quota failures, blocked storage, object-URL cleanup, library errors/retry/deletion, and the VisNotice name/removed paragraph. Real Chromium IndexedDB checks passed on desktop and mobile: the saved JPEG's SHA-256 matched the original uploaded bytes, reload retained the entry, reopening made no second analysis request, uncertainty warnings remained visible, and deletion persisted after reload. Built-in SVG demos reopened with readable PNG source copies. A damaged entry could be deleted while its healthy neighbor remained available. The library and reopened result had no horizontal overflow at 320 CSS pixels.
 
 Browser tests use real demo endpoints and image validation; successful generation paths use explicitly injected synthetic responses. Camera hardware and real phone-photo accuracy are not established by emulation. The 12-megapixel EXIF-oriented JPEG test preserves original bytes. Build logs contain two harmless third-party Zod comment-annotation warnings.
 
@@ -66,5 +73,7 @@ The first hosted API startup failed because extensionless imports did not resolv
 - Korean small print, glare, dense tables, handwriting, and extreme perspective can remain unreadable. Model-specific image limits may be stricter than the application's pixel cap.
 - Browser cancellation stops waiting, but provider work can continue and incur cost.
 - Small original uploads may include metadata; larger prepared copies are browser-encoded JPEGs. Both are submitted to OpenAI for live analysis. `store: false` does not guarantee zero provider retention.
+- Saved photographs preserve original bytes, including any metadata, with a fixed 25 MiB limit. Demo sources are inert PNG copies. Saved data belongs to this browser profile and domain; clearing site data or browser eviction can remove it. There is no account backup or device synchronization. Checklist checkmarks are temporary UI state rather than saved document edits. The optional model-comparison view has no save action.
+- Browser persistence checks use Chromium/mobile emulation, not physical Safari/Android devices. Local-library saves do not make the full application available offline. Entries with unusable storage identifiers or an incompatible database format produce a library error without modifying saved data.
 - Hosting rate limits are per instance. Broader rollout needs shared abuse controls and an explicit operational API budget.
 - Compare models on factual/action coverage, critical omissions, uncertainty, time, and reported token cost. Test physical devices and student comprehension before making research efficacy claims.

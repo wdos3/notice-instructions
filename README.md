@@ -1,4 +1,4 @@
-# Notice Instructions
+# VisNotice
 
 A research prototype that turns photographs of Korean notices into simple English instructions for international students. It identifies what the reader needs to do, puts those actions in a useful order, and keeps deadlines, eligibility, documents, benefits, warnings, and contact details beside the flow.
 
@@ -94,8 +94,10 @@ Boolean flags accept `true` or `false`. Limits must be positive integers; prices
 3. Read the numbered action flow and relevant supporting cards.
 4. Check the visible uncertainty warnings before acting on important details.
 5. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
+6. Select **Save instructions** if you want to keep this result and its original image in this browser.
+7. Open the bookmark button beside the theme control to view saved instructions, reopen an entry, or delete it.
 
-The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; your selected theme is saved locally, without saving document content.
+The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; the theme preference saves only your selected theme. Saving a document is a separate explicit action.
 
 **Take Photo** uses a native file input with `capture="environment"`, requesting the rear camera on supporting mobile browsers. Browser and device support determine whether a camera or file chooser opens. Upload and drag/drop remain available. JPG/JPEG, PNG, and WEBP are supported; HEIC files need conversion to a supported format.
 
@@ -106,6 +108,16 @@ Images at or below **4,000,000 bytes** keep their original bytes. Larger files, 
 **Cancel** stops waiting for the result in the browser. It does not guarantee cancellation of a provider request that has already begun, and that request may still incur an API charge.
 
 The three built-in demos represent a university research recruitment poster, a scholarship notice, and an event/application announcement. Their images and JSON are synthetic fixtures. Loading a demo does not analyze an arbitrary uploaded image and does not measure a real model's accuracy.
+
+### Saved instructions
+
+**Save instructions** stores the validated result and original source image in this browser's IndexedDB. Uploading, generating, or viewing a result does not save it automatically. The bookmark button in the header opens the local library; opening an entry uses the stored result, uncertainty warnings, extracted details, and original image through the same renderer. Reopening does not call the analysis API or spend additional model credits. **Delete** removes an individual saved entry.
+
+Uploaded photographs retain their original bytes in the saved entry, with a fixed 25 MiB saved-image limit. Built-in SVG demos are stored as inert PNG copies. Saving applies to individual analysis results and demos; the optional model-comparison view does not have a save action.
+
+The library belongs to this browser profile and site origin. It is not synchronized between devices, profiles, or domains, and it is not a cloud backup. Clearing site data or browser storage eviction can remove saved entries. Only save documents you are comfortable retaining on this device, particularly when using a shared browser.
+
+If IndexedDB is unavailable, permission is denied, or storage is full, the app reports that saving failed and keeps the current result available. Stored results are validated before reopening. Damaged records with usable identifiers appear as individually deletable placeholders; malformed identifiers or an incompatible storage format produce a library error while leaving saved data untouched. Damaged data is never silently rendered as reliable instructions. See `IMPLEMENTATION_STATUS.md` for the verification of this workflow and any remaining limitations.
 
 ## Structured data and source transparency
 
@@ -182,13 +194,14 @@ Switching `OPENAI_MODEL` lets you analyze the same photograph with cheaper and m
 
 - Uploads are validated using MIME type, file signature, and image decoding. A filename extension alone is insufficient.
 - File-size and decoded-pixel limits bound accepted images. The API analysis endpoint is rate limited.
-- Source photographs, prepared upload copies, and model results remain in browser/server memory and are not permanently saved by default.
+- Uploads and generated results stay transient unless you explicitly select **Save instructions**. That action stores the result and original source image in this browser's IndexedDB.
+- The server does not permanently save uploaded images or model outputs. Saving or reopening a local entry does not upload the entry to a server or call OpenAI again.
 - The application does not log image contents, extracted text, prompts, or API keys.
 - OpenAI requests use `store: false`. This controls response storage; it does **not** guarantee zero provider retention. Review the official [API data controls](https://developers.openai.com/api/docs/guides/your-data) for your account and use case.
 - Live analysis sends the original image or its prepared copy to OpenAI, including visible personal information. Original bytes may contain image metadata. Obtain permission when needed and avoid uploading sensitive documents unnecessarily.
 - The frontend renders text safely, and contact links are restricted to supported safe formats.
 
-The prototype has no image/output persistence option or research database. If an experiment needs retained artifacts, implement explicit consent, access control, retention limits, and a documented storage design before adding persistence.
+The local library is the only document persistence feature. There is no server research database, automatic result archive, or cloud synchronization. Saved data stays until it is deleted or the browser removes the site's storage; it does not have an automatic retention deadline. Normal live analysis still sends an image to OpenAI, subject to the provider's data controls described above.
 
 ## Errors and limitations
 

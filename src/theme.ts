@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 type Theme = 'light' | 'dark';
-const storageKey = 'noticepath-theme';
+const storageKey = 'visnotice-theme';
 
 function readChoice(): Theme | null {
   try {

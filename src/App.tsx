@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   Camera,
   CheckCheck,
   ChevronLeft,
@@ -27,10 +28,14 @@ import {
 import { InstructionResult, PrivacyNote } from './components/Instructions';
 import { ThemeToggle } from './components/ThemeToggle';
 import { MAX_UPLOAD_BYTES } from './imageUpload';
+import { SavedInstructions } from './components/SavedInstructions';
+import { saveInstruction, type SavedInstruction } from './savedInstructions';
+import { prepareExampleForSaving } from './saveSourceImage';
 
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 type Selection = { file: File; url: string };
 type PendingRequest = 'analysis' | 'comparison' | 'demo' | null;
+type RestoredImage = { image: Blob; imageName: string; url: string };
 
 function describeError(error: unknown): string {
   return error instanceof Error
@@ -77,6 +82,15 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [model, setModel] = useState('');
+  const [libraryVisible, setLibraryVisible] = useState(false);
+  const [savedInstructionId, setSavedInstructionId] = useState<string | null>(
+    null,
+  );
+  const [restoredImage, setRestoredImage] = useState<RestoredImage | null>(
+    null,
+  );
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const resultRegion = useRef<HTMLDivElement>(null);
@@ -108,6 +122,12 @@ export default function App() {
     [selection],
   );
   useEffect(() => () => requestController.current?.abort(), []);
+  useEffect(
+    () => () => {
+      if (restoredImage) URL.revokeObjectURL(restoredImage.url);
+    },
+    [restoredImage],
+  );
   useEffect(() => {
     if (result || comparison) resultRegion.current?.focus();
   }, [result, comparison]);
@@ -165,6 +185,9 @@ export default function App() {
     setComparison(null);
     setOriginalUrl(null);
     setError(null);
+    setSaveError(null);
+    setSavedInstructionId(null);
+    setRestoredImage(null);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -188,6 +211,9 @@ export default function App() {
     requestController.current = controller;
     setPending(kind);
     setError(null);
+    setSaveError(null);
+    setSavedInstructionId(null);
+    setRestoredImage(null);
     try {
       if (kind === 'demo' && demo) {
         const nextResult = await loadDemo(demo.id, controller.signal);
@@ -234,392 +260,521 @@ export default function App() {
     setComparison(null);
     setOriginalUrl(null);
     setError(null);
+    setSaveError(null);
+    setSavedInstructionId(null);
+    setRestoredImage(null);
     fileInput.current?.focus();
   };
 
   const hasResult = Boolean(result || comparison);
   const liveDisabled = !config?.live_available;
 
+  const saveCurrentInstruction = async () => {
+    if (!result || saving || savedInstructionId) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      let image: Blob;
+      let imageName: string;
+      if (restoredImage) {
+        ({ image, imageName } = restoredImage);
+      } else if (selection) {
+        image = selection.file;
+        imageName = selection.file.name;
+      } else if (result.synthetic && originalUrl) {
+        image = await prepareExampleForSaving(originalUrl);
+        imageName = 'example-notice.png';
+      } else {
+        throw new Error(
+          'The original photo is unavailable. Please upload the notice again.',
+        );
+      }
+      const saved = await saveInstruction({ result, image, imageName });
+      setSavedInstructionId(saved.id);
+    } catch (saveFailure) {
+      setSaveError(describeError(saveFailure));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSavedInstruction = (entry: SavedInstruction) => {
+    cancel();
+    const url = URL.createObjectURL(entry.image);
+    setSelection(null);
+    setRestoredImage({ image: entry.image, imageName: entry.imageName, url });
+    setOriginalUrl(url);
+    setResult(entry.result);
+    setComparison(null);
+    setSavedInstructionId(entry.id);
+    setSaveError(null);
+    setError(null);
+    setLibraryVisible(false);
+  };
+
   return (
     <div className="app-shell">
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="NoticePath home">
+        <a className="wordmark" href="/" aria-label="VisNotice home">
           <span className="brand-mark">
             <Route size={23} strokeWidth={2.5} aria-hidden="true" />
           </span>
-          Notice<span>Path</span>
+          Vis<span>Notice</span>
         </a>
-        <ThemeToggle />
+        <div className="header-actions">
+          <button
+            className="library-toggle"
+            type="button"
+            aria-label="Saved instructions"
+            title="Saved instructions"
+            aria-pressed={libraryVisible}
+            disabled={Boolean(pending) || saving}
+            onClick={() => setLibraryVisible((value) => !value)}
+          >
+            <Bookmark size={18} aria-hidden="true" />
+          </button>
+          <ThemeToggle />
+        </div>
       </header>
       <main>
-        {!hasResult && (
-          <section className="intro">
-            <h1>
-              Turn a notice into
-              <br />
-              <em>visual instructions.</em>
-            </h1>
-            <p>
-              Take a photo or upload a Korean notice.
-              <br className="desktop-break" /> See what to do, in English.
-            </p>
-          </section>
-        )}
-        {configError && (
-          <div className="bootstrap-error">
-            <ErrorNotice message={configError} />
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => {
-                setConfigError(null);
-                setDemoError(null);
-                setConfigAttempt((value) => value + 1);
-              }}
-            >
-              Retry loading
-            </button>
-          </div>
-        )}
-        {!hasResult && (
-          <section className="upload-section" aria-label="Upload a notice">
-            <input
-              className="visually-hidden"
-              ref={fileInput}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-              aria-label="Upload notice image"
-              onChange={(event) => {
-                chooseFile(event.target.files?.[0]);
-                event.target.value = '';
-              }}
-            />
-            <input
-              className="visually-hidden"
-              ref={cameraInput}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              aria-label="Take notice photo"
-              onChange={(event) => {
-                chooseFile(event.target.files?.[0]);
-                event.target.value = '';
-              }}
-            />
-            {!selection ? (
-              <div
-                className={`drop-zone ${dragging ? 'is-dragging' : ''}`}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-              >
-                <div className="upload-icon">
-                  <ImagePlus size={32} strokeWidth={1.7} aria-hidden="true" />
-                </div>
-                <h2>Drop your notice here</h2>
-                <p>Upload a photo or use your phone’s camera.</p>
-                <div className="upload-actions">
-                  <button
-                    className="primary-button"
-                    type="button"
-                    disabled={!config || Boolean(pending)}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    <Upload size={18} aria-hidden="true" />
-                    Upload Image
-                  </button>
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    disabled={!config || Boolean(pending)}
-                    onClick={() => cameraInput.current?.click()}
-                  >
-                    <Camera size={18} aria-hidden="true" />
-                    Take Photo
-                  </button>
-                </div>
-                <span className="file-format">
-                  JPG, PNG or WEBP
-                  {config &&
-                    ` · up to ${(config.max_image_bytes / 1024 / 1024).toFixed(0)} MB`}
-                </span>
-              </div>
-            ) : (
-              <div className="selected-image-card">
-                <div className="preview-top">
-                  <span>
-                    <CheckCheck size={17} aria-hidden="true" />
-                    Image ready
-                  </span>
-                  <div className="preview-actions">
-                    <button
-                      className="text-button"
-                      type="button"
-                      disabled={Boolean(pending)}
-                      onClick={() => cameraInput.current?.click()}
-                    >
-                      <Camera size={16} aria-hidden="true" />
-                      Retake photo
-                    </button>
-                    <button
-                      className="text-button"
-                      type="button"
-                      disabled={Boolean(pending)}
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      Change image
-                    </button>
-                  </div>
-                </div>
-                <div className="image-preview">
-                  <img
-                    src={selection.url}
-                    alt="Preview of the selected notice"
-                  />
-                </div>
-                <div className="preview-bottom">
-                  <p className="filename">
-                    {selection.file.name}
-                    <span>
-                      {(selection.file.size / 1024 / 1024).toFixed(2)} MB
-                    </span>
-                  </p>
-                  <button
-                    className="primary-button"
-                    type="button"
-                    disabled={Boolean(pending) || liveDisabled}
-                    onClick={() => void run('analysis')}
-                  >
-                    Generate Instructions
-                    <ArrowRight size={18} aria-hidden="true" />
-                  </button>
-                </div>
-                <p className="photo-tip">
-                  Check that the small print is sharp and there’s no glare.
-                </p>
-                {selection.file.size > MAX_UPLOAD_BYTES && (
-                  <p className="photo-tip">
-                    Large photos are compressed for analysis. This preview shows
-                    the original.
-                  </p>
-                )}
-              </div>
+        {libraryVisible ? (
+          <SavedInstructions
+            onOpen={openSavedInstruction}
+            onBack={() => setLibraryVisible(false)}
+            onChanged={(deletedId) => {
+              if (deletedId === savedInstructionId) setSavedInstructionId(null);
+            }}
+          />
+        ) : (
+          <>
+            {!hasResult && (
+              <section className="intro">
+                <h1>
+                  Turn a notice into
+                  <br />
+                  <em>visual instructions.</em>
+                </h1>
+              </section>
             )}
-            {error && (
-              <ErrorNotice message={error} onDismiss={() => setError(null)} />
-            )}
-            {pending && (
-              <div className="processing-state" role="status">
-                <LoaderCircle className="spin" size={24} aria-hidden="true" />
-                <div>
-                  <strong>
-                    {pending === 'demo'
-                      ? 'Opening example…'
-                      : pending === 'comparison'
-                        ? 'Comparing models…'
-                        : 'Analyzing notice…'}
-                  </strong>
-                  <p>
-                    {pending === 'demo'
-                      ? 'Loading the sample notice.'
-                      : 'This may take a moment.'}
-                  </p>
-                </div>
-                <button className="text-button" type="button" onClick={cancel}>
-                  Cancel
+            {configError && (
+              <div className="bootstrap-error">
+                <ErrorNotice message={configError} />
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => {
+                    setConfigError(null);
+                    setDemoError(null);
+                    setConfigAttempt((value) => value + 1);
+                  }}
+                >
+                  Retry loading
                 </button>
               </div>
             )}
-            {config && !config.live_available && (
-              <p className="availability-note">
-                <InfoDot />
-                Photo analysis is unavailable. You can still try an example.
-              </p>
-            )}
-            {!config && !configError && (
-              <p className="availability-note" role="status">
-                Loading…
-              </p>
-            )}
-            <PrivacyNote />
-            {config && (config.debug_enabled || config.comparison_enabled) && (
-              <details className="experiment-settings">
-                <summary>Research controls</summary>
-                <div>
-                  {config.models.length > 0 && (
-                    <label>
-                      Analysis model
-                      <select
-                        value={model}
-                        onChange={(event) => setModel(event.target.value)}
-                        disabled={Boolean(pending)}
+            {!hasResult && (
+              <section className="upload-section" aria-label="Upload a notice">
+                <input
+                  className="visually-hidden"
+                  ref={fileInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  aria-label="Upload notice image"
+                  onChange={(event) => {
+                    chooseFile(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                <input
+                  className="visually-hidden"
+                  ref={cameraInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  aria-label="Take notice photo"
+                  onChange={(event) => {
+                    chooseFile(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                {!selection ? (
+                  <div
+                    className={`drop-zone ${dragging ? 'is-dragging' : ''}`}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={onDrop}
+                  >
+                    <div className="upload-icon">
+                      <ImagePlus
+                        size={32}
+                        strokeWidth={1.7}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <h2>Drop your notice here</h2>
+                    <p>Upload a photo or use your phone’s camera.</p>
+                    <div className="upload-actions">
+                      <button
+                        className="primary-button"
+                        type="button"
+                        disabled={!config || Boolean(pending)}
+                        onClick={() => fileInput.current?.click()}
                       >
-                        <option value="">Server default</option>
-                        {config.models.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {config.comparison_enabled && (
-                    <>
-                      <p>
-                        Run this image through the configured comparison models.
-                        Each model makes a separate API request.
-                      </p>
+                        <Upload size={18} aria-hidden="true" />
+                        Upload Image
+                      </button>
                       <button
                         className="secondary-button"
                         type="button"
-                        disabled={
-                          !selection || Boolean(pending) || liveDisabled
-                        }
-                        onClick={() => void run('comparison')}
+                        disabled={!config || Boolean(pending)}
+                        onClick={() => cameraInput.current?.click()}
                       >
-                        Compare models
+                        <Camera size={18} aria-hidden="true" />
+                        Take Photo
                       </button>
-                    </>
-                  )}
-                </div>
-              </details>
-            )}
-          </section>
-        )}
-
-        {!hasResult && (
-          <>
-            <section className="demo-section">
-              <div className="demo-heading">
-                <div>
-                  <h2>Try an example</h2>
-                </div>
-                <span className="demo-free-tag">
-                  Sample notices · no upload needed
-                </span>
-              </div>
-              {demoError && <p className="availability-note">{demoError}</p>}
-              <div className="demo-grid">
-                {demos.map((demo, index) => (
-                  <button
-                    className={`demo-card demo-${index}`}
-                    type="button"
-                    disabled={Boolean(pending)}
-                    key={demo.id}
-                    onClick={() => void run('demo', demo)}
-                  >
-                    <div className="demo-thumbnail">
-                      <img src={demo.image_url} alt="" />
                     </div>
-                    <div className="demo-card-content">
-                      <h3>{demo.title}</h3>
-                      <span className="demo-link">
-                        Open example
-                        <ArrowRight size={16} aria-hidden="true" />
+                    <span className="file-format">
+                      JPG, PNG or WEBP
+                      {config &&
+                        ` · up to ${(config.max_image_bytes / 1024 / 1024).toFixed(0)} MB`}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="selected-image-card">
+                    <div className="preview-top">
+                      <span>
+                        <CheckCheck size={17} aria-hidden="true" />
+                        Image ready
                       </span>
+                      <div className="preview-actions">
+                        <button
+                          className="text-button"
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => cameraInput.current?.click()}
+                        >
+                          <Camera size={16} aria-hidden="true" />
+                          Retake photo
+                        </button>
+                        <button
+                          className="text-button"
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => fileInput.current?.click()}
+                        >
+                          Change image
+                        </button>
+                      </div>
                     </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          </>
-        )}
-
-        {hasResult && (
-          <div
-            className="results-region"
-            ref={resultRegion}
-            tabIndex={-1}
-            aria-label="Generated instructions"
-          >
-            <div className="results-toolbar">
-              <button className="text-button" type="button" onClick={startOver}>
-                <ChevronLeft size={17} aria-hidden="true" />
-                Try another notice
-              </button>
-            </div>
-            {error && (
-              <ErrorNotice message={error} onDismiss={() => setError(null)} />
-            )}
-            {result && (
-              <InstructionResult
-                result={result}
-                debugEnabled={Boolean(config?.debug_enabled)}
-              />
-            )}
-            {comparison && (
-              <section className="comparison-results">
-                <div className="comparison-heading">
-                  <span className="eyebrow">RESEARCH VIEW</span>
-                  <h1>Same notice. Different models.</h1>
-                  <p>Compare instructions and unclear details.</p>
-                </div>
-                {comparison.results.map((entry, index) => (
-                  <section
-                    className="model-result"
-                    key={`${entry.model}-${index}`}
-                  >
-                    <h2 className="model-name">{entry.model}</h2>
-                    {entry.error && (
-                      <ErrorNotice message={entry.error.message} />
-                    )}
-                    {entry.result && (
-                      <InstructionResult
-                        result={entry.result}
-                        debugEnabled={Boolean(config?.debug_enabled)}
+                    <div className="image-preview">
+                      <img
+                        src={selection.url}
+                        alt="Preview of the selected notice"
                       />
+                    </div>
+                    <div className="preview-bottom">
+                      <p className="filename">
+                        {selection.file.name}
+                        <span>
+                          {(selection.file.size / 1024 / 1024).toFixed(2)} MB
+                        </span>
+                      </p>
+                      <button
+                        className="primary-button"
+                        type="button"
+                        disabled={Boolean(pending) || liveDisabled}
+                        onClick={() => void run('analysis')}
+                      >
+                        Generate Instructions
+                        <ArrowRight size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <p className="photo-tip">
+                      Check that the small print is sharp and there’s no glare.
+                    </p>
+                    {selection.file.size > MAX_UPLOAD_BYTES && (
+                      <p className="photo-tip">
+                        Large photos are compressed for analysis. This preview
+                        shows the original.
+                      </p>
                     )}
-                    {!entry.result && !entry.error && (
-                      <ErrorNotice message="This model returned no usable result." />
-                    )}
-                  </section>
-                ))}
+                  </div>
+                )}
+                {error && (
+                  <ErrorNotice
+                    message={error}
+                    onDismiss={() => setError(null)}
+                  />
+                )}
+                {pending && (
+                  <div className="processing-state" role="status">
+                    <LoaderCircle
+                      className="spin"
+                      size={24}
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <strong>
+                        {pending === 'demo'
+                          ? 'Opening example…'
+                          : pending === 'comparison'
+                            ? 'Comparing models…'
+                            : 'Analyzing notice…'}
+                      </strong>
+                      <p>
+                        {pending === 'demo'
+                          ? 'Loading the sample notice.'
+                          : 'This may take a moment.'}
+                      </p>
+                    </div>
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={cancel}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {config && !config.live_available && (
+                  <p className="availability-note">
+                    <InfoDot />
+                    Photo analysis is unavailable. You can still try an example.
+                  </p>
+                )}
+                {!config && !configError && (
+                  <p className="availability-note" role="status">
+                    Loading…
+                  </p>
+                )}
+                <PrivacyNote />
+                {config &&
+                  (config.debug_enabled || config.comparison_enabled) && (
+                    <details className="experiment-settings">
+                      <summary>Research controls</summary>
+                      <div>
+                        {config.models.length > 0 && (
+                          <label>
+                            Analysis model
+                            <select
+                              value={model}
+                              onChange={(event) => setModel(event.target.value)}
+                              disabled={Boolean(pending)}
+                            >
+                              <option value="">Server default</option>
+                              {config.models.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {config.comparison_enabled && (
+                          <>
+                            <p>
+                              Run this image through the configured comparison
+                              models. Each model makes a separate API request.
+                            </p>
+                            <button
+                              className="secondary-button"
+                              type="button"
+                              disabled={
+                                !selection || Boolean(pending) || liveDisabled
+                              }
+                              onClick={() => void run('comparison')}
+                            >
+                              Compare models
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </details>
+                  )}
               </section>
             )}
-            {originalUrl && (
-              <details className="transparency-details original-details">
-                <summary>
-                  <img
-                    className="original-thumbnail"
-                    src={originalUrl}
-                    alt="Source notice preview"
-                  />
-                  <span>View original image</span>
-                  <span className="expand-symbol" aria-hidden="true">
-                    +
-                  </span>
-                </summary>
-                <div className="original-image-view">
-                  <img
-                    src={originalUrl}
-                    alt={
-                      result?.synthetic
-                        ? 'Synthetic source notice for this example'
-                        : 'Original uploaded notice'
-                    }
-                  />
-                  <a
-                    href={originalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open full-size image
-                    <ArrowRight size={16} aria-hidden="true" />
-                  </a>
-                </div>
-              </details>
+
+            {!hasResult && (
+              <>
+                <section className="demo-section">
+                  <div className="demo-heading">
+                    <div>
+                      <h2>Try an example</h2>
+                    </div>
+                    <span className="demo-free-tag">
+                      Sample notices · no upload needed
+                    </span>
+                  </div>
+                  {demoError && (
+                    <p className="availability-note">{demoError}</p>
+                  )}
+                  <div className="demo-grid">
+                    {demos.map((demo, index) => (
+                      <button
+                        className={`demo-card demo-${index}`}
+                        type="button"
+                        disabled={Boolean(pending)}
+                        key={demo.id}
+                        onClick={() => void run('demo', demo)}
+                      >
+                        <div className="demo-thumbnail">
+                          <img src={demo.image_url} alt="" />
+                        </div>
+                        <div className="demo-card-content">
+                          <h3>{demo.title}</h3>
+                          <span className="demo-link">
+                            Open example
+                            <ArrowRight size={16} aria-hidden="true" />
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </>
             )}
-            <p className="result-review-note">
-              Check important dates and application details in the original.
-            </p>
-          </div>
+
+            {hasResult && (
+              <div
+                className="results-region"
+                ref={resultRegion}
+                tabIndex={-1}
+                aria-label="Generated instructions"
+              >
+                <div className="results-toolbar">
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={startOver}
+                    disabled={saving}
+                  >
+                    <ChevronLeft size={17} aria-hidden="true" />
+                    Try another notice
+                  </button>
+                  {result && (
+                    <button
+                      className="secondary-button save-button"
+                      type="button"
+                      disabled={saving || Boolean(savedInstructionId)}
+                      onClick={() => void saveCurrentInstruction()}
+                    >
+                      {saving ? (
+                        <LoaderCircle
+                          className="spin"
+                          size={17}
+                          aria-hidden="true"
+                        />
+                      ) : savedInstructionId ? (
+                        <CheckCheck size={17} aria-hidden="true" />
+                      ) : (
+                        <Bookmark size={17} aria-hidden="true" />
+                      )}
+                      {saving
+                        ? 'Saving…'
+                        : savedInstructionId
+                          ? 'Saved'
+                          : 'Save instructions'}
+                    </button>
+                  )}
+                </div>
+                {savedInstructionId && (
+                  <p className="save-confirmation" role="status">
+                    Saved on this device.
+                  </p>
+                )}
+                {saveError && (
+                  <ErrorNotice
+                    message={saveError}
+                    onDismiss={() => setSaveError(null)}
+                  />
+                )}
+                {error && (
+                  <ErrorNotice
+                    message={error}
+                    onDismiss={() => setError(null)}
+                  />
+                )}
+                {result && (
+                  <InstructionResult
+                    result={result}
+                    debugEnabled={Boolean(config?.debug_enabled)}
+                  />
+                )}
+                {comparison && (
+                  <section className="comparison-results">
+                    <div className="comparison-heading">
+                      <span className="eyebrow">RESEARCH VIEW</span>
+                      <h1>Same notice. Different models.</h1>
+                      <p>Compare instructions and unclear details.</p>
+                    </div>
+                    {comparison.results.map((entry, index) => (
+                      <section
+                        className="model-result"
+                        key={`${entry.model}-${index}`}
+                      >
+                        <h2 className="model-name">{entry.model}</h2>
+                        {entry.error && (
+                          <ErrorNotice message={entry.error.message} />
+                        )}
+                        {entry.result && (
+                          <InstructionResult
+                            result={entry.result}
+                            debugEnabled={Boolean(config?.debug_enabled)}
+                          />
+                        )}
+                        {!entry.result && !entry.error && (
+                          <ErrorNotice message="This model returned no usable result." />
+                        )}
+                      </section>
+                    ))}
+                  </section>
+                )}
+                {originalUrl && (
+                  <details className="transparency-details original-details">
+                    <summary>
+                      <img
+                        className="original-thumbnail"
+                        src={originalUrl}
+                        alt="Source notice preview"
+                      />
+                      <span>View original image</span>
+                      <span className="expand-symbol" aria-hidden="true">
+                        +
+                      </span>
+                    </summary>
+                    <div className="original-image-view">
+                      <img
+                        src={originalUrl}
+                        alt={
+                          result?.synthetic
+                            ? 'Synthetic source notice for this example'
+                            : 'Original uploaded notice'
+                        }
+                      />
+                      <a
+                        href={originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open full-size image
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </a>
+                    </div>
+                  </details>
+                )}
+                <p className="result-review-note">
+                  Check important dates and application details in the original.
+                </p>
+              </div>
+            )}
+          </>
         )}
       </main>
       <footer className="site-footer">
-        <span>NoticePath</span>
+        <span>VisNotice</span>
         <span>Prototype</span>
       </footer>
     </div>

@@ -11,6 +11,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { demos } from '../shared/fixtures';
 import type { PublicConfig } from '../shared/schema';
+import {
+  saveInstruction,
+  listSavedInstructions,
+  deleteSavedInstruction,
+} from './savedInstructions';
+
+vi.mock('./savedInstructions', () => ({
+  saveInstruction: vi.fn(),
+  listSavedInstructions: vi.fn(),
+  deleteSavedInstruction: vi.fn(),
+}));
 
 const config: PublicConfig = {
   live_available: true,
@@ -69,6 +80,11 @@ async function upload(
 }
 
 beforeEach(() => {
+  vi.mocked(saveInstruction).mockReset();
+  vi.mocked(listSavedInstructions)
+    .mockReset()
+    .mockResolvedValue({ entries: [], unreadable: [] });
+  vi.mocked(deleteSavedInstruction).mockReset().mockResolvedValue(undefined);
   localStorage.clear();
   delete document.documentElement.dataset.theme;
   vi.stubGlobal('fetch', fetchMock);
@@ -88,6 +104,101 @@ afterEach(() => {
 });
 
 describe('notice upload and processing', () => {
+  it('uses VisNotice branding and removes the introductory paragraph', () => {
+    render(<App />);
+    expect(
+      screen.getByRole('link', { name: 'VisNotice home' }),
+    ).toHaveTextContent('VisNotice');
+    expect(
+      screen.queryByText(/Take a photo or upload a Korean notice/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/See what to do, in English/),
+    ).not.toBeInTheDocument();
+  });
+  it('saves only when chosen, preserves the original photo, and reopens without another analysis', async () => {
+    const photo = new File(['original phone photo'], 'phone.jpg', {
+      type: 'image/jpeg',
+    });
+    const result = {
+      analysis: demos[0].analysis,
+      debug: null,
+      synthetic: false,
+    };
+    const entry = {
+      id: 'saved-1',
+      createdAt: '2026-10-05T00:00:00.000Z',
+      result,
+      image: photo,
+      imageName: photo.name,
+    };
+    vi.mocked(saveInstruction).mockResolvedValue(entry);
+    render(<App />);
+    await upload(photo);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    await screen.findByRole('heading', {
+      name: result.analysis.document.title_english,
+    });
+    expect(saveInstruction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
+    await screen.findByText('Saved on this device.');
+    expect(saveInstruction).toHaveBeenCalledWith({
+      result,
+      image: photo,
+      imageName: 'phone.jpg',
+    });
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
+    vi.mocked(listSavedInstructions).mockResolvedValue({
+      entries: [entry],
+      unreadable: [],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Saved instructions' }));
+    await screen.findByRole('heading', {
+      name: 'Saved instructions',
+    });
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Open instructions/ }),
+    );
+    await screen.findByRole('heading', {
+      name: result.analysis.document.title_english,
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/analyze'),
+    ).toHaveLength(1);
+    expect(URL.createObjectURL).toHaveBeenLastCalledWith(photo);
+    expect(screen.getByAltText('Source notice preview')).toHaveAttribute(
+      'src',
+      'blob:local-notice',
+    );
+  });
+  it('keeps the instructions available when saving fails and permits retry', async () => {
+    vi.mocked(saveInstruction).mockRejectedValue(
+      new Error('Storage is full. Delete a saved notice and try again.'),
+    );
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    await screen.findByRole('heading', {
+      name: demos[0].analysis.document.title_english,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Storage is full',
+    );
+    expect(
+      screen.getByRole('heading', {
+        name: demos[0].analysis.document.title_english,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Saved on this device.')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save instructions' }),
+    ).toBeEnabled();
+  });
   it('shows a preview before requesting analysis and sends the actual file as multipart', async () => {
     render(<App />);
     const file = new File(['original image bytes'], 'notice.webp', {

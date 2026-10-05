@@ -1,6 +1,6 @@
-# Notice Instructions implementation plan
+# VisNotice implementation plan
 
-Date: 2026-10-04
+Started: 2026-10-04 · Updated: 2026-10-05
 
 ## Scope and repository inspection
 
@@ -25,7 +25,7 @@ Use one TypeScript application with a Vite React frontend, Express backend, and 
 
 - Server-only `OPENAI_API_KEY` and configurable `OPENAI_MODEL`; do not silently pick a model or assume all models support vision/structured output.
 - Use Responses API `store: false`, bounded timeout/output tokens, and no provider retries that could unexpectedly spend credits.
-- Source photographs, prepared upload bytes, outputs, and logs stay out of application disk storage. Do not log request/model contents.
+- Uploads and generated results stay transient unless the user explicitly selects Save instructions. That action may store the validated result and its original source image in this browser's IndexedDB. Server uploads, prepared request bytes, and model results stay out of server disk storage. Do not log request/model contents.
 - Validate MIME plus signature/decoder, constrain bytes/pixels, rate limit analyses, escape strings through React, and permit only safe contact links.
 - Debug and model comparison controls are hidden unless server configuration enables them. Comparison uses an explicit server allowlist.
 - Actual reported tokens and configuration-based pricing are shown; missing pricing/usage remains unavailable.
@@ -50,7 +50,7 @@ The user has authorized light/dark mode, camera upload, better tolerance of phon
 
 ### Interface and image understanding
 
-- Add an accessible light/dark theme control, respect system preference initially, and persist only the chosen theme locally. Check readable text, focus indicators, critical deadlines, and uncertainty states in both themes.
+- Add an accessible light/dark theme control, respect system preference initially, and persist the chosen theme locally. Document saving is a separate explicit action under the October 5 extension below. Check readable text, focus indicators, critical deadlines, and uncertainty states in both themes.
 - Add a clearly labeled camera input using the browser's native image-capture mechanism where supported. Keep the standard upload and drag/drop alternatives available. Camera permission and capture availability are controlled by the browser; desktop capture is not guaranteed.
 - Handle realistic angled, shadowed, glaring, and small-text photographs through direct image understanding. Use a conservative quality assessment and actionable retake advice. Do not fill unreadable text from context or promote uncertain facts to confirmed instructions.
 - Explicitly ignore QR-code patterns and encoded contents during analysis. Never decode a QR code, invent its URL, follow its destination, or derive an application procedure from it. Do not create QR-related warnings, quality issues, or uncertainties. Ordinary printed text beside a QR code may be used only when independently readable and source-supported.
@@ -72,3 +72,35 @@ The user has authorized light/dark mode, camera upload, better tolerance of phon
 ### Extension validation and handoff
 
 Run formatting, lint, type checks, focused unit/component tests, the production build, and browser smoke tests for both themes, responsive flow, camera-input attributes, synthetic examples, uncertainty, and hosted upload limits. Physical-phone capture, paid model calls, and real photograph accuracy require their own evidence. Update README and IMPLEMENTATION_STATUS with the verified hosting configuration, exact limits, repository/deployment URLs, remaining gaps, and any necessary operator steps.
+
+## October 5 extension: VisNotice branding and saved instructions
+
+The user has requested the VisNotice name, removal of the introductory paragraph, and an explicit save/library workflow. Extend the existing application and reuse its validated result contract, deterministic instruction renderer, original-image view, theme control, and responsive layout. Keep the existing GitHub repository and Vercel project; branding does not require changing their identifiers.
+
+### Branding and introduction
+
+- Use VisNotice consistently as the product name, including visible header/footer text, accessible labels, page metadata, and relevant tests or documentation. Preserve ordinary descriptive uses of "notice instructions" and the established repository/directory URLs.
+- Remove the exact introductory paragraph: "Take a photo or upload a Korean notice. See what to do, in English." Keep the heading and existing upload/camera controls; do not replace the removed paragraph with new explanatory copy.
+
+### Explicit local persistence
+
+- Add Save instructions to a generated result. Persist only after that user action; do not save automatically after upload, generation, demo selection, navigation, or reload.
+- Store the validated `AnalysisResult` together with the original input `Blob`, a stable entry ID, a display title, a creation time, and a versioned record format in browser IndexedDB. Preserve the original source, rather than replacing it with a smaller upload copy, so saved instructions remain comparable with their source.
+- Validate and normalize results before writing and again before reopening. Check stored record metadata and source-image shape; treat malformed, unsupported-version, or corrupted entries as unusable data rather than rendering them blindly.
+- Resolve a save only after its IndexedDB transaction commits. Surface blocked/unavailable storage, permission denial, quota exhaustion, and failed transactions with clear messages. Keep the current unsaved result available when saving fails.
+- Do not send saved entries, image blobs, or saved metadata to a server. Reopening a saved result must reuse its stored data and renderer, without another model request or analysis charge. Normal analysis still sends the selected image to OpenAI through the existing server pipeline.
+- Keep browser-local document storage separate from the lightweight theme preference. Do not put images or model results in localStorage or add server/database/cloud synchronization.
+
+### Library interaction and lifecycle
+
+- Place a small accessible bookmark/library button in the header beside the theme control. It opens the saved list, including an empty state and readable loading/error states.
+- Let the user reopen an entry through the same instruction components, uncertainty warnings, extracted-information view, and original-image preview used by fresh results.
+- Provide Delete for an individual saved entry and update the list only after deletion succeeds. A malformed record with a usable string identifier becomes an individually deletable placeholder beside healthy entries. If corruption leaves no usable identifier or the storage format itself cannot be opened safely, show a library error and leave all saved data untouched. Newly saved records use validated UUID identifiers.
+- Create/revoke image object URLs as entries open, close, or change. Handle asynchronous save/open/delete results so they cannot overwrite a newer selection or display a misleading success state.
+- Explain that saved documents belong to this browser and site origin. Clearing site data, browser eviction, a different device/profile, or another domain can make them unavailable. Local storage is not a cloud backup, and deletion removes the application's saved entry.
+
+### Validation and publication
+
+Add focused tests for explicit-only persistence, successful save/reopen/delete, original-blob retention, validation on write/read, malformed records, transaction failure, blocked storage, quota errors, and clear library UI states. Browser smoke tests should verify persistence across a reload and confirm that reopening does not make an analysis request. Check keyboard access, mobile layout, both themes, the removed paragraph, and consistent VisNotice branding.
+
+Run formatting, lint, type checks, relevant tests, and the production build. Update README privacy wording and IMPLEMENTATION_STATUS with verified results; publish the reviewed changes through the existing GitHub/Vercel workflow and verify the resulting deployment. Do not report new tests or deployment completion before they have actually been checked.

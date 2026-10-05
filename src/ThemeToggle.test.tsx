@@ -57,7 +57,7 @@ describe('theme preference', () => {
     expect(
       screen.getByRole('button', { name: 'Switch to dark mode' }),
     ).toBeInTheDocument();
-    expect(localStorage.getItem('noticepath-theme')).toBeNull();
+    expect(localStorage.getItem('visnotice-theme')).toBeNull();
   });
 
   it('persists a selected theme and keeps it when system preferences change or the app remounts', () => {
@@ -66,7 +66,7 @@ describe('theme preference', () => {
       screen.getByRole('button', { name: 'Switch to dark mode' }),
     );
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-    expect(localStorage.getItem('noticepath-theme')).toBe('dark');
+    expect(localStorage.getItem('visnotice-theme')).toBe('dark');
     changeSystemTheme(true);
     changeSystemTheme(false);
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
@@ -76,11 +76,11 @@ describe('theme preference', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Switch to light mode' }),
     );
-    expect(localStorage.getItem('noticepath-theme')).toBe('light');
+    expect(localStorage.getItem('visnotice-theme')).toBe('light');
   });
 
   it('ignores an invalid saved preference', () => {
-    localStorage.setItem('noticepath-theme', 'invalid');
+    localStorage.setItem('visnotice-theme', 'invalid');
     dark = true;
     render(<ThemeToggle />);
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
