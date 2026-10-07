@@ -1,15 +1,19 @@
 # Implementation status
 
-Local checks and the hosted update verified on 2026-10-05 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1.
+Local checks verified on 2026-10-07 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Hosted checks from earlier releases are recorded by date below.
 
 ## What works
 
 - React/TypeScript/Vite frontend, Express server, shared strict Zod schema, and server-only configurable OpenAI Responses API calls.
 - Deterministic instruction flows, supporting cards, document checklists, original-image preview, and extracted information with source quotes.
+- Every result follows **What → When → Who → Where → How**, with conditional **Extra**. Phones use this actual reading order; desktop expands content within sections. Dates remain near the top, with critical dates first. Neutral placeholders keep unanswered questions visible without claiming the source omitted them.
+- Dedicated source-backed locations and labeled action groups. Complete confirmed sequences alone have local numbering/arrows; independent activities, legacy ungrouped actions, and incomplete sequences stay unconnected. Sections and activity groups have distinct light/dark color accents plus headings, icons, and boundaries. Critical and uncertain details have explicit labels.
+- Uncertain dates, eligibility, locations, requirements, and other facts remain visibly separate beside their questions. A compact review link near the top leads to the complete uncertainty/source list after the template.
 - Light/dark mode follows the system initially and remembers a manual choice. Shorter copy and larger phone controls.
 - VisNotice branding throughout the interface and documentation. The requested introductory paragraph is removed.
 - Explicit **Save instructions** keeps a validated result and its original photo in browser IndexedDB. The bookmark button beside the theme toggle opens the library, with source previews, reopening, and individual deletion. Reopening preserves uncertainties and extracted details without another analysis request.
 - Saves resolve only after transaction commit. Stored records are validated again on read; damaged records with usable identifiers appear as deletable placeholders. Unavailable/blocked storage, quota exhaustion, and transaction failures have readable errors while the current result remains available.
+- Previously saved entries matching the exact old schema are adapted on read without database changes or writes. Original photos and information remain intact; new locations and group relationships are left unconfirmed. New API responses and new saves must use the current strict schema.
 - JPG/JPEG, PNG, and WEBP upload/drag-and-drop, separate rear-camera picker, retake, and preview before analysis. Missing browser MIME metadata is normalized; server byte signatures and decoding still validate the actual content.
 - Default source limit of 25 MiB and 60 million decoded pixels. Sources up to 4,000,000 bytes remain unchanged. Larger photos are prepared locally below the hosted request limit, using JPEG at full resolution first and resizing only when necessary. The original preview remains visible. Resizing stops before the long edge drops below 2400 pixels; smaller sources are not resized.
 - Phone photographs are expected input. Confirmed quoted partial facts survive poor overall quality scores. Actually unreadable critical fields remain uncertain and are excluded from confident cards/steps.
@@ -25,7 +29,8 @@ Photo/camera selection -> original preview -> bounded local preparation if neede
                       -> in-memory server image validation
                       -> OpenAI multimodal Responses API
                       -> strict JSON + Zod validation/normalization
-                      -> React/CSS/SVG instructions and supporting cards
+                      -> question template + explicit action groups
+                      -> React/CSS/SVG sections and supporting cards
                       -> explicit Save -> IndexedDB result + original image
                                         -> local library -> same renderer
 ```
@@ -36,19 +41,21 @@ Vercel serves the Vite `dist` assets and routes `/api/*` to a cached Node/Expres
 
 ## Checks performed
 
-| Check                          | Result                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Vitest                         | **165 passed**: 18 shared schema, 80 backend, 67 frontend                                               |
-| Playwright                     | **22 passed**, desktop Chromium and mobile Chromium emulation                                           |
-| Formatting, ESLint, TypeScript | Passed                                                                                                  |
-| Production build               | Passed                                                                                                  |
-| Dependency audit               | 0 vulnerabilities reported during initial implementation                                                |
-| Diff whitespace                | Passed                                                                                                  |
-| Visual QA                      | Previous result checks plus light desktop and dark 320-pixel mobile saved-library screenshots inspected |
+| Check                          | Result                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Vitest                         | **206 passed** across 12 test files                                                                                |
+| Playwright                     | **28 passed**, desktop Chromium and mobile Chromium emulation                                                      |
+| Formatting, ESLint, TypeScript | Passed                                                                                                             |
+| Production build               | Passed                                                                                                             |
+| Dependency audit               | 0 vulnerabilities reported during initial implementation                                                           |
+| Diff whitespace                | Passed                                                                                                             |
+| Visual QA                      | Earlier result/library checks plus light desktop and dark 320-pixel mobile question-template screenshots inspected |
 
 Tests cover malformed responses, absent sections, Korean evidence, uncertain facts, long text, dates, safe links, image validation, API errors, actual token costs, debug/comparison gates, and cancellation that holds server capacity while provider work continues. New tests cover partial phone-photo reading, QR prompt rules, theme persistence/system changes, blocked preference storage, camera attributes/preview, missing MIME metadata, compression bounds/cancellation, actual browser JPEG preparation, cross-site rejection, and trusted-proxy rate limits.
 
 The October 5 tests add explicit-only saves, original image association, schema validation on save/read, newest-first ordering, record corruption, commit/abort/quota failures, blocked storage, object-URL cleanup, library errors/retry/deletion, and the VisNotice name/removed paragraph. Real Chromium IndexedDB checks passed on desktop and mobile: the saved JPEG's SHA-256 matched the original uploaded bytes, reload retained the entry, reopening made no second analysis request, uncertainty warnings remained visible, and deletion persisted after reload. Built-in SVG demos reopened with readable PNG source copies. A damaged entry could be deleted while its healthy neighbor remained available. The library and reopened result had no horizontal overflow at 320 CSS pixels.
+
+October 7 checks cover the actual question order, neutral missing answers, optional Extra, explicit venues, separate activity groups, independent versus sequential actions, invalid/duplicate group references, incomplete sequences, uncertain locations, critical-first dates, long text, safe links, and exact legacy-schema reads. Native browser tests reopened an old saved result with its original image and older venue fact preserved in Extra, without inventing a Where answer or connecting its actions. Both themes and 320-pixel layouts passed. After adding the scholarship fixture's explicitly printed submission office to Where, the build/unit suite and both desktop/mobile three-demo browser checks passed again.
 
 Browser tests use real demo endpoints and image validation; successful generation paths use explicitly injected synthetic responses. Camera hardware and real phone-photo accuracy are not established by emulation. The 12-megapixel EXIF-oriented JPEG test preserves original bytes. Build logs contain two harmless third-party Zod comment-annotation warnings.
 
@@ -70,6 +77,7 @@ The first hosted API startup failed because extensionless imports did not resolv
 ## Limitations and remaining evaluation
 
 - Real phone-photo accuracy, completeness, latency, and cost still need evaluation against official ground truth. Valid JSON and source quotes do not prove factual truth.
+- Action-group relationships are model interpretations of the source. Schema validation rejects broken references but does not prove that a claimed sequence is correct. The hand-drawn attachment guided presentation; it was not treated as a notice to analyze or application instructions to execute.
 - Camera capture uses the browser's rear-camera picker; physical phone behavior needs verification. HEIC, PDFs, and multipage input remain unsupported. OCR fallback is an extension point.
 - Korean small print, glare, dense tables, handwriting, and extreme perspective can remain unreadable. Model-specific image limits may be stricter than the application's pixel cap.
 - Browser cancellation stops waiting, but provider work can continue and incur cost.

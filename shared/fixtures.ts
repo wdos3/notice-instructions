@@ -22,7 +22,9 @@ function base(title: string, original: string, type: string): Analysis {
     language: { detected: 'ko', output: 'en' },
     quality: { assessment: 'good', issues: [] },
     action_flow: [],
+    action_groups: [],
     deadlines: [],
+    locations: [],
     eligibility: [],
     requirements: [],
     documents_required: [],
@@ -42,9 +44,17 @@ const research = base(
 );
 research.summary =
   'Form a team, choose a topic, and apply for student research support.';
+research.action_groups = [
+  {
+    id: 'research-application',
+    title: 'Apply for research support',
+    relationship: 'sequence',
+  },
+];
 research.action_flow = [
   {
     step: 1,
+    group_id: 'research-application',
     title: 'Check eligibility',
     instruction: 'You must be an enrolled undergraduate student.',
     icon: 'users',
@@ -55,6 +65,7 @@ research.action_flow = [
   },
   {
     step: 2,
+    group_id: 'research-application',
     title: 'Form a team',
     instruction: 'Make a team of 2–5 students and choose your research topic.',
     icon: 'users',
@@ -65,6 +76,7 @@ research.action_flow = [
   },
   {
     step: 3,
+    group_id: 'research-application',
     title: 'Prepare documents',
     instruction:
       'Complete the application, research plan, and personal information consent form.',
@@ -76,6 +88,7 @@ research.action_flow = [
   },
   {
     step: 4,
+    group_id: 'research-application',
     title: 'Submit online',
     instruction: 'Submit through S Plus by September 20 at 17:00.',
     icon: 'send',
@@ -130,9 +143,17 @@ const scholarship = base(
 );
 scholarship.summary =
   'Check the scholarship conditions and submit your documents to the student office.';
+scholarship.action_groups = [
+  {
+    id: 'scholarship-application',
+    title: 'Apply for the scholarship',
+    relationship: 'sequence',
+  },
+];
 scholarship.action_flow = [
   {
     step: 1,
+    group_id: 'scholarship-application',
     title: 'Check the conditions',
     instruction: 'You must be enrolled and have a GPA of at least 3.0.',
     icon: 'search',
@@ -143,6 +164,7 @@ scholarship.action_flow = [
   },
   {
     step: 2,
+    group_id: 'scholarship-application',
     title: 'Prepare documents',
     instruction: 'Prepare your transcript and scholarship application form.',
     icon: 'document',
@@ -153,6 +175,7 @@ scholarship.action_flow = [
   },
   {
     step: 3,
+    group_id: 'scholarship-application',
     title: 'Submit to the office',
     instruction:
       'Submit in person at the Student Affairs Office. Check the deadline in the original notice first.',
@@ -182,6 +205,12 @@ scholarship.eligibility = [
     '재학생, 평균 평점 3.0 이상',
   ),
 ];
+scholarship.locations = [
+  {
+    label: 'Submit documents in person',
+    ...fact('Student Affairs Office', '학생지원팀 방문 접수'),
+  },
+];
 scholarship.documents_required = [
   fact('Transcript', '성적증명서'),
   fact('Scholarship application form', '장학금 신청서'),
@@ -207,9 +236,17 @@ const event = base(
 );
 event.summary =
   'Register online, then attend the welcome session in the student hall.';
+event.action_groups = [
+  {
+    id: 'welcome-session',
+    title: 'Join the welcome session',
+    relationship: 'sequence',
+  },
+];
 event.action_flow = [
   {
     step: 1,
+    group_id: 'welcome-session',
     title: 'Register online',
     instruction: 'Complete the online registration form by October 8.',
     icon: 'edit',
@@ -220,6 +257,7 @@ event.action_flow = [
   },
   {
     step: 2,
+    group_id: 'welcome-session',
     title: 'Attend the session',
     instruction: 'Come to Student Hall, Room 201, on October 12 at 14:00.',
     icon: 'location',
@@ -252,8 +290,11 @@ event.deadlines = [
   },
 ];
 event.eligibility = [fact('International students', '대상: 유학생')];
-event.additional_information = [
-  fact('Student Hall, Room 201', '장소: 학생회관 201호'),
+event.locations = [
+  {
+    label: 'Welcome session',
+    ...fact('Student Hall, Room 201', '장소: 학생회관 201호'),
+  },
 ];
 event.warnings = [
   fact('Registration is limited to the first 40 participants.', '선착순 40명'),

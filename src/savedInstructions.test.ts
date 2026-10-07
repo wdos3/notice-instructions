@@ -36,6 +36,25 @@ const storedRecord = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+function legacyResult(): AnalysisResult {
+  const legacy = result();
+  legacy.analysis = structuredClone(demos[1].analysis);
+  legacy.analysis.additional_information = [
+    {
+      text: 'Submission office: Student Affairs Office',
+      source_quote: '학생지원팀 방문 접수',
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
+  Reflect.deleteProperty(legacy.analysis, 'locations');
+  Reflect.deleteProperty(legacy.analysis, 'action_groups');
+  legacy.analysis.action_flow.forEach((action) =>
+    Reflect.deleteProperty(action, 'group_id'),
+  );
+  return legacy;
+}
+
 interface ControlledRequest<T> {
   result: T;
   error: DOMException | null;
@@ -264,6 +283,110 @@ describe('saved instructions on this device', () => {
     );
     expect(newer.result.debug).not.toBeNull();
   });
+  it('reads an exact legacy result without rewriting its original image, date, or stored data', async () => {
+    const legacy = legacyResult();
+    const original = image();
+    const record = storedRecord({ result: legacy, image: original });
+    const harness = storageHarness({ records: [record] });
+    const library = await listSavedInstructions();
+    expect(library.unreadable).toEqual([]);
+    expect(library.entries).toHaveLength(1);
+    const saved = library.entries[0];
+    expect(saved.id).toBe(record.id);
+    expect(saved.createdAt).toBe(record.createdAt);
+    expect(saved.image).toBe(original);
+    expect(saved.result.analysis.locations).toEqual([]);
+    expect(saved.result.analysis.action_groups).toEqual([]);
+    expect(
+      saved.result.analysis.action_flow.every(
+        (action) => action.group_id === null,
+      ),
+    ).toBe(true);
+    expect(
+      saved.result.analysis.action_flow.map((action) => action.source_quotes),
+    ).toEqual(
+      legacy.analysis.action_flow.map((action) => action.source_quotes),
+    );
+    expect(saved.result.analysis.deadlines).toEqual(legacy.analysis.deadlines);
+    expect(saved.result.analysis.uncertainties).toEqual(
+      legacy.analysis.uncertainties,
+    );
+    expect(saved.result.analysis.additional_information).toEqual(
+      legacy.analysis.additional_information,
+    );
+    expect(saved.result.debug).toBeNull();
+    expect(harness.open).toHaveBeenCalledWith('notice-instructions-saved', 1);
+    expect(harness.database.transaction).toHaveBeenCalledWith(
+      'instructions',
+      'readonly',
+    );
+    expect(harness.store.add).not.toHaveBeenCalled();
+    expect(harness.store.delete).not.toHaveBeenCalled();
+    expect(Reflect.has(record.result.analysis, 'locations')).toBe(false);
+  });
+  it('writes only the latest result shape and refuses a legacy-shaped new save', async () => {
+    const harness = storageHarness();
+    await expect(
+      saveInstruction({
+        result: legacyResult(),
+        image: image(),
+        imageName: 'old.jpg',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
+    expect(harness.open).not.toHaveBeenCalled();
+    const saved = await saveInstruction({
+      result: result(),
+      image: image(),
+      imageName: 'new.jpg',
+    });
+    expect(saved.result.analysis.action_groups).toEqual(
+      demos[0].analysis.action_groups,
+    );
+    expect(saved.result.analysis.action_flow[0].group_id).toBe(
+      'research-application',
+    );
+    expect(harness.store.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        schema_version: 1,
+        result: expect.objectContaining({
+          analysis: expect.objectContaining({
+            locations: [],
+            action_groups: demos[0].analysis.action_groups,
+          }),
+        }),
+      }),
+    );
+  });
+  it.each(['mixed', 'unknown-reference', 'duplicate-group', 'damaged-legacy'])(
+    'keeps a %s result out of the renderer while retaining a deletable placeholder',
+    async (issue) => {
+      const input =
+        issue === 'mixed' || issue === 'damaged-legacy'
+          ? legacyResult()
+          : result();
+      if (issue === 'mixed') Reflect.set(input.analysis, 'locations', []);
+      if (issue === 'damaged-legacy')
+        input.analysis.deadlines[0].end = '2026-02-31';
+      if (issue === 'unknown-reference')
+        input.analysis.action_flow[0].group_id = 'missing';
+      if (issue === 'duplicate-group')
+        input.analysis.action_groups.push({
+          ...input.analysis.action_groups[0],
+        });
+      const harness = storageHarness({
+        records: [storedRecord({ result: input })],
+      });
+      const library = await listSavedInstructions();
+      expect(library.entries).toEqual([]);
+      expect(library.unreadable).toEqual([
+        {
+          id: FIRST_ID,
+          message: expect.stringContaining('could not be opened safely'),
+        },
+      ]);
+      expect(harness.store.delete).not.toHaveBeenCalled();
+    },
+  );
   it('returns an empty library when nothing is saved', async () => {
     storageHarness();
     await expect(listSavedInstructions()).resolves.toEqual({

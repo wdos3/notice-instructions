@@ -136,6 +136,13 @@ test('landing, three real demo API paths, source transparency, and responsive fl
       demo.analysis.action_flow.length,
     );
     expect(
+      await page
+        .locator('.instruction-result [data-question]')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute('data-question')),
+        ),
+    ).toEqual(['what', 'when', 'who', 'where', 'how', 'extra']);
+    expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),

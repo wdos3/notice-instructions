@@ -1,4 +1,4 @@
-import { ZodError, type ZodType } from 'zod';
+import { type ZodType } from 'zod';
 import { prepareImageUpload } from './imageUpload';
 import {
   configSchema,
@@ -14,8 +14,9 @@ export class RequestError extends Error {
   constructor(
     message: string,
     public readonly code: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'RequestError';
   }
 }
@@ -76,10 +77,10 @@ function normalizedResult(result: AnalysisResult): AnalysisResult {
   try {
     return { ...result, analysis: normalizeAnalysis(result.analysis) };
   } catch (error) {
-    if (!(error instanceof ZodError)) throw error;
     throw new RequestError(
       'The instructions could not be validated. Please try again or use a clearer photo.',
       'INVALID_RESPONSE',
+      { cause: error },
     );
   }
 }

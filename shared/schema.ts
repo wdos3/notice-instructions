@@ -17,8 +17,23 @@ export const factSchema = z.strictObject({
 });
 export type Fact = z.infer<typeof factSchema>;
 
+export const locationSchema = z.strictObject({
+  label: shortText,
+  ...factSchema.shape,
+});
+export type Location = z.infer<typeof locationSchema>;
+
+const groupId = z.string().min(1).max(64);
+export const actionGroupSchema = z.strictObject({
+  id: groupId,
+  title: shortText,
+  relationship: z.enum(['sequence', 'independent']),
+});
+export type ActionGroup = z.infer<typeof actionGroupSchema>;
+
 export const actionSchema = z.strictObject({
   step: z.number().int().min(1).max(30),
+  group_id: groupId.nullable(),
   title: shortText,
   instruction: text,
   icon: z.enum([
@@ -83,7 +98,9 @@ export const analysisSchema = z.strictObject({
     issues: z.array(text).max(20),
   }),
   action_flow: z.array(actionSchema).max(30),
+  action_groups: z.array(actionGroupSchema).max(30),
   deadlines: z.array(deadlineSchema).max(30),
+  locations: z.array(locationSchema).max(60),
   eligibility: facts,
   requirements: facts,
   documents_required: facts,
@@ -121,6 +138,39 @@ export const resultSchema = z.strictObject({
   synthetic: z.boolean(),
 });
 export type AnalysisResult = z.infer<typeof resultSchema>;
+
+// Only device records may use this exact pre-template shape. Live responses must
+// include every current field; partial new results cannot pass the strict legacy shape.
+const legacyActionSchema = actionSchema.omit({ group_id: true });
+const legacyAnalysisSchema = analysisSchema
+  .omit({ locations: true, action_groups: true })
+  .extend({ action_flow: z.array(legacyActionSchema).max(30) });
+const legacyResultSchema = resultSchema.extend({
+  analysis: legacyAnalysisSchema,
+});
+
+export function parseSavedResult(input: unknown): AnalysisResult {
+  const current = resultSchema.safeParse(input);
+  if (current.success) {
+    return {
+      ...current.data,
+      analysis: normalizeAnalysis(current.data.analysis),
+    };
+  }
+  const legacy = legacyResultSchema.parse(input);
+  return {
+    ...legacy,
+    analysis: normalizeAnalysis({
+      ...legacy.analysis,
+      locations: [],
+      action_groups: [],
+      action_flow: legacy.analysis.action_flow.map((action) => ({
+        ...action,
+        group_id: null,
+      })),
+    }),
+  };
+}
 export const configSchema = z.strictObject({
   live_available: z.boolean(),
   debug_enabled: z.boolean(),
@@ -157,6 +207,16 @@ export function confirmed<T extends { certainty: string }>(items: T[]): T[] {
 /** Keep uncertain data inspectable and add explicit warnings instead of promoting it. */
 export function normalizeAnalysis(input: unknown): Analysis {
   const result = analysisSchema.parse(input);
+  const groupIds = new Set<string>();
+  for (const group of result.action_groups) {
+    if (groupIds.has(group.id))
+      throw new Error('The model returned duplicate action group identifiers.');
+    groupIds.add(group.id);
+  }
+  for (const action of result.action_flow) {
+    if (action.group_id !== null && !groupIds.has(action.group_id))
+      throw new Error('The model referenced an unknown action group.');
+  }
   const uncertainties = [...result.uncertainties];
   const note = (
     field: string,
@@ -217,6 +277,7 @@ export function normalizeAnalysis(input: unknown): Analysis {
   ] as const) {
     result[field].forEach((item, index) => note(`${field} ${index + 1}`, item));
   }
+  result.locations.forEach((item) => note(`Location: ${item.label}`, item));
   for (const [field, item] of Object.entries(result.contact))
     if (item) note(`Contact: ${field}`, item);
   result.extracted_information.forEach((item) => note(item.label, item));

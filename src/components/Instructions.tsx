@@ -1,8 +1,10 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowRight,
   CalendarDays,
+  LayoutGrid,
+  ListChecks,
   Check,
   CheckCheck,
   CircleAlert,
@@ -24,10 +26,12 @@ import {
 import {
   confirmed,
   type ActionStep,
+  type ActionGroup,
   type Analysis,
   type AnalysisResult,
   type Deadline,
   type Fact,
+  type Location,
 } from '../../shared/schema';
 import { safeContactLink } from '../contact';
 
@@ -48,7 +52,7 @@ export function InstructionStep({
   position,
 }: {
   action: ActionStep;
-  position: number;
+  position?: number;
 }) {
   const Icon = icons[action.icon];
   return (
@@ -56,65 +60,188 @@ export function InstructionStep({
       className={`instruction-step ${action.importance === 'critical' ? 'step-critical' : ''}`}
     >
       <div className="step-top">
-        <span className="step-number">{String(position).padStart(2, '0')}</span>
+        {position !== undefined && (
+          <span className="step-number">
+            {String(position).padStart(2, '0')}
+          </span>
+        )}
         <Icon size={28} aria-hidden="true" />
       </div>
-      <h3>{action.title}</h3>
+      <h4>{action.title}</h4>
       <p>{action.instruction}</p>
+      {action.importance === 'critical' && (
+        <span className="critical-label">
+          <CircleAlert size={15} aria-hidden="true" />
+          Important
+        </span>
+      )}
     </div>
   );
 }
 
-export function InstructionFlow({ actions }: { actions: ActionStep[] }) {
-  const safeActions = confirmed(actions);
-  const incomplete = safeActions.length !== actions.length;
-  if (!safeActions.length) {
-    return (
-      <div className="empty-flow">
-        <Info size={22} aria-hidden="true" />
-        <p>
-          {incomplete
-            ? 'No actions could be confirmed. Check the uncertainties and original notice below.'
-            : 'This notice has no explicit action steps. Review the information below.'}
-        </p>
-      </div>
-    );
-  }
+export function InstructionFlow({
+  actions,
+  groups = [],
+}: {
+  actions: ActionStep[];
+  groups?: ActionGroup[];
+}) {
+  if (!actions.length) return <MissingAnswer subject="actions" />;
+  const groupedActions = groups
+    .map((group) => ({
+      group,
+      actions: actions.filter((action) => action.group_id === group.id),
+    }))
+    .filter((entry) => entry.actions.length > 0);
+  const ungrouped = actions.filter(
+    (action) =>
+      !action.group_id || !groups.some((group) => group.id === action.group_id),
+  );
+  const sections: { group: ActionGroup | null; actions: ActionStep[] }[] = [
+    ...groupedActions,
+  ];
+  if (ungrouped.length) sections.push({ group: null, actions: ungrouped });
   return (
-    <section className="flow-section" aria-label="Instructions">
-      <div className="section-heading">
-        <div>
-          <h2>
-            {incomplete
-              ? 'Confirmed actions — sequence needs review'
-              : 'What to do'}
-          </h2>
-        </div>
-        <span className="count-tag">
-          {safeActions.length} {safeActions.length === 1 ? 'action' : 'actions'}
-        </span>
-      </div>
-      {incomplete && (
-        <p className="sequence-warning">
-          <CircleAlert size={18} aria-hidden="true" />
-          Some steps are unclear. Check the original for missing actions and
-          their order.
-        </p>
-      )}
-      <ol className={`instruction-flow ${incomplete ? 'incomplete-flow' : ''}`}>
-        {safeActions.map((action, index) => (
-          <li key={`${action.step}-${index}`}>
-            <InstructionStep action={action} position={index + 1} />
-            {!incomplete && index < safeActions.length - 1 && (
-              <span className="step-arrow" aria-hidden="true">
-                <ArrowRight className="desktop-arrow" size={20} />
-                <ArrowDown className="mobile-arrow" size={20} />
-              </span>
+    <div className="flow-section" role="group" aria-label="Instructions">
+      {sections.map(({ group, actions: groupActions }, groupIndex) => {
+        const safeActions = confirmed(groupActions);
+        const incomplete = safeActions.length !== groupActions.length;
+        const sequential = group?.relationship === 'sequence' && !incomplete;
+        const List = sequential ? 'ol' : 'ul';
+        const GroupIcon =
+          group?.relationship === 'sequence' ? ListChecks : LayoutGrid;
+        return (
+          <section
+            className="action-group"
+            key={group ? `group:${group.id}` : 'ungrouped'}
+            data-group-id={group?.id || ''}
+            data-relationship={group?.relationship || 'unspecified'}
+            style={
+              {
+                '--group-hue': String((groupIndex * 137.508) % 360),
+              } as CSSProperties
+            }
+            aria-label={group?.title || 'Actions'}
+          >
+            <div className="action-group-heading">
+              <GroupIcon size={23} aria-hidden="true" />
+              <h3>
+                {group?.title || (groups.length ? 'Other actions' : 'Actions')}
+              </h3>
+              {group?.relationship === 'independent' && (
+                <span className="relationship-label">Separate actions</span>
+              )}
+            </div>
+            {incomplete && (
+              <p className="sequence-warning">
+                <CircleAlert size={18} aria-hidden="true" />
+                {group?.relationship === 'sequence'
+                  ? 'Sequence needs review. Some steps are unclear; check the original for missing actions and their order.'
+                  : 'Some actions are unclear. Check the original before proceeding.'}
+              </p>
             )}
+            {!group && (
+              <p className="group-caption">
+                No sequence is confirmed. Check the original for order.
+              </p>
+            )}
+            {!safeActions.length ? (
+              <MissingAnswer subject="actions" />
+            ) : (
+              <List
+                className={`instruction-flow ${sequential ? 'sequence-flow' : 'unconnected-flow'}`}
+              >
+                {safeActions.map((action, index) => (
+                  <li key={`${action.step}-${index}`}>
+                    <InstructionStep
+                      action={action}
+                      position={sequential ? index + 1 : undefined}
+                    />
+                    {sequential && index < safeActions.length - 1 && (
+                      <span className="step-arrow" aria-hidden="true">
+                        <ArrowRight className="desktop-arrow" size={20} />
+                        <ArrowDown className="mobile-arrow" size={20} />
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </List>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function MissingAnswer({ subject }: { subject: string }) {
+  return (
+    <p className="question-placeholder">
+      <Info size={18} aria-hidden="true" />
+      No confirmed {subject}. Check the original.
+    </p>
+  );
+}
+
+function QuestionSection({
+  question,
+  icon: Icon,
+  children,
+}: {
+  question: 'what' | 'when' | 'who' | 'where' | 'how' | 'extra';
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  const label = question[0].toUpperCase() + question.slice(1);
+  return (
+    <section
+      className={`question-section question-${question}`}
+      data-question={question}
+      aria-labelledby={headingId}
+    >
+      <header className="question-heading">
+        <span className="question-icon">
+          <Icon size={24} aria-hidden="true" />
+        </span>
+        <h2 id={headingId}>{label}</h2>
+      </header>
+      <div className="question-content">{children}</div>
+    </section>
+  );
+}
+
+function ReviewFacts({
+  items,
+  title,
+}: {
+  items: Array<Fact & { label?: string }>;
+  title: string;
+}) {
+  const uncertainItems = items.filter((item) => item.certainty === 'uncertain');
+  if (!uncertainItems.length) return null;
+  return (
+    <aside className="question-review" aria-label={title}>
+      <h3>
+        <CircleAlert size={19} aria-hidden="true" />
+        {title}
+      </h3>
+      <ul>
+        {uncertainItems.map((item, index) => (
+          <li key={index}>
+            <p>
+              {item.label && <strong>{item.label}: </strong>}
+              {item.text}
+              <span className="uncertain-tag">Unconfirmed</span>
+            </p>
+            <p className="review-reason">
+              {item.reason ||
+                'This information could not be read confidently. Check the original.'}
+            </p>
           </li>
         ))}
-      </ol>
-    </section>
+      </ul>
+    </aside>
   );
 }
 
@@ -153,7 +280,11 @@ function Facts({ items }: { items: Fact[] }) {
 }
 
 export function DeadlineCard({ items }: { items: Deadline[] }) {
-  const safeItems = confirmed(items);
+  const safeItems = confirmed(items).sort(
+    (first, second) =>
+      Number(second.importance === 'critical') -
+      Number(first.importance === 'critical'),
+  );
   if (!safeItems.length) return null;
   return (
     <InformationCard
@@ -168,6 +299,12 @@ export function DeadlineCard({ items }: { items: Deadline[] }) {
         >
           <span>{item.label}</span>
           <p>{item.display_text}</p>
+          {item.importance === 'critical' && (
+            <span className="critical-label">
+              <CircleAlert size={15} aria-hidden="true" />
+              Important
+            </span>
+          )}
         </div>
       ))}
     </InformationCard>
@@ -177,10 +314,27 @@ export function DeadlineCard({ items }: { items: Deadline[] }) {
 export function EligibilityCard({ items }: { items: Fact[] }) {
   const safeItems = confirmed(items);
   return safeItems.length ? (
-    <InformationCard title="Who can apply" icon={Users}>
+    <InformationCard title="Audience & eligibility" icon={Users}>
       <Facts items={safeItems} />
     </InformationCard>
   ) : null;
+}
+
+export function LocationCard({ items }: { items: Location[] }) {
+  const safeItems = confirmed(items);
+  if (!safeItems.length) return null;
+  return (
+    <InformationCard title="Locations" icon={MapPin} className="location-card">
+      <dl className="location-list">
+        {safeItems.map((item, index) => (
+          <div key={index}>
+            <dt>{item.label}</dt>
+            <dd>{item.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </InformationCard>
+  );
 }
 
 export function RequirementCard({ items }: { items: Fact[] }) {
@@ -296,10 +450,16 @@ export function ContactCard({ contact }: { contact: Analysis['contact'] }) {
   );
 }
 
-export function UncertaintyNotice({ analysis }: { analysis: Analysis }) {
+export function UncertaintyNotice({
+  analysis,
+  id,
+}: {
+  analysis: Analysis;
+  id?: string;
+}) {
   if (!analysis.uncertainties.length) return null;
   return (
-    <aside className="uncertainty-notice" aria-label="Uncertainties">
+    <aside className="uncertainty-notice" aria-label="Uncertainties" id={id}>
       <CircleAlert size={24} aria-hidden="true" />
       <div>
         <h3>Check these details</h3>
@@ -400,18 +560,37 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
         {!!analysis.action_flow.length && (
           <>
             <h3>Actions from the source</h3>
-            {analysis.action_flow.map((item, index) => (
-              <ExtractedFact
-                key={index}
-                label={`${item.step}. ${item.title}`}
-                fact={{
-                  text: item.instruction,
-                  source_quote: item.source_quotes.join('\n'),
-                  certainty: item.certainty,
-                  reason: item.reason,
-                }}
-              />
-            ))}
+            {!!analysis.action_groups.length && (
+              <dl className="metadata-list">
+                {analysis.action_groups.map((group) => (
+                  <div key={group.id}>
+                    <dt>{group.title}</dt>
+                    <dd>
+                      {group.relationship === 'sequence'
+                        ? 'Steps in a sequence'
+                        : 'Independent actions'}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {analysis.action_flow.map((item, index) => {
+              const group = analysis.action_groups.find(
+                (entry) => entry.id === item.group_id,
+              );
+              return (
+                <ExtractedFact
+                  key={index}
+                  label={`${group ? `${group.title}: ` : ''}${item.title}`}
+                  fact={{
+                    text: item.instruction,
+                    source_quote: item.source_quotes.join('\n'),
+                    certainty: item.certainty,
+                    reason: item.reason,
+                  }}
+                />
+              );
+            })}
           </>
         )}
         {!!analysis.deadlines.length && (
@@ -430,13 +609,21 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
                 />
                 {(item.start || item.end) && (
                   <p className="date-metadata">
-                    Start: {item.start || 'Not stated'} · End:{' '}
-                    {item.end || 'Not stated'}
+                    Start: {item.start || 'Unavailable'} · End:{' '}
+                    {item.end || 'Unavailable'}
                   </p>
                 )}
               </div>
             ))}
           </>
+        )}
+        {!!analysis.locations.length && (
+          <section>
+            <h3>Locations</h3>
+            {analysis.locations.map((item, index) => (
+              <ExtractedFact key={index} label={item.label} fact={item} />
+            ))}
+          </section>
         )}
         {factGroups.map(([label, items]) =>
           items.length ? (
@@ -562,6 +749,21 @@ export function InstructionResult({
   debugEnabled: boolean;
 }) {
   const { analysis } = result;
+  const reviewId = useId();
+  const hasExtra =
+    [
+      analysis.benefits,
+      analysis.warnings,
+      analysis.additional_information,
+    ].some((items) => items.length > 0) ||
+    Object.values(analysis.contact).some(Boolean);
+  const hasConfirmedHow =
+    confirmed(analysis.action_flow).length > 0 ||
+    confirmed(analysis.requirements).length > 0 ||
+    confirmed(analysis.documents_required).length > 0;
+  const uncertainContacts = Object.entries(analysis.contact).flatMap(
+    ([label, fact]) => (fact ? [{ ...fact, label }] : []),
+  );
   return (
     <div className="instruction-result">
       {result.synthetic && (
@@ -570,44 +772,120 @@ export function InstructionResult({
           Sample notice · Made for this demo.
         </div>
       )}
-      <div className="result-heading">
-        <span className="eyebrow">VISUAL INSTRUCTIONS</span>
-        <h2>{analysis.document.title_english}</h2>
-        {analysis.document.organization && (
-          <p className="result-organization">
-            {analysis.document.organization}
-          </p>
-        )}
-        {analysis.summary && (
-          <p className="result-summary">{analysis.summary}</p>
+      <div className="question-template">
+        <QuestionSection question="what" icon={FileText}>
+          <div className="result-heading">
+            <h3>{analysis.document.title_english}</h3>
+            {analysis.document.organization && (
+              <p className="result-organization">
+                {analysis.document.organization}
+              </p>
+            )}
+            {analysis.summary ? (
+              <p className="result-summary">{analysis.summary}</p>
+            ) : (
+              <MissingAnswer subject="purpose" />
+            )}
+          </div>
+          {analysis.uncertainties.length > 0 && (
+            <p className="review-summary">
+              <CircleAlert size={18} aria-hidden="true" />
+              <a href={`#${reviewId}`}>
+                {analysis.uncertainties.length}{' '}
+                {analysis.uncertainties.length === 1
+                  ? 'detail needs'
+                  : 'details need'}{' '}
+                review
+              </a>
+            </p>
+          )}
+        </QuestionSection>
+        <QuestionSection question="when" icon={CalendarDays}>
+          {confirmed(analysis.deadlines).length ? (
+            <DeadlineCard items={analysis.deadlines} />
+          ) : (
+            <MissingAnswer subject="dates or times" />
+          )}
+          <ReviewFacts
+            title="Dates to check"
+            items={analysis.deadlines.map((item) => ({
+              ...item,
+              text: item.display_text,
+            }))}
+          />
+        </QuestionSection>
+        <QuestionSection question="who" icon={Users}>
+          {confirmed(analysis.eligibility).length ? (
+            <EligibilityCard items={analysis.eligibility} />
+          ) : (
+            <MissingAnswer subject="audience or eligibility" />
+          )}
+          <ReviewFacts
+            title="Eligibility to check"
+            items={analysis.eligibility}
+          />
+        </QuestionSection>
+        <QuestionSection question="where" icon={MapPin}>
+          {confirmed(analysis.locations).length ? (
+            <LocationCard items={analysis.locations} />
+          ) : (
+            <MissingAnswer subject="location" />
+          )}
+          <ReviewFacts title="Locations to check" items={analysis.locations} />
+        </QuestionSection>
+        <QuestionSection question="how" icon={ListChecks}>
+          {analysis.action_flow.length > 0 && (
+            <InstructionFlow
+              actions={analysis.action_flow}
+              groups={analysis.action_groups}
+            />
+          )}
+          {!hasConfirmedHow && analysis.action_flow.length === 0 && (
+            <MissingAnswer subject="instructions" />
+          )}
+          <div className="how-information">
+            <RequirementCard items={analysis.requirements} />
+            <DocumentChecklist
+              key={JSON.stringify(analysis.documents_required)}
+              items={analysis.documents_required}
+            />
+          </div>
+          <ReviewFacts
+            title="Requirements to check"
+            items={analysis.requirements}
+          />
+          <ReviewFacts
+            title="Documents to check"
+            items={analysis.documents_required}
+          />
+        </QuestionSection>
+        {hasExtra && (
+          <QuestionSection question="extra" icon={Info}>
+            <div
+              className="information-grid"
+              role="region"
+              aria-label="Supporting information"
+            >
+              <BenefitCard items={analysis.benefits} />
+              <WarningCard items={analysis.warnings} />
+              <ContactCard contact={analysis.contact} />
+              {confirmed(analysis.additional_information).length > 0 && (
+                <InformationCard title="Good to know" icon={Info}>
+                  <Facts items={confirmed(analysis.additional_information)} />
+                </InformationCard>
+              )}
+            </div>
+            <ReviewFacts title="Benefits to check" items={analysis.benefits} />
+            <ReviewFacts title="Warnings to check" items={analysis.warnings} />
+            <ReviewFacts title="Contacts to check" items={uncertainContacts} />
+            <ReviewFacts
+              title="Other information to check"
+              items={analysis.additional_information}
+            />
+          </QuestionSection>
         )}
       </div>
-      <UncertaintyNotice analysis={analysis} />
-      <InstructionFlow actions={analysis.action_flow} />
-      <div className="support-heading">
-        <h2>Details</h2>
-      </div>
-      <div
-        className="information-grid"
-        role="region"
-        aria-label="Supporting information"
-      >
-        <DeadlineCard items={analysis.deadlines} />
-        <EligibilityCard items={analysis.eligibility} />
-        <RequirementCard items={analysis.requirements} />
-        <DocumentChecklist
-          key={JSON.stringify(analysis.documents_required)}
-          items={analysis.documents_required}
-        />
-        <BenefitCard items={analysis.benefits} />
-        <WarningCard items={analysis.warnings} />
-        <ContactCard contact={analysis.contact} />
-        {confirmed(analysis.additional_information).length > 0 && (
-          <InformationCard title="Good to know" icon={Info}>
-            <Facts items={confirmed(analysis.additional_information)} />
-          </InformationCard>
-        )}
-      </div>
+      <UncertaintyNotice analysis={analysis} id={reviewId} />
       <ExtractedInformation analysis={analysis} />
       {debugEnabled && <DebugPanel result={result} />}
     </div>

@@ -35,7 +35,9 @@ function emptyAnalysis() {
   const analysis = structuredClone(demos[0].analysis);
   for (const field of [
     'action_flow',
+    'action_groups',
     'deadlines',
+    'locations',
     'eligibility',
     'requirements',
     'documents_required',
@@ -96,6 +98,19 @@ describe('server-side direct image analysis', () => {
     expect(request.input[0].content).toContain(
       'ordinary text printed independently of a QR code may be extracted',
     );
+    expect(request.input[0].content).toContain(
+      'Keep unrelated activities in separate groups',
+    );
+    expect(request.input[0].content).toContain(
+      'Null group_id means an independent action',
+    );
+    expect(request.input[0].content).toContain('event/session dates and times');
+    expect(request.input[0].content).toContain(
+      'eligibility includes the intended audience or participants',
+    );
+    expect(request.input[0].content).toContain(
+      'Never infer an event venue from a contact office',
+    );
     expect(result.synthetic).toBe(false);
     expect(result.debug).toMatchObject({
       model: 'model-a',
@@ -151,6 +166,43 @@ describe('server-side direct image analysis', () => {
       })(image, 'model-a'),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
+  it.each(['locations', 'action_groups', 'group_id', 'legacy'])(
+    'never migrates incomplete or legacy %s data from a live model',
+    async (field) => {
+      const analysis = structuredClone(demos[0].analysis);
+      if (field === 'legacy') {
+        Reflect.deleteProperty(analysis, 'locations');
+        Reflect.deleteProperty(analysis, 'action_groups');
+        analysis.action_flow.forEach((action) =>
+          Reflect.deleteProperty(action, 'group_id'),
+        );
+      } else {
+        Reflect.deleteProperty(
+          field === 'group_id' ? analysis.action_flow[0] : analysis,
+          field,
+        );
+      }
+      await expect(
+        createDocumentAnalyzer(config, {
+          parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+        })(image, 'model-a'),
+      ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+    },
+  );
+  it.each(['duplicate', 'unknown'])(
+    'rejects %s group identifiers before serving a diagram',
+    async (issue) => {
+      const analysis = structuredClone(demos[0].analysis);
+      if (issue === 'duplicate')
+        analysis.action_groups.push({ ...analysis.action_groups[0] });
+      else analysis.action_flow[0].group_id = 'unknown';
+      await expect(
+        createDocumentAnalyzer(config, {
+          parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+        })(image, 'model-a'),
+      ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+    },
+  );
   it('handles refusals and incomplete responses before rendering any data', async () => {
     await expect(
       createDocumentAnalyzer(config, {
@@ -260,6 +312,33 @@ describe('server-side direct image analysis', () => {
     expect(result.analysis.status).toBe('readable');
     expect(result.analysis.quality.assessment).toBe('limited');
     expect(result.analysis.uncertainties).toEqual([]);
+  });
+  it('preserves a confirmed venue as useful partial information without requiring an application', async () => {
+    const analysis = emptyAnalysis();
+    analysis.status = 'low_quality';
+    analysis.quality.assessment = 'unreadable';
+    analysis.locations = structuredClone(demos[2].analysis.locations);
+    const result = await createDocumentAnalyzer(config, {
+      parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+    })(image, 'model-a');
+    expect(result.analysis.locations).toEqual(analysis.locations);
+    expect(result.analysis.status).toBe('readable');
+    expect(result.analysis.action_flow).toEqual([]);
+  });
+  it('does not treat group headings alone as reliably extracted information', async () => {
+    const analysis = emptyAnalysis();
+    analysis.action_groups = [
+      {
+        id: 'empty',
+        title: 'A heading without evidence',
+        relationship: 'independent',
+      },
+    ];
+    await expect(
+      createDocumentAnalyzer(config, {
+        parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+      })(image, 'model-a'),
+    ).rejects.toMatchObject({ code: 'UNREADABLE_DOCUMENT' });
   });
   it('still rejects a document without any reliable extracted source fact', async () => {
     const analysis = emptyAnalysis();

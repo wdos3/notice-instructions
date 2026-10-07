@@ -1,0 +1,280 @@
+import { expect, test } from '@playwright/test';
+import sharp from 'sharp';
+import { demos, fact } from '../../shared/fixtures';
+
+test('phone-first question order, separate activity colors, and supported sequences in both themes', async ({
+  page,
+}, testInfo) => {
+  const analysis = structuredClone(demos[2].analysis);
+  analysis.document.title_english = 'Explore a programme and apply';
+  analysis.summary = 'Attend an information session or apply to the programme.';
+  analysis.action_groups = [
+    {
+      id: 'session',
+      title: 'At the information session',
+      relationship: 'independent',
+    },
+    {
+      id: 'application',
+      title: 'Apply to the programme',
+      relationship: 'sequence',
+    },
+  ];
+  analysis.action_flow = [
+    {
+      ...analysis.action_flow[0],
+      step: 1,
+      group_id: 'session',
+      title: 'Learn about the programme',
+      instruction: 'Listen to the programme introduction.',
+      icon: 'search',
+      importance: 'normal',
+      source_quotes: ['Programme introduction'],
+    },
+    {
+      ...analysis.action_flow[0],
+      step: 2,
+      group_id: 'session',
+      title: 'Meet faculty',
+      instruction: 'Talk with faculty about your interests.',
+      icon: 'users',
+      importance: 'normal',
+      source_quotes: ['Meet faculty'],
+    },
+    {
+      ...analysis.action_flow[0],
+      step: 3,
+      group_id: 'application',
+      title: 'Prepare your form',
+      instruction: 'Complete the application form.',
+      icon: 'document',
+      importance: 'normal',
+      source_quotes: ['Complete the application form'],
+    },
+    {
+      ...analysis.action_flow[0],
+      step: 4,
+      group_id: 'application',
+      title: 'Submit the form',
+      instruction: 'Then submit through the university portal.',
+      icon: 'send',
+      importance: 'critical',
+      source_quotes: ['Then submit through the university portal'],
+    },
+  ];
+  analysis.deadlines = [
+    {
+      ...analysis.deadlines[0],
+      label: 'Information session',
+      start: null,
+      end: null,
+      display_text: 'October 8 · 18:00',
+      importance: 'normal',
+      source_quote: 'Information session: October 8, 18:00',
+    },
+    {
+      ...analysis.deadlines[0],
+      label: 'Application period',
+      start: null,
+      end: null,
+      display_text: 'October 14–21',
+      importance: 'critical',
+      source_quote: 'Application period: October 14–21',
+    },
+  ];
+  analysis.locations = [
+    {
+      label: 'Information session',
+      ...fact(
+        'AS Building, Room 510',
+        'Information session: AS Building, Room 510',
+      ),
+    },
+  ];
+  analysis.eligibility = [
+    fact(
+      'Students interested in graduate study',
+      'For students interested in graduate study',
+    ),
+  ];
+  analysis.requirements = [];
+  analysis.documents_required = [];
+  analysis.benefits = [];
+  analysis.warnings = [];
+  analysis.contact = {
+    department: null,
+    email: null,
+    phone: null,
+    website: null,
+  };
+  analysis.additional_information = [];
+  analysis.uncertainties = [];
+  await page.route('**/api/demo/event', (route) =>
+    route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
+  );
+  if (testInfo.project.name === 'mobile')
+    await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Welcome event/ }).click();
+  await expect(
+    page.getByRole('heading', {
+      name: analysis.document.title_english,
+      exact: true,
+    }),
+  ).toBeVisible();
+  const sections = page.locator('.instruction-result [data-question]');
+  expect(
+    await sections.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-question')),
+    ),
+  ).toEqual(['what', 'when', 'who', 'where', 'how']);
+  const session = page.locator('[data-group-id="session"]');
+  const application = page.locator('[data-group-id="application"]');
+  await expect(session).toHaveAttribute('data-relationship', 'independent');
+  await expect(application).toHaveAttribute('data-relationship', 'sequence');
+  await expect(session.locator('.step-arrow')).toHaveCount(0);
+  await expect(application.locator('.step-arrow')).toHaveCount(1);
+  await expect(page.locator('.step-arrow')).toHaveCount(1);
+  await expect(page.locator('[data-question="when"]')).toContainText(
+    'Information session',
+  );
+  await expect(page.locator('[data-question="when"]')).toContainText(
+    'Application period',
+  );
+  await expect(page.locator('[data-question="where"]')).toContainText(
+    'AS Building, Room 510',
+  );
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    const colors = await page
+      .locator('[data-group-id]')
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          getComputedStyle(node).getPropertyValue('--group-accent').trim(),
+        ),
+      );
+    expect(colors).toHaveLength(2);
+    expect(colors.every(Boolean)).toBe(true);
+    expect(new Set(colors).size).toBe(2);
+    await page.screenshot({
+      path: testInfo.outputPath(`question-template-${theme}.png`),
+      fullPage: true,
+    });
+  }
+});
+
+test('legacy saved instructions use the template without inventing a location or connecting their actions', async ({
+  page,
+}) => {
+  const analysis: Record<string, unknown> = structuredClone(demos[2].analysis);
+  analysis.additional_information = [
+    fact('Student Hall, Room 201', '장소: 학생회관 201호'),
+  ];
+  analysis.action_flow = demos[2].analysis.action_flow.map((action) => {
+    const legacy: Record<string, unknown> = { ...action };
+    delete legacy.group_id;
+    return legacy;
+  });
+  delete analysis.locations;
+  delete analysis.action_groups;
+  const photo = await sharp({
+    create: { width: 160, height: 220, channels: 3, background: 'white' },
+  })
+    .png()
+    .toBuffer();
+  await page.goto('/');
+  await page.evaluate(
+    ({ legacy, bytes }) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('notice-instructions-saved', 1);
+        request.onupgradeneeded = () =>
+          request.result.createObjectStore('instructions', { keyPath: 'id' });
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction('instructions', 'readwrite');
+          transaction.objectStore('instructions').put({
+            schema_version: 1,
+            id: '00000000-0000-4000-8000-000000000123',
+            createdAt: '2026-10-05T10:00:00.000Z',
+            imageName: 'old-saved-photo.png',
+            image: new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+            result: { analysis: legacy, debug: null, synthetic: true },
+          });
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onabort = () => {
+            database.close();
+            reject(transaction.error);
+          };
+        };
+      }),
+    { legacy: analysis, bytes: [...photo] },
+  );
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  await page
+    .getByRole('button', {
+      name: `Open instructions: ${demos[2].analysis.document.title_english}`,
+      exact: true,
+    })
+    .click();
+  await expect(page.locator('.instruction-result [data-question]')).toHaveCount(
+    6,
+  );
+  await expect(page.locator('[data-question="where"]')).toContainText(
+    'No confirmed location',
+  );
+  await expect(page.locator('[data-question="extra"]')).toContainText(
+    'Student Hall, Room 201',
+  );
+  await expect(page.locator('.step-arrow')).toHaveCount(0);
+  await page
+    .locator('summary')
+    .filter({ hasText: 'View original image' })
+    .click();
+  await expect
+    .poll(() =>
+      page
+        .locator('.original-image-view img')
+        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBe(160);
+});
+
+test('unreadable dates and venues remain review items beside the five questions', async ({
+  page,
+}) => {
+  const analysis = structuredClone(demos[2].analysis);
+  analysis.locations[0].certainty = 'uncertain';
+  analysis.locations[0].reason = 'The room number is covered by glare.';
+  analysis.deadlines = [];
+  analysis.action_flow = [];
+  analysis.action_groups = [];
+  await page.route('**/api/demo/event', (route) =>
+    route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Welcome event/ }).click();
+  await expect(page.locator('[data-question="when"]')).toContainText(
+    'No confirmed',
+  );
+  const where = page.locator('[data-question="where"]');
+  await expect(where).toContainText('No confirmed location');
+  await expect(
+    page.getByRole('complementary', { name: 'Uncertainties' }),
+  ).toContainText('The room number is covered by glare.');
+  await expect(page.locator('.location-card')).toHaveCount(0);
+  await expect(page.locator('[data-question="how"]')).toContainText(
+    'No confirmed instructions',
+  );
+});

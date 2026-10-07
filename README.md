@@ -1,6 +1,6 @@
 # VisNotice
 
-A research prototype that turns photographs of Korean notices into simple English instructions for international students. It identifies what the reader needs to do, puts those actions in a useful order, and keeps deadlines, eligibility, documents, benefits, warnings, and contact details beside the flow.
+A research prototype that turns photographs of Korean notices into simple English instructions for international students. Each result answers **What → When → Who → Where → How**, followed by **Extra** when needed. It identifies what the reader should do, preserves important facts and constraints, and connects actions only when the source supports a sequence.
 
 [Open the website](https://notice-instructions.vercel.app) · [GitHub repository](https://github.com/wdos3/notice-instructions) (private)
 
@@ -23,7 +23,7 @@ Shared Zod validation and conservative normalization
     ↓
 React components + CSS + SVG icons
     ↓
-English instruction flow and supporting cards
+English question template, action groups, and supporting cards
 ```
 
 The OpenAI call runs on the server. It receives the image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
@@ -91,7 +91,7 @@ Boolean flags accept `true` or `false`. Limits must be positive integers; prices
 
 1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
 2. Inspect the preview before selecting **Generate Instructions**.
-3. Read the numbered action flow and relevant supporting cards.
+3. Read **What, When, Who, Where, and How** in order, then any **Extra** information. Follow connecting arrows only within a confirmed sequential activity.
 4. Check the visible uncertainty warnings before acting on important details.
 5. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
 6. Select **Save instructions** if you want to keep this result and its original image in this browser.
@@ -119,6 +119,8 @@ The library belongs to this browser profile and site origin. It is not synchroni
 
 If IndexedDB is unavailable, permission is denied, or storage is full, the app reports that saving failed and keeps the current result available. Stored results are validated before reopening. Damaged records with usable identifiers appear as individually deletable placeholders; malformed identifiers or an incompatible storage format produce a library error while leaving saved data untouched. Damaged data is never silently rendered as reliable instructions. See `IMPLEMENTATION_STATUS.md` for the verification of this workflow and any remaining limitations.
 
+Previously saved entries are accepted only when they match the exact earlier schema, then adapted for the current renderer. The database and stored-record version remain unchanged. The adapter preserves their original images, dates, facts, and uncertainty; it adds no inferred locations or action relationships. Older location-like facts remain in **Extra**, and **Where** uses a neutral unconfirmed-answer placeholder. Live API responses must satisfy the full current schema and cannot use this saved-record compatibility path.
+
 ## Structured data and source transparency
 
 `shared/schema.ts` is the authoritative schema shared by the server and frontend. Top-level fields include:
@@ -129,14 +131,16 @@ If IndexedDB is unavailable, permission is denied, or storage is full, the app r
 | `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                          |
 | `quality`                                           | Assessment and readable-image limitations.                                                       |
 | `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts. |
+| `action_groups`                                     | Labeled activities with stable IDs and an explicit `sequence` or `independent` relationship.     |
 | `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                |
 | `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                          |
+| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                     |
 | `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                  |
 | `contact`                                           | Nullable department, phone, email, and website facts.                                            |
 | `extracted_information`                             | Readable English information with original-language evidence.                                    |
 | `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                     |
 
-All schema keys are required for strict Structured Outputs. A section that does not exist uses an empty array; an absent contact or scalar value uses `null` where the schema permits it. The UI omits empty sections.
+All schema keys are required for strict Structured Outputs. Unpopulated sections use empty arrays; an absent contact or scalar value uses `null` where the schema permits it. Unreadable or ambiguous source details belong in `uncertainties`. The five core questions remain visible with neutral placeholders when an answer has not been confirmed; an empty extraction is not proof that the source omitted that information. Empty optional **Extra** sections are omitted.
 
 An evidence-bearing fact has this shape:
 
@@ -149,7 +153,7 @@ An evidence-bearing fact has this shape:
 }
 ```
 
-An action also has `step`, `title`, `instruction`, an allowlisted `icon`, `importance`, and one or more `source_quotes`. An uncertain value must remain marked `uncertain`, with its ambiguity explained. Deadline `start` and `end` use complete `YYYY-MM-DD` dates or `null`; calendar validity and forward ranges are checked. Times and exact wording stay in `display_text`. Missing year or time information must not be guessed.
+An action also has `step`, `title`, `instruction`, an allowlisted `icon`, `importance`, one or more `source_quotes`, and a nullable `group_id`. A non-null group reference must identify an `action_groups` entry; duplicate group IDs and unknown references are rejected. A location uses a `label` plus the evidence-bearing fact fields shown above. An uncertain value must remain marked `uncertain`, with its ambiguity explained. Deadline `start` and `end` use complete `YYYY-MM-DD` dates or `null`; calendar validity and forward ranges are checked. Times and exact wording stay in `display_text`. Missing year or time information must not be guessed.
 
 The analyzer explicitly instructs the model to avoid invented dates, money, eligibility, documents, procedures, locations, and contact details. Validation rejects unknown keys, invalid enums, missing fields, malformed JSON, and oversized strings/collections. Normalization makes step numbers sequential and surfaces uncertain facts and image-quality issues as warnings. The renderer keeps uncertain details visible for inspection and excludes them from confident instruction cards.
 
@@ -159,9 +163,22 @@ QR codes are ignored. The application does not scan or follow their destinations
 
 ## Visualization
 
-Reusable React components render the instruction flow, step cards, deadlines, eligibility, requirements, document checklists, benefits, warnings, and contact details. Only populated sections appear. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
+The deterministic renderer uses the same question order in the DOM and on screen:
 
-The flow uses a horizontal layout with arrows on larger screens and a vertical layout on phones. Cards wrap long text, emphasize critical information, and expose uncertainty without turning it into a definite instruction. Original-image and extracted-information views preserve a path back to the source.
+| Question                | Information shown                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **What**                | Notice title, organization, and brief purpose.                                                                        |
+| **When**                | Labeled deadlines, application periods, and event/session dates or times, near the top.                               |
+| **Who**                 | Confirmed eligibility or audience.                                                                                    |
+| **Where**               | Explicitly labeled, source-supported locations. A department contact or organization name does not establish a venue. |
+| **How**                 | Distinct activity groups, supported actions, requirements, and document checklists.                                   |
+| **Extra**, when present | Benefits, warnings, contact details, and other relevant facts.                                                        |
+
+Phones stack the questions in this reading order. Larger screens retain the order while allowing more room within each section. Core questions with no confirmed answer show neutral wording such as **No confirmed location**; unclear answers remain flagged for review. These placeholders do not assert that the notice contains no such information.
+
+Only confirmed actions within an explicitly `sequence` group receive connecting arrows. No arrow crosses activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
+
+Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Text wraps, critical dates stay prominent, and uncertainty is never promoted into a confident instruction. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup. Original-image and extracted-information views preserve a path back to the source.
 
 ## Pricing and research configuration
 

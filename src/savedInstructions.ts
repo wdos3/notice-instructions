@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   normalizeAnalysis,
+  parseSavedResult,
   resultSchema,
   type AnalysisResult,
 } from '../shared/schema';
@@ -65,6 +66,7 @@ const recordSchema = z.strictObject({
   ),
   imageName: z.string().trim().min(1).max(255),
 });
+const readableRecordSchema = recordSchema.extend({ result: z.unknown() });
 
 function storageError(
   error: unknown,
@@ -198,8 +200,15 @@ async function transactionRequest<T>(
 
 function readRecord(input: unknown, corrupted: boolean): SavedInstruction {
   try {
-    const record = recordSchema.parse(input);
-    const analysis = normalizeAnalysis(record.result.analysis);
+    const record = (corrupted ? readableRecordSchema : recordSchema).parse(
+      input,
+    );
+    const result = corrupted
+      ? parseSavedResult(record.result)
+      : resultSchema.parse(record.result);
+    const analysis = corrupted
+      ? result.analysis
+      : normalizeAnalysis(result.analysis);
     if (analysis.status !== 'readable')
       throw new Error('Only readable instructions can be saved.');
     return {
@@ -207,7 +216,7 @@ function readRecord(input: unknown, corrupted: boolean): SavedInstruction {
       createdAt: record.createdAt,
       image: record.image,
       imageName: record.imageName,
-      result: { ...record.result, analysis, debug: null },
+      result: { ...result, analysis, debug: null },
     };
   } catch (error) {
     throw new SavedInstructionsError(
