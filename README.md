@@ -165,16 +165,18 @@ QR codes are ignored. The application does not scan or follow their destinations
 
 The deterministic renderer uses the same question order in the DOM and on screen:
 
-| Question                | Information shown                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **What**                | Notice title, organization, and brief purpose.                                                                        |
-| **When**                | Labeled deadlines, application periods, and event/session dates or times, near the top.                               |
-| **Who**                 | Confirmed eligibility or audience.                                                                                    |
-| **Where**               | Explicitly labeled, source-supported locations. A department contact or organization name does not establish a venue. |
-| **How**                 | Distinct activity groups, supported actions, requirements, and document checklists.                                   |
-| **Extra**, when present | Benefits, warnings, contact details, and other relevant facts.                                                        |
+| Question                | Information shown                                                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **What**                | Notice title, organization, and brief purpose.                                                                               |
+| **When**                | Labeled deadlines, application periods, and event/session dates or times, near the top.                                      |
+| **Who**                 | Confirmed eligibility or audience.                                                                                           |
+| **Where**               | Explicitly labeled, source-supported locations. A department contact or organization name does not establish a venue.        |
+| **How**                 | Distinct activity groups, supported actions, requirements, document checklists, and contact details for applying or joining. |
+| **Extra**, when present | Benefits, warnings, and other relevant facts.                                                                                |
 
 Phones stack the questions in this reading order. Larger screens retain the order while allowing more room within each section. Core questions with no confirmed answer show neutral wording such as **No confirmed location**; unclear answers remain flagged for review. These placeholders do not assert that the notice contains no such information.
+
+Contact details appear under **How**, alongside application and participation instructions. Unconfirmed contact details remain visibly marked for review; moving them does not establish an application method or turn a contact address into a venue.
 
 Only confirmed actions within an explicitly `sequence` group receive connecting arrows. No arrow crosses activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
 

@@ -237,6 +237,18 @@ test('legacy saved instructions use the template without inventing a location or
   await expect(page.locator('[data-question="extra"]')).toContainText(
     'Student Hall, Room 201',
   );
+  const how = page.getByRole('region', { name: 'How', exact: true });
+  await expect(
+    how.getByRole('heading', { name: 'Contact', exact: true }),
+  ).toBeVisible();
+  await expect(
+    how.getByRole('link', { name: 'international@example.edu' }),
+  ).toHaveAttribute('href', 'mailto:international@example.edu');
+  await expect(
+    page
+      .locator('[data-question="extra"]')
+      .getByRole('heading', { name: 'Contact', exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator('.step-arrow')).toHaveCount(0);
   await page
     .locator('summary')

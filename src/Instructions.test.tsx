@@ -167,6 +167,92 @@ describe('source-backed visual instructions', () => {
 });
 
 describe('consistent question template', () => {
+  it('places confirmed contact details in How alongside the application instructions', () => {
+    render(
+      <InstructionResult
+        result={{ analysis: demos[2].analysis, debug: null, synthetic: true }}
+        debugEnabled={false}
+      />,
+    );
+    const how = screen.getByRole('region', { name: 'How' });
+    expect(
+      within(how).getByRole('heading', { name: 'Contact' }),
+    ).toBeInTheDocument();
+    expect(within(how).getByText('International Office')).toBeInTheDocument();
+    expect(
+      within(how).getByRole('link', { name: 'international@example.edu' }),
+    ).toHaveAttribute('href', 'mailto:international@example.edu');
+    expect(
+      within(how).getByRole('link', { name: 'https://example.edu/welcome' }),
+    ).toHaveAttribute('href', 'https://example.edu/welcome');
+    expect(
+      within(screen.getByRole('region', { name: 'Extra' })).queryByRole(
+        'heading',
+        { name: 'Contact' },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps unreadable contact details beside How without making them actionable links', () => {
+    const analysis = structuredClone(demos[2].analysis);
+    analysis.contact.email!.certainty = 'uncertain';
+    analysis.contact.email!.reason =
+      'The email address is partly covered by glare.';
+    render(
+      <InstructionResult
+        result={{
+          analysis: normalizeAnalysis(analysis),
+          debug: null,
+          synthetic: false,
+        }}
+        debugEnabled={false}
+      />,
+    );
+    const how = screen.getByRole('region', { name: 'How' });
+    const review = within(how).getByRole('complementary', {
+      name: 'Contacts to check',
+    });
+    expect(review).toHaveTextContent('international@example.edu');
+    expect(review).toHaveTextContent(
+      'The email address is partly covered by glare.',
+    );
+    expect(within(review).getByText('Unconfirmed')).toBeInTheDocument();
+    expect(
+      within(how).queryByRole('link', { name: 'international@example.edu' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Extra' })).queryByRole(
+        'complementary',
+        { name: 'Contacts to check' },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows contacts in How without creating Extra or treating a contact as an application procedure', () => {
+    const analysis = structuredClone(demos[2].analysis);
+    analysis.action_flow = [];
+    analysis.action_groups = [];
+    analysis.benefits = [];
+    analysis.warnings = [];
+    analysis.additional_information = [];
+    render(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    const how = screen.getByRole('region', { name: 'How' });
+    expect(
+      within(how).getByRole('heading', { name: 'Contact' }),
+    ).toBeInTheDocument();
+    expect(
+      within(how).getByText('No confirmed instructions. Check the original.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Extra' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('keeps What, When, Who, Where, How, and conditional Extra in the actual reading order', () => {
     const { container } = render(
       <InstructionResult

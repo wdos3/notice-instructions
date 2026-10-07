@@ -156,6 +156,16 @@ test('explicit save keeps the original photo and uncertain instructions through 
     page.getByRole('heading', { name: 'Check these details' }),
   ).toBeVisible();
   await expect(page.locator('.deadline-card')).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('region', { name: 'How', exact: true })
+      .getByRole('heading', { name: 'Contact', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Extra', exact: true })
+      .getByRole('heading', { name: 'Contact', exact: true }),
+  ).toHaveCount(0);
   await page
     .locator('summary')
     .filter({ hasText: 'View original image' })

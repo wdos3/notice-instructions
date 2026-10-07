@@ -750,18 +750,16 @@ export function InstructionResult({
 }) {
   const { analysis } = result;
   const reviewId = useId();
-  const hasExtra =
-    [
-      analysis.benefits,
-      analysis.warnings,
-      analysis.additional_information,
-    ].some((items) => items.length > 0) ||
-    Object.values(analysis.contact).some(Boolean);
+  const hasExtra = [
+    analysis.benefits,
+    analysis.warnings,
+    analysis.additional_information,
+  ].some((items) => items.length > 0);
   const hasConfirmedHow =
     confirmed(analysis.action_flow).length > 0 ||
     confirmed(analysis.requirements).length > 0 ||
     confirmed(analysis.documents_required).length > 0;
-  const uncertainContacts = Object.entries(analysis.contact).flatMap(
+  const contactFacts = Object.entries(analysis.contact).flatMap(
     ([label, fact]) => (fact ? [{ ...fact, label }] : []),
   );
   return (
@@ -849,6 +847,7 @@ export function InstructionResult({
               key={JSON.stringify(analysis.documents_required)}
               items={analysis.documents_required}
             />
+            <ContactCard contact={analysis.contact} />
           </div>
           <ReviewFacts
             title="Requirements to check"
@@ -858,6 +857,7 @@ export function InstructionResult({
             title="Documents to check"
             items={analysis.documents_required}
           />
+          <ReviewFacts title="Contacts to check" items={contactFacts} />
         </QuestionSection>
         {hasExtra && (
           <QuestionSection question="extra" icon={Info}>
@@ -868,7 +868,6 @@ export function InstructionResult({
             >
               <BenefitCard items={analysis.benefits} />
               <WarningCard items={analysis.warnings} />
-              <ContactCard contact={analysis.contact} />
               {confirmed(analysis.additional_information).length > 0 && (
                 <InformationCard title="Good to know" icon={Info}>
                   <Facts items={confirmed(analysis.additional_information)} />
@@ -877,7 +876,6 @@ export function InstructionResult({
             </div>
             <ReviewFacts title="Benefits to check" items={analysis.benefits} />
             <ReviewFacts title="Warnings to check" items={analysis.warnings} />
-            <ReviewFacts title="Contacts to check" items={uncertainContacts} />
             <ReviewFacts
               title="Other information to check"
               items={analysis.additional_information}
