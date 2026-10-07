@@ -1,6 +1,6 @@
 # Implementation status
 
-Local checks verified on 2026-10-07 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Hosted checks from earlier releases are recorded by date below.
+Local and hosted checks verified on 2026-10-07 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Earlier release checks are recorded by date below.
 
 ## What works
 
@@ -73,6 +73,8 @@ The first hosted API startup failed because extensionless imports did not resolv
 - Production credentials are sensitive Vercel environment variables; preview credentials are not enabled.
 - `.env`, `.vercel`, screenshots, build artifacts, and uploaded images are excluded from Git and deployment uploads. A source scan found no configured API key before publication.
 - The October 5 update was pushed to GitHub and automatically deployed to production. A fresh Chromium mobile context on the public production URL verified VisNotice branding, the removed paragraph, the bookmark beside the theme control, keyboard opening, explicit save, reload, reopening with extracted/source information, readable original PNG, both themes at 320 CSS pixels, and deletion across reload. Hosted health/config routes passed; live model configuration remained enabled. No browser errors occurred and no image-analysis request was made during this demo-based persistence smoke test.
+- The October 7 template update was pushed to GitHub and automatically deployed. On the public production URL, hosted health/config and all three real demo endpoints worked; each demo rendered the six populated questions in order. Explicit demo save/reload/reopen/delete passed with the new template.
+- One live OpenAI browser workflow used an angled JPEG rendered from the synthetic Korean welcome notice. It completed in 13,089 ms including response validation, rendering, and a theme/viewport change. The current strict schema validated one action, one group, one location, and two dates, with no reported uncertainties. The room and registration/event dates matched the synthetic fixture. The 390-pixel dark phone view and 1280-pixel light desktop view had no horizontal overflow or browser errors. The live result was not saved. This is a synthetic integration smoke check, not evidence of real phone-photo accuracy or completeness.
 
 ## Limitations and remaining evaluation
 
