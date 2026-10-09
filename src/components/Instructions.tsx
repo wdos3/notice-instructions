@@ -27,6 +27,7 @@ import {
   confirmed,
   type ActionStep,
   type ActionGroup,
+  type ActionLink,
   type Analysis,
   type AnalysisResult,
   type Deadline,
@@ -34,6 +35,89 @@ import {
   type Location,
 } from '../../shared/schema';
 import { safeContactLink } from '../contact';
+import { samePresentationText } from '../visualText';
+import { CalendarVisual, NumericText } from './VisualFacts';
+
+type InstructionContext = { analysis: Analysis; factIdPrefix: string };
+type FactSection = ActionLink['section'];
+
+const sectionLabels: Record<FactSection, { label: string; icon: LucideIcon }> =
+  {
+    deadlines: { label: 'Date', icon: CalendarDays },
+    locations: { label: 'Location', icon: MapPin },
+    eligibility: { label: 'Eligibility', icon: Users },
+    requirements: { label: 'Requirements', icon: ClipboardList },
+    documents_required: { label: 'Documents', icon: FileText },
+    benefits: { label: 'Support', icon: Wallet },
+    warnings: { label: 'Warning', icon: CircleAlert },
+  };
+
+function factId(prefix: string | undefined, section: string, index: number) {
+  return prefix ? `${prefix}-${section}-${index}` : undefined;
+}
+
+function ActionContext({
+  action,
+  context,
+}: {
+  action: ActionStep;
+  context: InstructionContext;
+}) {
+  if (action.certainty !== 'confirmed' || action.reason !== null) return null;
+  const links = context.analysis.action_links.flatMap((link) => {
+    const target = context.analysis[link.section][link.index];
+    if (
+      link.step !== action.step ||
+      link.certainty !== 'confirmed' ||
+      link.reason !== null ||
+      !target ||
+      target.certainty !== 'confirmed' ||
+      target.reason !== null
+    )
+      return [];
+    const text = 'display_text' in target ? target.display_text : target.text;
+    if (samePresentationText(action.instruction, text)) return [];
+    return [{ link, target, text }];
+  });
+  if (!links.length) return null;
+  const contextGroups: (typeof links)[] = [];
+  for (const entry of links) {
+    // A single section link avoids repeated generic chips while retaining every
+    // supported relationship and its complete accessible description.
+    const existing =
+      !('label' in entry.target) &&
+      contextGroups.find(
+        (group) => group[0].link.section === entry.link.section,
+      );
+    if (existing) existing.push(entry);
+    else contextGroups.push([entry]);
+  }
+  return (
+    <ul className="action-context" aria-label="Related details">
+      {contextGroups.map((entries) => {
+        const { link, target } = entries[0];
+        const { icon: Icon, label } = sectionLabels[link.section];
+        const caption = 'label' in target ? target.label : label;
+        return (
+          <li key={`${link.section}-${link.index}`}>
+            <a
+              href={`#${factId(context.factIdPrefix, link.section, link.index)}`}
+              data-context-section={link.section}
+              data-context-index={link.index}
+              data-context-indices={entries
+                .map((entry) => entry.link.index)
+                .join(',')}
+              aria-label={`${caption}: ${entries.map((entry) => entry.text).join('; ')}`}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span>{caption}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 const icons: Record<ActionStep['icon'], LucideIcon> = {
   users: Users,
@@ -50,9 +134,11 @@ const icons: Record<ActionStep['icon'], LucideIcon> = {
 export function InstructionStep({
   action,
   position,
+  context,
 }: {
   action: ActionStep;
   position?: number;
+  context?: InstructionContext;
 }) {
   const Icon = icons[action.icon];
   return (
@@ -67,8 +153,15 @@ export function InstructionStep({
         )}
         <Icon size={28} aria-hidden="true" />
       </div>
-      <h4>{action.title}</h4>
-      <p>{action.instruction}</p>
+      <h4>
+        <NumericText text={action.title} />
+      </h4>
+      {!samePresentationText(action.title, action.instruction) && (
+        <p>
+          <NumericText text={action.instruction} />
+        </p>
+      )}
+      {context && <ActionContext action={action} context={context} />}
       {action.importance === 'critical' && (
         <span className="critical-label">
           <CircleAlert size={15} aria-hidden="true" />
@@ -82,11 +175,13 @@ export function InstructionStep({
 export function InstructionFlow({
   actions,
   groups = [],
+  context,
 }: {
   actions: ActionStep[];
   groups?: ActionGroup[];
+  context?: InstructionContext;
 }) {
-  if (!actions.length) return <MissingAnswer subject="actions" />;
+  if (!actions.length) return <MissingAnswer />;
   const groupedActions = groups
     .map((group) => ({
       group,
@@ -136,17 +231,13 @@ export function InstructionFlow({
               <p className="sequence-warning">
                 <CircleAlert size={18} aria-hidden="true" />
                 {group?.relationship === 'sequence'
-                  ? 'Sequence needs review. Some steps are unclear; check the original for missing actions and their order.'
-                  : 'Some actions are unclear. Check the original before proceeding.'}
+                  ? 'Sequence needs review. Check unclear steps in the original.'
+                  : 'Unclear actions. Check the original.'}
               </p>
             )}
-            {!group && (
-              <p className="group-caption">
-                No sequence is confirmed. Check the original for order.
-              </p>
-            )}
+            {!group && <p className="group-caption">Order unconfirmed.</p>}
             {!safeActions.length ? (
-              <MissingAnswer subject="actions" />
+              <MissingAnswer />
             ) : (
               <List
                 className={`instruction-flow ${sequential ? 'sequence-flow' : 'unconnected-flow'}`}
@@ -156,6 +247,7 @@ export function InstructionFlow({
                     <InstructionStep
                       action={action}
                       position={sequential ? index + 1 : undefined}
+                      context={context}
                     />
                     {sequential && index < safeActions.length - 1 && (
                       <span className="step-arrow" aria-hidden="true">
@@ -174,11 +266,11 @@ export function InstructionFlow({
   );
 }
 
-function MissingAnswer({ subject }: { subject: string }) {
+function MissingAnswer({ text = 'No details found' }: { text?: string }) {
   return (
     <p className="question-placeholder">
       <Info size={18} aria-hidden="true" />
-      No confirmed {subject}. Check the original.
+      {text}
     </p>
   );
 }
@@ -269,17 +361,45 @@ function InformationCard({
   );
 }
 
-function Facts({ items }: { items: Fact[] }) {
+function Facts({
+  items,
+  icon: Icon = Info,
+  section,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  icon?: LucideIcon;
+  section?: string;
+  factIdPrefix?: string;
+}) {
   return (
     <ul className="fact-list">
-      {items.map((item, index) => (
-        <li key={index}>{item.text}</li>
-      ))}
+      {items.map(
+        (item, index) =>
+          item.certainty === 'confirmed' && (
+            <li
+              className="fact-tile"
+              id={section ? factId(factIdPrefix, section, index) : undefined}
+              key={index}
+            >
+              <Icon size={22} aria-hidden="true" />
+              <span>
+                <NumericText text={item.text} />
+              </span>
+            </li>
+          ),
+      )}
     </ul>
   );
 }
 
-export function DeadlineCard({ items }: { items: Deadline[] }) {
+export function DeadlineCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Deadline[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items).sort(
     (first, second) =>
       Number(second.importance === 'critical') -
@@ -296,8 +416,10 @@ export function DeadlineCard({ items }: { items: Deadline[] }) {
         <div
           className={`deadline-item ${item.importance === 'critical' ? 'deadline-critical' : ''}`}
           key={index}
+          id={factId(factIdPrefix, 'deadlines', items.indexOf(item))}
         >
           <span>{item.label}</span>
+          <CalendarVisual start={item.start} end={item.end} />
           <p>{item.display_text}</p>
           {item.importance === 'critical' && (
             <span className="critical-label">
@@ -311,25 +433,51 @@ export function DeadlineCard({ items }: { items: Deadline[] }) {
   );
 }
 
-export function EligibilityCard({ items }: { items: Fact[] }) {
+export function EligibilityCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   return safeItems.length ? (
     <InformationCard title="Audience & eligibility" icon={Users}>
-      <Facts items={safeItems} />
+      <Facts
+        items={items}
+        icon={Users}
+        section="eligibility"
+        factIdPrefix={factIdPrefix}
+      />
     </InformationCard>
   ) : null;
 }
 
-export function LocationCard({ items }: { items: Location[] }) {
+export function LocationCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Location[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   if (!safeItems.length) return null;
   return (
     <InformationCard title="Locations" icon={MapPin} className="location-card">
       <dl className="location-list">
         {safeItems.map((item, index) => (
-          <div key={index}>
-            <dt>{item.label}</dt>
-            <dd>{item.text}</dd>
+          <div
+            className="location-tile"
+            key={index}
+            id={factId(factIdPrefix, 'locations', items.indexOf(item))}
+          >
+            <dt>
+              <MapPin size={22} aria-hidden="true" />
+              {item.label}
+            </dt>
+            <dd>
+              <NumericText text={item.text} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -337,16 +485,33 @@ export function LocationCard({ items }: { items: Location[] }) {
   );
 }
 
-export function RequirementCard({ items }: { items: Fact[] }) {
+export function RequirementCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   return safeItems.length ? (
     <InformationCard title="Requirements" icon={ClipboardList}>
-      <Facts items={safeItems} />
+      <Facts
+        items={items}
+        icon={ClipboardList}
+        section="requirements"
+        factIdPrefix={factIdPrefix}
+      />
     </InformationCard>
   ) : null;
 }
 
-export function DocumentChecklist({ items }: { items: Fact[] }) {
+export function DocumentChecklist({
+  items,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
   const id = useId();
@@ -360,17 +525,21 @@ export function DocumentChecklist({ items }: { items: Fact[] }) {
     });
   return (
     <InformationCard title="Documents to prepare" icon={FileText}>
-      <p className="card-caption">Tick these off as you get ready.</p>
       <ul className="document-checklist">
         {safeItems.map((item, index) => (
-          <li key={index}>
+          <li
+            key={index}
+            id={factId(factIdPrefix, 'documents_required', items.indexOf(item))}
+          >
             <input
               id={`${id}-${index}`}
               type="checkbox"
               checked={checked.has(index)}
               onChange={() => toggle(index)}
             />
-            <label htmlFor={`${id}-${index}`}>{item.text}</label>
+            <label htmlFor={`${id}-${index}`}>
+              <NumericText text={item.text} />
+            </label>
           </li>
         ))}
       </ul>
@@ -378,7 +547,13 @@ export function DocumentChecklist({ items }: { items: Fact[] }) {
   );
 }
 
-export function BenefitCard({ items }: { items: Fact[] }) {
+export function BenefitCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   return safeItems.length ? (
     <InformationCard
@@ -386,12 +561,23 @@ export function BenefitCard({ items }: { items: Fact[] }) {
       icon={GraduationCap}
       className="benefit-card"
     >
-      <Facts items={safeItems} />
+      <Facts
+        items={items}
+        icon={Wallet}
+        section="benefits"
+        factIdPrefix={factIdPrefix}
+      />
     </InformationCard>
   ) : null;
 }
 
-export function WarningCard({ items }: { items: Fact[] }) {
+export function WarningCard({
+  items,
+  factIdPrefix,
+}: {
+  items: Fact[];
+  factIdPrefix?: string;
+}) {
   const safeItems = confirmed(items);
   return safeItems.length ? (
     <InformationCard
@@ -399,7 +585,12 @@ export function WarningCard({ items }: { items: Fact[] }) {
       icon={CircleAlert}
       className="warning-card"
     >
-      <Facts items={safeItems} />
+      <Facts
+        items={items}
+        icon={CircleAlert}
+        section="warnings"
+        factIdPrefix={factIdPrefix}
+      />
     </InformationCard>
   ) : null;
 }
@@ -617,6 +808,42 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
             ))}
           </>
         )}
+        {!!analysis.action_links.length && (
+          <section>
+            <h3>Details connected to actions</h3>
+            {analysis.action_links.map((link, index) => {
+              const action = analysis.action_flow.find(
+                (item) => item.step === link.step,
+              );
+              const target = analysis[link.section][link.index];
+              const needsReview =
+                link.certainty !== 'confirmed' ||
+                action?.certainty !== 'confirmed' ||
+                target?.certainty !== 'confirmed';
+              const text = target
+                ? 'display_text' in target
+                  ? target.display_text
+                  : target.text
+                : 'Unavailable';
+              return (
+                <ExtractedFact
+                  key={index}
+                  label={`${action?.title || 'Action'} · ${sectionLabels[link.section].label}`}
+                  fact={{
+                    text,
+                    source_quote: link.source_quote,
+                    certainty: needsReview ? 'uncertain' : 'confirmed',
+                    reason:
+                      link.reason ||
+                      (needsReview
+                        ? 'The linked action or detail needs review.'
+                        : null),
+                  }}
+                />
+              );
+            })}
+          </section>
+        )}
         {!!analysis.locations.length && (
           <section>
             <h3>Locations</h3>
@@ -750,6 +977,7 @@ export function InstructionResult({
 }) {
   const { analysis } = result;
   const reviewId = useId();
+  const factIdPrefix = useId();
   const hasExtra = [
     analysis.benefits,
     analysis.warnings,
@@ -780,9 +1008,12 @@ export function InstructionResult({
               </p>
             )}
             {analysis.summary ? (
-              <p className="result-summary">{analysis.summary}</p>
+              !samePresentationText(
+                analysis.summary,
+                analysis.document.title_english,
+              ) && <p className="result-summary">{analysis.summary}</p>
             ) : (
-              <MissingAnswer subject="purpose" />
+              <MissingAnswer />
             )}
           </div>
           {analysis.uncertainties.length > 0 && (
@@ -800,9 +1031,12 @@ export function InstructionResult({
         </QuestionSection>
         <QuestionSection question="when" icon={CalendarDays}>
           {confirmed(analysis.deadlines).length ? (
-            <DeadlineCard items={analysis.deadlines} />
+            <DeadlineCard
+              items={analysis.deadlines}
+              factIdPrefix={factIdPrefix}
+            />
           ) : (
-            <MissingAnswer subject="dates or times" />
+            <MissingAnswer />
           )}
           <ReviewFacts
             title="Dates to check"
@@ -814,9 +1048,12 @@ export function InstructionResult({
         </QuestionSection>
         <QuestionSection question="who" icon={Users}>
           {confirmed(analysis.eligibility).length ? (
-            <EligibilityCard items={analysis.eligibility} />
+            <EligibilityCard
+              items={analysis.eligibility}
+              factIdPrefix={factIdPrefix}
+            />
           ) : (
-            <MissingAnswer subject="audience or eligibility" />
+            <MissingAnswer />
           )}
           <ReviewFacts
             title="Eligibility to check"
@@ -825,9 +1062,12 @@ export function InstructionResult({
         </QuestionSection>
         <QuestionSection question="where" icon={MapPin}>
           {confirmed(analysis.locations).length ? (
-            <LocationCard items={analysis.locations} />
+            <LocationCard
+              items={analysis.locations}
+              factIdPrefix={factIdPrefix}
+            />
           ) : (
-            <MissingAnswer subject="location" />
+            <MissingAnswer />
           )}
           <ReviewFacts title="Locations to check" items={analysis.locations} />
         </QuestionSection>
@@ -836,16 +1076,23 @@ export function InstructionResult({
             <InstructionFlow
               actions={analysis.action_flow}
               groups={analysis.action_groups}
+              context={{ analysis, factIdPrefix }}
             />
           )}
           {!hasConfirmedHow && analysis.action_flow.length === 0 && (
-            <MissingAnswer subject="instructions" />
+            <MissingAnswer
+              text={contactFacts.length ? 'No instructions found' : undefined}
+            />
           )}
           <div className="how-information">
-            <RequirementCard items={analysis.requirements} />
+            <RequirementCard
+              items={analysis.requirements}
+              factIdPrefix={factIdPrefix}
+            />
             <DocumentChecklist
               key={JSON.stringify(analysis.documents_required)}
               items={analysis.documents_required}
+              factIdPrefix={factIdPrefix}
             />
             <ContactCard contact={analysis.contact} />
           </div>
@@ -866,12 +1113,25 @@ export function InstructionResult({
               role="region"
               aria-label="Supporting information"
             >
-              <BenefitCard items={analysis.benefits} />
-              <WarningCard items={analysis.warnings} />
+              <BenefitCard
+                items={analysis.benefits}
+                factIdPrefix={factIdPrefix}
+              />
+              <WarningCard
+                items={analysis.warnings}
+                factIdPrefix={factIdPrefix}
+              />
               {confirmed(analysis.additional_information).length > 0 && (
-                <InformationCard title="Good to know" icon={Info}>
-                  <Facts items={confirmed(analysis.additional_information)} />
-                </InformationCard>
+                <details className="additional-details">
+                  <summary>
+                    <Info size={21} aria-hidden="true" />
+                    Other details
+                    <span className="expand-symbol" aria-hidden="true">
+                      +
+                    </span>
+                  </summary>
+                  <Facts items={analysis.additional_information} />
+                </details>
               )}
             </div>
             <ReviewFacts title="Benefits to check" items={analysis.benefits} />

@@ -36,6 +36,7 @@ function emptyAnalysis() {
   for (const field of [
     'action_flow',
     'action_groups',
+    'action_links',
     'deadlines',
     'locations',
     'eligibility',
@@ -111,6 +112,28 @@ describe('server-side direct image analysis', () => {
     expect(request.input[0].content).toContain(
       'Never infer an event venue from a contact office',
     );
+    expect(request.input[0].content).toContain(
+      'action titles usually 2–5 words',
+    );
+    expect(request.input[0].content).toContain(
+      'Never truncate, use ellipses, or omit facts',
+    );
+    expect(request.input[0].content).toContain(
+      'Keep separately listed documents distinct',
+    );
+    expect(request.input[0].content).toContain(
+      'Numbered offers, options, and benefit headings do not establish procedural order',
+    );
+    expect(request.input[0].content).toContain(
+      'Use action_links only when readable source text explicitly associates',
+    );
+    expect(request.input[0].content).toContain(
+      'English comprehension is mandatory',
+    );
+    expect(request.input[0].content).toContain(
+      'Never replace English with unexplained ordinary Korean or Chinese words',
+    );
+    expect(request.input[0].content).toContain('alongside its English gloss');
     expect(result.synthetic).toBe(false);
     expect(result.debug).toMatchObject({
       model: 'model-a',
@@ -166,13 +189,14 @@ describe('server-side direct image analysis', () => {
       })(image, 'model-a'),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
-  it.each(['locations', 'action_groups', 'group_id', 'legacy'])(
+  it.each(['locations', 'action_groups', 'group_id', 'action_links', 'legacy'])(
     'never migrates incomplete or legacy %s data from a live model',
     async (field) => {
       const analysis = structuredClone(demos[0].analysis);
       if (field === 'legacy') {
         Reflect.deleteProperty(analysis, 'locations');
         Reflect.deleteProperty(analysis, 'action_groups');
+        Reflect.deleteProperty(analysis, 'action_links');
         analysis.action_flow.forEach((action) =>
           Reflect.deleteProperty(action, 'group_id'),
         );
@@ -189,6 +213,25 @@ describe('server-side direct image analysis', () => {
       ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
     },
   );
+  it.each([
+    'unknown-step',
+    'unknown-index',
+    'duplicate-link',
+    'duplicate-step',
+  ])('rejects malformed %s links before serving a diagram', async (issue) => {
+    const analysis = structuredClone(demos[0].analysis);
+    if (issue === 'unknown-step') analysis.action_links[0].step = 30;
+    if (issue === 'unknown-index') analysis.action_links[0].index = 60;
+    if (issue === 'duplicate-link')
+      analysis.action_links.push({ ...analysis.action_links[0] });
+    if (issue === 'duplicate-step')
+      analysis.action_flow[1].step = analysis.action_flow[0].step;
+    await expect(
+      createDocumentAnalyzer(config, {
+        parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+      })(image, 'model-a'),
+    ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+  });
   it.each(['duplicate', 'unknown'])(
     'rejects %s group identifiers before serving a diagram',
     async (issue) => {

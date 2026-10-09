@@ -16,6 +16,7 @@ import {
   DocumentChecklist,
   ExtractedInformation,
   InstructionFlow,
+  InstructionStep,
   InstructionResult,
   UncertaintyNotice,
 } from './components/Instructions';
@@ -37,11 +38,9 @@ describe('source-backed visual instructions', () => {
     expect(
       screen.queryByRole('heading', { name: 'Requirements' }),
     ).not.toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'Where' })).getByText(
-        'Student Hall, Room 201',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Where' })).toHaveTextContent(
+      'Student Hall, Room 201',
+    );
     expect(screen.getByText('유학생 환영 행사 참가 신청')).toBeInTheDocument();
     expect(screen.getByText(/온라인 신청서 작성/)).toBeInTheDocument();
     expect(screen.queryByText('Developer details')).not.toBeInTheDocument();
@@ -71,10 +70,10 @@ describe('source-backed visual instructions', () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'When' })).getByText(
-        'No confirmed dates or times. Check the original.',
+        'No details found',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Needs review')).toBeInTheDocument();
+    expect(screen.getAllByText('Needs review').length).toBeGreaterThan(0);
   });
 
   it('shows confirmed actions without implying a complete ordered sequence across an uncertain step', () => {
@@ -100,13 +99,9 @@ describe('source-backed visual instructions', () => {
       (item) => ({ ...item, certainty: 'uncertain' as const }),
     );
     const { rerender } = render(<InstructionFlow actions={actions} />);
-    expect(
-      screen.getByText('No confirmed actions. Check the original.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No details found')).toBeInTheDocument();
     rerender(<InstructionFlow actions={[]} />);
-    expect(
-      screen.getByText('No confirmed actions. Check the original.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No details found')).toBeInTheDocument();
   });
 
   it('renders long instruction strings as text and keeps them inside a wrapping card', () => {
@@ -159,7 +154,7 @@ describe('source-backed visual instructions', () => {
     expect(
       screen.getAllByText('대상: 재학 중인 학부생').length,
     ).toBeGreaterThan(0);
-    expect(screen.getByText('Needs review')).toBeInTheDocument();
+    expect(screen.getAllByText('Needs review').length).toBeGreaterThan(0);
     expect(
       screen.getByRole('complementary', { name: 'Uncertainties' }),
     ).toHaveTextContent('Enrollment condition is not clear.');
@@ -245,9 +240,7 @@ describe('consistent question template', () => {
     expect(
       within(how).getByRole('heading', { name: 'Contact' }),
     ).toBeInTheDocument();
-    expect(
-      within(how).getByText('No confirmed instructions. Check the original.'),
-    ).toBeInTheDocument();
+    expect(within(how).getByText('No instructions found')).toBeInTheDocument();
     expect(
       screen.queryByRole('region', { name: 'Extra' }),
     ).not.toBeInTheDocument();
@@ -285,11 +278,9 @@ describe('consistent question template', () => {
         'International students',
       ),
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'Where' })).getByText(
-        'Student Hall, Room 201',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Where' })).toHaveTextContent(
+      'Student Hall, Room 201',
+    );
   });
 
   it('preserves five questions with neutral missing-answer placeholders and omits empty Extra', () => {
@@ -322,23 +313,7 @@ describe('consistent question template', () => {
         node.getAttribute('data-question'),
       ),
     ).toEqual(['what', 'when', 'who', 'where', 'how']);
-    expect(
-      screen.getByText('No confirmed purpose. Check the original.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('No confirmed dates or times. Check the original.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'No confirmed audience or eligibility. Check the original.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('No confirmed location. Check the original.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('No confirmed instructions. Check the original.'),
-    ).toBeInTheDocument();
+    expect(screen.getAllByText('No details found')).toHaveLength(5);
     expect(
       screen.queryByRole('region', { name: 'Extra' }),
     ).not.toBeInTheDocument();
@@ -360,9 +335,7 @@ describe('consistent question template', () => {
     );
     const where = screen.getByRole('region', { name: 'Where' });
     expect(where.querySelector('.location-card')).toBeNull();
-    expect(
-      within(where).getByText('No confirmed location. Check the original.'),
-    ).toBeInTheDocument();
+    expect(within(where).getByText('No details found')).toBeInTheDocument();
     expect(
       within(where).getByRole('complementary', { name: 'Locations to check' }),
     ).toHaveTextContent('The room number is covered by glare.');
@@ -409,21 +382,15 @@ describe('consistent question template', () => {
     );
     expect(
       within(screen.getByRole('region', { name: 'Where' })).getByText(
-        'No confirmed location. Check the original.',
+        'No details found',
       ),
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'Extra' })).getByText(
-        'Student Hall, Room 201',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Extra' })).toHaveTextContent(
+      'Student Hall, Room 201',
+    );
     expect(container.querySelectorAll('.step-arrow')).toHaveLength(0);
     expect(container.querySelectorAll('.step-number')).toHaveLength(0);
-    expect(
-      screen.getByText(
-        'No sequence is confirmed. Check the original for order.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Order unconfirmed.')).toBeInTheDocument();
   });
 
   it('gives dates marked critical priority while keeping the order within each priority', () => {
@@ -593,5 +560,268 @@ describe('contact URL policy', () => {
       'tel:+82212345678',
     );
     expect(safeContactLink('phone', 'Call us')).toBeNull();
+  });
+});
+
+describe('concise visual reading', () => {
+  it('removes an exact repeated action sentence but keeps distinct conditions and its complete source view', () => {
+    const action = {
+      ...demos[0].analysis.action_flow[0],
+      title: 'Submit the form',
+      instruction: 'submit THE form.',
+    };
+    const { container, rerender } = render(<InstructionStep action={action} />);
+    expect(
+      screen.getByRole('heading', { name: 'Submit the form' }),
+    ).toBeInTheDocument();
+    expect(container.querySelector('.instruction-step > p')).toBeNull();
+    rerender(
+      <InstructionStep
+        action={{
+          ...action,
+          instruction:
+            'Submit the form by September 20; late applications are not accepted.',
+        }}
+      />,
+    );
+    expect(container.querySelector('.instruction-step > p')).toHaveTextContent(
+      'Submit the form by September 20; late applications are not accepted.',
+    );
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.action_flow = [action];
+    analysis.action_links = [];
+    rerender(<ExtractedInformation analysis={analysis} />);
+    expect(container.querySelector('.extracted-fact')).toHaveTextContent(
+      'submit THE form.',
+    );
+  });
+
+  it('shows exact date endpoints and the complete time and early-ending conditions alongside the calendar', () => {
+    const item = {
+      ...demos[2].analysis.deadlines[0],
+      start: '2026-09-14',
+      end: '2026-11-30',
+      display_text:
+        'September 14–November 30, 2026 · 09:00–18:00 KST; ends when the budget is exhausted.',
+    };
+    const { container, rerender } = render(<DeadlineCard items={[item]} />);
+    expect(
+      [...container.querySelectorAll('time[data-calendar-date]')].map((node) =>
+        node.getAttribute('datetime'),
+      ),
+    ).toEqual(['2026-09-14', '2026-11-30']);
+    expect(screen.getByText(item.display_text)).toBeVisible();
+    rerender(
+      <DeadlineCard
+        items={[
+          {
+            ...item,
+            start: null,
+            end: null,
+            display_text: 'September 14–November 30; year unreadable.',
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector('.calendar-visual')).toBeNull();
+    expect(
+      screen.getByText('September 14–November 30; year unreadable.'),
+    ).toBeVisible();
+    rerender(
+      <DeadlineCard
+        items={[{ ...item, start: '2026-09-14', end: '2026-09-14' }]}
+      />,
+    );
+    expect(container.querySelectorAll('time')).toHaveLength(1);
+  });
+
+  it('keeps benefit and document phases visible with exact numeric emphasis and no list slicing', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.benefits = [
+      fact(
+        'Maximum ₩300,000/person in two installments; second payment only for results-report submitters.',
+        '1인당 최대 30만원',
+      ),
+      fact(
+        '5% cashback, max ₩50,000/person per month; ₩5,000 voucher by draw after shop use.',
+        '5% 캐시백',
+      ),
+    ];
+    analysis.documents_required = Array.from({ length: 5 }, (_, index) =>
+      fact(
+        index === 4
+          ? 'Results report — required for second payment, not the initial application.'
+          : `Application document ${index + 1}`,
+        `서류 ${index + 1}`,
+      ),
+    );
+    const { container } = render(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    const extra = screen.getByRole('region', { name: 'Extra' });
+    expect(extra).toHaveTextContent(analysis.benefits[0].text);
+    expect(extra).toHaveTextContent(analysis.benefits[1].text);
+    expect(
+      [...extra.querySelectorAll('mark[data-numeric-value]')].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['₩300,000', '5%', '₩50,000', '₩5,000']);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Results report — required for second payment, not the initial application.',
+      }),
+    ).toBeInTheDocument();
+    for (const node of container.querySelectorAll('.fact-tile'))
+      expect(node.querySelector('svg')).not.toBeNull();
+  });
+
+  it('attaches only confirmed source relationships to the correct complete visible detail', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.action_links = [
+      {
+        step: analysis.action_flow[0].step,
+        section: 'eligibility',
+        index: 0,
+        source_quote: '지원 대상 확인',
+        certainty: 'confirmed',
+        reason: null,
+      },
+      {
+        step: analysis.action_flow[3].step,
+        section: 'deadlines',
+        index: 0,
+        source_quote: '기한 내 제출',
+        certainty: 'confirmed',
+        reason: null,
+      },
+      {
+        step: analysis.action_flow[2].step,
+        section: 'documents_required',
+        index: 0,
+        source_quote: '제출 서류 확인',
+        certainty: 'uncertain',
+        reason: 'The association is unclear.',
+      },
+    ];
+    const { container } = render(
+      <InstructionResult
+        result={{
+          analysis: normalizeAnalysis(analysis),
+          debug: null,
+          synthetic: false,
+        }}
+        debugEnabled={false}
+      />,
+    );
+    const chips = [
+      ...container.querySelectorAll<HTMLAnchorElement>('.action-context a'),
+    ];
+    expect(chips).toHaveLength(2);
+    for (const chip of chips) {
+      const target = document.getElementById(chip.hash.slice(1));
+      expect(target).not.toBeNull();
+      expect(target!.closest('[data-question]')).not.toBeNull();
+      expect(chip.closest('.instruction-step')).not.toBeNull();
+    }
+    expect(chips[0]).toHaveAttribute('data-context-section', 'eligibility');
+    expect(chips[1]).toHaveAttribute('data-context-section', 'deadlines');
+    expect(
+      container.querySelector(
+        '.action-context [data-context-section="documents_required"]',
+      ),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: 'Details connected to actions' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('제출 서류 확인').length).toBeGreaterThan(0);
+    expect(
+      container.querySelectorAll('.action-context .step-arrow'),
+    ).toHaveLength(0);
+  });
+
+  it('draws no relationship for uncertain actions, uncertain targets, legacy empty links, or an exact repeated fact', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    const link = {
+      step: analysis.action_flow[0].step,
+      section: 'eligibility' as const,
+      index: 0,
+      source_quote: '지원 대상',
+      certainty: 'confirmed' as const,
+      reason: null,
+    };
+    analysis.action_links = [link];
+    analysis.eligibility[0].certainty = 'uncertain';
+    analysis.eligibility[0].reason = 'Audience text is blurry.';
+    const { container, rerender } = render(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelector('.action-context')).toBeNull();
+    analysis.eligibility[0].certainty = 'confirmed';
+    analysis.eligibility[0].reason = null;
+    analysis.action_flow[0].certainty = 'uncertain';
+    rerender(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelector('.action-context')).toBeNull();
+    analysis.action_flow[0].certainty = 'confirmed';
+    analysis.action_flow[0].instruction = analysis.eligibility[0].text;
+    rerender(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelector('.action-context')).toBeNull();
+    analysis.action_flow[0].instruction = `${analysis.eligibility[0].text}; check enrollment status first.`;
+    rerender(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelector('.action-context')).not.toBeNull();
+    analysis.action_links = [];
+    rerender(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelector('.action-context')).toBeNull();
+  });
+
+  it('bundles generic document links without losing references, qualifiers or their individual source evidence', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    const { container } = render(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    const links = container.querySelectorAll<HTMLAnchorElement>(
+      '.action-context a[data-context-section="documents_required"]',
+    );
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('data-context-indices', '0,1,2');
+    for (const item of analysis.documents_required) {
+      expect(links[0].getAttribute('aria-label')).toContain(item.text);
+      expect(
+        screen.getByRole('checkbox', { name: item.text }),
+      ).toBeInTheDocument();
+    }
+    expect(document.getElementById(links[0].hash.slice(1))).not.toBeNull();
+    expect(
+      container.querySelectorAll('.transparency-details blockquote').length,
+    ).toBeGreaterThan(analysis.documents_required.length);
   });
 });

@@ -119,7 +119,7 @@ The library belongs to this browser profile and site origin. It is not synchroni
 
 If IndexedDB is unavailable, permission is denied, or storage is full, the app reports that saving failed and keeps the current result available. Stored results are validated before reopening. Damaged records with usable identifiers appear as individually deletable placeholders; malformed identifiers or an incompatible storage format produce a library error while leaving saved data untouched. Damaged data is never silently rendered as reliable instructions. See `IMPLEMENTATION_STATUS.md` for the verification of this workflow and any remaining limitations.
 
-Previously saved entries are accepted only when they match the exact earlier schema, then adapted for the current renderer. The database and stored-record version remain unchanged. The adapter preserves their original images, dates, facts, and uncertainty; it adds no inferred locations or action relationships. Older location-like facts remain in **Extra**, and **Where** uses a neutral unconfirmed-answer placeholder. Live API responses must satisfy the full current schema and cannot use this saved-record compatibility path.
+Previously saved entries are accepted only when they match one of the two exact, previously published schemas, then adapted for the current renderer. The database and stored-record version remain unchanged. Both adapters add an empty `action_links` array rather than inferring relationships. The oldest shape also receives empty locations and groups; its location-like facts remain in **Extra**. Original images, dates, facts, and uncertainty are preserved. Live API responses must satisfy the full current schema and cannot use this saved-record compatibility path.
 
 ## Structured data and source transparency
 
@@ -132,6 +132,7 @@ Previously saved entries are accepted only when they match the exact earlier sch
 | `quality`                                           | Assessment and readable-image limitations.                                                       |
 | `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts. |
 | `action_groups`                                     | Labeled activities with stable IDs and an explicit `sequence` or `independent` relationship.     |
+| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.     |
 | `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                |
 | `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                          |
 | `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                     |
@@ -155,6 +156,8 @@ An evidence-bearing fact has this shape:
 
 An action also has `step`, `title`, `instruction`, an allowlisted `icon`, `importance`, one or more `source_quotes`, and a nullable `group_id`. A non-null group reference must identify an `action_groups` entry; duplicate group IDs and unknown references are rejected. A location uses a `label` plus the evidence-bearing fact fields shown above. An uncertain value must remain marked `uncertain`, with its ambiguity explained. Deadline `start` and `end` use complete `YYYY-MM-DD` dates or `null`; calendar validity and forward ranges are checked. Times and exact wording stay in `display_text`. Missing year or time information must not be guessed.
 
+`action_links` is required in current responses and uses `[]` when no explicit associations are supported. Each link contains `step`, an allowlisted supporting `section`, a zero-based `index`, `source_quote`, `certainty`, and `reason`. Validation rejects duplicate action identifiers, broken references, and duplicate step/section/index links. Normalization remaps links through the original unique action identifiers when numbering steps. A quote and valid references establish a structured claim, not proof that the relationship is true.
+
 The analyzer explicitly instructs the model to avoid invented dates, money, eligibility, documents, procedures, locations, and contact details. Validation rejects unknown keys, invalid enums, missing fields, malformed JSON, and oversized strings/collections. Normalization makes step numbers sequential and surfaces uncertain facts and image-quality issues as warnings. The renderer keeps uncertain details visible for inspection and excludes them from confident instruction cards.
 
 These measures protect the data contract; they do not prove that the model read the photograph correctly. A plausible source excerpt can itself be a model error. Always compare important details with the original notice, and evaluate factual accuracy separately from schema validity.
@@ -174,13 +177,19 @@ The deterministic renderer uses the same question order in the DOM and on screen
 | **How**                 | Distinct activity groups, supported actions, requirements, document checklists, and contact details for applying or joining. |
 | **Extra**, when present | Benefits, warnings, and other relevant facts.                                                                                |
 
-Phones stack the questions in this reading order. Larger screens retain the order while allowing more room within each section. Core questions with no confirmed answer show neutral wording such as **No confirmed location**; unclear answers remain flagged for review. These placeholders do not assert that the notice contains no such information.
+Phones stack the questions in this reading order. Larger screens retain the order while allowing more room within each section. Unanswered core questions use the short neutral **No details found** state; unclear answers remain separately flagged for review. This describes the extraction and does not assert that the notice contains no such information.
 
 Contact details appear under **How**, alongside application and participation instructions. Unconfirmed contact details remain visibly marked for review; moving them does not establish an application method or turn a contact address into a venue.
 
+Benefits, warnings, and their conditions stay expanded. Additional facts are available under **Other details** in Extra, with the complete inventory also in **View extracted information**. The parent questions supply labels for dates, audience, and locations without repeated card headings. These presentation changes never truncate a fact or remove its source evidence.
+
 Only confirmed actions within an explicitly `sequence` group receive connecting arrows. No arrow crosses activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
 
-Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Text wraps, critical dates stay prominent, and uncertainty is never promoted into a confident instruction. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup. Original-image and extracted-information views preserve a path back to the source.
+Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Confirmed complete ISO dates receive calendar or range visuals while the full date/time wording and conditions remain visible. Dates without a supported year stay text; the renderer creates no inferred countdowns, durations, or maps. Icon-led fact tiles emphasize numeric expressions without changing their amounts, units, percentages, or qualifying text.
+
+An action can show an in-page link to its related date, location, eligibility, requirements, documents, support, or warning. A link appears only when the action, target, and relationship are confirmed. The reference sections remain visible, and uncertainty stays inspectable. These anchors express the model's source-backed associations; they do not independently establish causality or verify the reading.
+
+Text wraps rather than being truncated or cut to a fixed number of items. Only redundant presentation text is suppressed through conservative equality checks; distinct conditions remain available. The extracted-information view retains the validated inventory and source excerpts so concise instructions can be checked against the source. This preserves extracted data, but cannot recover facts the model missed. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
 
 ## Pricing and research configuration
 
@@ -232,7 +241,7 @@ Permission errors are reported separately. A restricted key must allow the Respo
 
 The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, malformed/refused model output, unreadable or non-document images, unsupported language, rate limiting, network failure, and server failure. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
 
-Korean and English notices are the intended scope. Small text, glare, shadows, dense tables, seals, handwriting, and strong perspective distortion can still defeat a multimodal model. The prototype cannot guarantee complete extraction or hallucination-free instructions. No inference supplies missing years, deadlines, amounts, or submission procedures.
+Korean and English notices are the intended scope. Small text, glare, shadows, dense tables, seals, handwriting, and strong perspective distortion can still defeat a multimodal model. The prototype cannot guarantee complete extraction or hallucination-free instructions. The analyzer is instructed to leave missing years, deadlines, amounts, and submission procedures unfilled; important details still require source comparison.
 
 This is a research prototype, not a production service. A public deployment needs an appropriate authentication/abuse-control strategy, monitoring without document content, and operational limits. The in-memory rate limiter and concurrency guard are per server process or warm function instance. They do not enforce a global API budget across Vercel instances. There is no cross-instance rate-limit store or automatic OCR fallback.
 
@@ -271,6 +280,20 @@ Unit and component tests use synthetic fixtures and injected API mocks to exerci
 
 Automated SDK mocks and synthetic demos verify behavior and request construction. They do not establish a successful paid API call or real phone-photo accuracy. Consult `IMPLEMENTATION_STATUS.md` for the actual checks performed, remaining limitations, and whether live-model testing was possible.
 
+### Comparing layouts without another model call
+
+Start the local app, then replay an existing result and image with the layout measurement script:
+
+```powershell
+npx.cmd tsx scripts/measure-layout.ts --url http://127.0.0.1:5178 --response "C:\path\to\result.json" --image "C:\path\to\notice.jpg" --label research-current
+```
+
+The script intercepts the local app's analysis request and supplies the JSON; it makes no model call. It measures primary-view words, section words, height, actions, arrows, extracted-view words, and overflow at phone and desktop sizes in light and dark themes. By default, it prints metrics and writes no artifacts. Add `--adapt-saved` only for a capture matching an exact previously published result schema. This research replay does not relax the live API contract.
+
+To deliberately retain screenshots and metrics, add `--output-dir .evaluation/visual-comparison`. `.evaluation/` is excluded from Git and Vercel uploads. Screenshots may contain the source photograph and generated instructions; keep captures private. The application does not automatically save media or model outputs as part of normal analysis.
+
+Compare old and new renderers using the **same JSON** to measure presentation changes. For model or prompt comparisons, hold the image and other settings constant, record what changed, and manually check dates, amounts, negations, conditions, documents, methods, and contacts against the photograph. A lower word count does not establish better comprehension or source fidelity, especially when text shifts between English and Korean. Real-image inference sends the image to OpenAI only when the server analyzer is called and can incur API charges; credentials stay in the server environment.
+
 ## Project structure
 
 ```text
@@ -279,6 +302,7 @@ server/                   Configuration, image validation, analyzer, API
 src/                      React upload workflow and deterministic renderer
 api/                      Vercel Node handler
 tests/                    Browser smoke tests
+scripts/                  Layout measurement using local response captures
 vercel.json               Static build, API routing, and function limits
 IMPLEMENTATION_PLAN.md    Design and acceptance plan
 IMPLEMENTATION_STATUS.md Verified state and remaining work

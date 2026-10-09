@@ -6,6 +6,7 @@ test('phone-first question order, separate activity colors, and supported sequen
   page,
 }, testInfo) => {
   const analysis = structuredClone(demos[2].analysis);
+  analysis.action_links = [];
   analysis.document.title_english = 'Explore a programme and apply';
   analysis.summary = 'Attend an information session or apply to the programme.';
   analysis.action_groups = [
@@ -183,6 +184,7 @@ test('legacy saved instructions use the template without inventing a location or
   });
   delete analysis.locations;
   delete analysis.action_groups;
+  delete analysis.action_links;
   const photo = await sharp({
     create: { width: 160, height: 220, channels: 3, background: 'white' },
   })
@@ -232,11 +234,19 @@ test('legacy saved instructions use the template without inventing a location or
     6,
   );
   await expect(page.locator('[data-question="where"]')).toContainText(
-    'No confirmed location',
+    'No details found',
   );
   await expect(page.locator('[data-question="extra"]')).toContainText(
     'Student Hall, Room 201',
   );
+  await page
+    .locator('[data-question="extra"] .additional-details summary')
+    .click();
+  await expect(
+    page
+      .locator('[data-question="extra"]')
+      .getByText('Student Hall, Room 201', { exact: true }),
+  ).toBeVisible();
   const how = page.getByRole('region', { name: 'How', exact: true });
   await expect(
     how.getByRole('heading', { name: 'Contact', exact: true }),
@@ -272,21 +282,22 @@ test('unreadable dates and venues remain review items beside the five questions'
   analysis.deadlines = [];
   analysis.action_flow = [];
   analysis.action_groups = [];
+  analysis.action_links = [];
   await page.route('**/api/demo/event', (route) =>
     route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
   await expect(page.locator('[data-question="when"]')).toContainText(
-    'No confirmed',
+    'No details found',
   );
   const where = page.locator('[data-question="where"]');
-  await expect(where).toContainText('No confirmed location');
+  await expect(where).toContainText('No details found');
   await expect(
     page.getByRole('complementary', { name: 'Uncertainties' }),
   ).toContainText('The room number is covered by glare.');
   await expect(page.locator('.location-card')).toHaveCount(0);
   await expect(page.locator('[data-question="how"]')).toContainText(
-    'No confirmed instructions',
+    'No instructions found',
   );
 });

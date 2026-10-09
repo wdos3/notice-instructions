@@ -16,6 +16,7 @@ function legacyResult() {
   };
   Reflect.deleteProperty(result.analysis, 'locations');
   Reflect.deleteProperty(result.analysis, 'action_groups');
+  Reflect.deleteProperty(result.analysis, 'action_links');
   result.analysis.action_flow.forEach((action) =>
     Reflect.deleteProperty(action, 'group_id'),
   );
@@ -52,7 +53,7 @@ describe('structured document output', () => {
     ]);
     expect(demos[2].analysis.additional_information).toEqual([]);
   });
-  it.each(['locations', 'action_groups', 'group_id'])(
+  it.each(['locations', 'action_groups', 'group_id', 'action_links'])(
     'requires the current %s field on live output',
     (field) => {
       const input = structuredClone(demos[0].analysis);
@@ -76,6 +77,11 @@ describe('structured document output', () => {
     input.action_groups[0].relationship = 'independent';
     input.action_flow[1].group_id = null;
     input.action_flow[0].step = 17;
+    input.action_links
+      .filter((link) => link.step === 1)
+      .forEach((link) => {
+        link.step = 17;
+      });
     const normalized = normalizeAnalysis(input);
     expect(normalized.action_groups).toEqual(input.action_groups);
     expect(normalized.action_flow.map((action) => action.title)).toEqual(
@@ -135,8 +141,79 @@ describe('structured document output', () => {
   it('normalizes order without mutating the input', () => {
     const input = structuredClone(demos[0].analysis);
     input.action_flow[0].step = 12;
+    input.action_links
+      .filter((link) => link.step === 1)
+      .forEach((link) => {
+        link.step = 12;
+      });
     expect(normalizeAnalysis(input).action_flow[0].step).toBe(1);
     expect(input.action_flow[0].step).toBe(12);
+  });
+  it('remaps context using original unique step identifiers rather than array positions', () => {
+    const input = structuredClone(demos[2].analysis);
+    input.action_flow[0].step = 9;
+    input.action_flow[1].step = 4;
+    input.action_links.forEach((link) => {
+      link.step = link.step === 1 ? 9 : 4;
+    });
+    const normalized = normalizeAnalysis(input);
+    expect(normalized.action_flow.map((action) => action.step)).toEqual([1, 2]);
+    expect(normalized.action_links.map((link) => link.step)).toEqual([1, 2, 2]);
+    expect(input.action_links.map((link) => link.step)).toEqual([9, 4, 4]);
+    expect(normalizeAnalysis(normalized)).toEqual(normalized);
+  });
+  it.each([
+    'duplicate-step',
+    'unknown-step',
+    'unknown-index',
+    'duplicate-link',
+  ])('rejects ambiguous or broken %s context references', (issue) => {
+    const input = structuredClone(demos[2].analysis);
+    if (issue === 'duplicate-step')
+      input.action_flow[1].step = input.action_flow[0].step;
+    if (issue === 'unknown-step') input.action_links[0].step = 30;
+    if (issue === 'unknown-index') input.action_links[0].index = 30;
+    if (issue === 'duplicate-link')
+      input.action_links.push({ ...input.action_links[0] });
+    expect(() => normalizeAnalysis(input)).toThrow();
+  });
+  it('requires relationship evidence, an allowed target section, and a nonnegative integer index', () => {
+    const input = structuredClone(demos[2].analysis);
+    for (const source_quote of ['', '  ']) {
+      expect(
+        analysisSchema.safeParse({
+          ...input,
+          action_links: [{ ...input.action_links[0], source_quote }],
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      analysisSchema.safeParse({
+        ...input,
+        action_links: [{ ...input.action_links[0], section: 'contact' }],
+      }).success,
+    ).toBe(false);
+    for (const index of [-1, 0.5])
+      expect(
+        analysisSchema.safeParse({
+          ...input,
+          action_links: [{ ...input.action_links[0], index }],
+        }).success,
+      ).toBe(false);
+  });
+  it('preserves and exposes uncertain relationships without changing endpoint facts', () => {
+    const input = structuredClone(demos[2].analysis);
+    input.action_links[0].reason = 'The date may refer to another activity.';
+    const normalized = normalizeAnalysis(input);
+    expect(normalized.action_links[0].certainty).toBe('uncertain');
+    expect(normalized.action_flow[0].certainty).toBe('confirmed');
+    expect(normalized.deadlines[0].certainty).toBe('confirmed');
+    expect(normalized.uncertainties).toContainEqual({
+      field: 'Action context: Step 1, deadlines 1',
+      reason: input.action_links[0].reason,
+      source_quote: input.action_links[0].source_quote,
+    });
+    expect(normalizeAnalysis(normalized)).toEqual(normalized);
   });
   it('accepts long readable text within bounds and rejects unbounded output', () => {
     const input = structuredClone(demos[0].analysis);
@@ -191,6 +268,7 @@ describe('persisted result migration', () => {
     expect(resultSchema.safeParse(legacy).success).toBe(false);
     expect(migrated.analysis.locations).toEqual([]);
     expect(migrated.analysis.action_groups).toEqual([]);
+    expect(migrated.analysis.action_links).toEqual([]);
     expect(
       migrated.analysis.action_flow.every((action) => action.group_id === null),
     ).toBe(true);
@@ -216,18 +294,39 @@ describe('persisted result migration', () => {
     };
     expect(parseSavedResult(current)).toEqual(current);
   });
-  it.each(['locations', 'action_groups', 'group_id', 'unexpected'])(
-    'rejects a mixed legacy shape containing %s',
-    (field) => {
-      const legacy = legacyResult();
-      Reflect.set(
-        field === 'group_id' ? legacy.analysis.action_flow[0] : legacy.analysis,
-        field,
-        field === 'group_id' ? null : [],
-      );
-      expect(() => parseSavedResult(legacy)).toThrow();
-    },
-  );
+  it('reads the exact question-template shape without inventing supporting links', () => {
+    const previous = {
+      analysis: structuredClone(demos[2].analysis),
+      debug: null,
+      synthetic: true,
+    };
+    Reflect.deleteProperty(previous.analysis, 'action_links');
+    const migrated = parseSavedResult(previous);
+    expect(migrated.analysis.action_links).toEqual([]);
+    expect(migrated.analysis.action_groups).toEqual(
+      previous.analysis.action_groups,
+    );
+    expect(migrated.analysis.locations).toEqual(previous.analysis.locations);
+    expect(migrated.analysis.action_flow).toEqual(
+      previous.analysis.action_flow,
+    );
+    expect(resultSchema.safeParse(previous).success).toBe(false);
+  });
+  it.each([
+    'locations',
+    'action_groups',
+    'group_id',
+    'action_links',
+    'unexpected',
+  ])('rejects a mixed legacy shape containing %s', (field) => {
+    const legacy = legacyResult();
+    Reflect.set(
+      field === 'group_id' ? legacy.analysis.action_flow[0] : legacy.analysis,
+      field,
+      field === 'group_id' ? null : [],
+    );
+    expect(() => parseSavedResult(legacy)).toThrow();
+  });
   it('rejects damaged legacy values and semantic errors in current results', () => {
     const legacy = legacyResult();
     legacy.analysis.deadlines[0].end = '2026-02-31';

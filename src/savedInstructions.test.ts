@@ -49,6 +49,7 @@ function legacyResult(): AnalysisResult {
   ];
   Reflect.deleteProperty(legacy.analysis, 'locations');
   Reflect.deleteProperty(legacy.analysis, 'action_groups');
+  Reflect.deleteProperty(legacy.analysis, 'action_links');
   legacy.analysis.action_flow.forEach((action) =>
     Reflect.deleteProperty(action, 'group_id'),
   );
@@ -153,6 +154,11 @@ describe('saved instructions on this device', () => {
     const harness = storageHarness();
     const inputResult = result();
     inputResult.analysis.action_flow[0].step = 5;
+    inputResult.analysis.action_links
+      .filter((link) => link.step === 1)
+      .forEach((link) => {
+        link.step = 5;
+      });
     inputResult.analysis.eligibility[0].reason =
       'Some of the eligibility text is unclear.';
     const original = image();
@@ -297,6 +303,7 @@ describe('saved instructions on this device', () => {
     expect(saved.image).toBe(original);
     expect(saved.result.analysis.locations).toEqual([]);
     expect(saved.result.analysis.action_groups).toEqual([]);
+    expect(saved.result.analysis.action_links).toEqual([]);
     expect(
       saved.result.analysis.action_flow.every(
         (action) => action.group_id === null,
@@ -323,6 +330,24 @@ describe('saved instructions on this device', () => {
     expect(harness.store.add).not.toHaveBeenCalled();
     expect(harness.store.delete).not.toHaveBeenCalled();
     expect(Reflect.has(record.result.analysis, 'locations')).toBe(false);
+  });
+  it('reads previous question-template saves with groups and venues preserved, without creating links', async () => {
+    const previous = result();
+    previous.analysis = structuredClone(demos[2].analysis);
+    Reflect.deleteProperty(previous.analysis, 'action_links');
+    const record = storedRecord({ result: previous });
+    const harness = storageHarness({ records: [record] });
+    const library = await listSavedInstructions();
+    expect(library.unreadable).toEqual([]);
+    expect(library.entries[0].result.analysis.action_links).toEqual([]);
+    expect(library.entries[0].result.analysis.action_groups).toEqual(
+      previous.analysis.action_groups,
+    );
+    expect(library.entries[0].result.analysis.locations).toEqual(
+      previous.analysis.locations,
+    );
+    expect(library.entries[0].image).toBe(record.image);
+    expect(harness.store.add).not.toHaveBeenCalled();
   });
   it('writes only the latest result shape and refuses a legacy-shaped new save', async () => {
     const harness = storageHarness();

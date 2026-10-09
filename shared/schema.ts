@@ -54,6 +54,24 @@ export const actionSchema = z.strictObject({
 });
 export type ActionStep = z.infer<typeof actionSchema>;
 
+export const actionLinkSchema = z.strictObject({
+  step: z.number().int().min(1).max(30),
+  section: z.enum([
+    'deadlines',
+    'locations',
+    'eligibility',
+    'requirements',
+    'documents_required',
+    'benefits',
+    'warnings',
+  ]),
+  index: z.number().int().nonnegative(),
+  source_quote: text.regex(/\S/, 'Relationship evidence cannot be blank.'),
+  certainty,
+  reason: text.nullable(),
+});
+export type ActionLink = z.infer<typeof actionLinkSchema>;
+
 export const deadlineSchema = z.strictObject({
   label: shortText,
   start: isoDate,
@@ -99,6 +117,7 @@ export const analysisSchema = z.strictObject({
   }),
   action_flow: z.array(actionSchema).max(30),
   action_groups: z.array(actionGroupSchema).max(30),
+  action_links: z.array(actionLinkSchema).max(90),
   deadlines: z.array(deadlineSchema).max(30),
   locations: z.array(locationSchema).max(60),
   eligibility: facts,
@@ -139,10 +158,14 @@ export const resultSchema = z.strictObject({
 });
 export type AnalysisResult = z.infer<typeof resultSchema>;
 
-// Only device records may use this exact pre-template shape. Live responses must
-// include every current field; partial new results cannot pass the strict legacy shape.
+// Only device records may use published older shapes. Strict adapters cannot
+// accept mixed versions or repair incomplete live responses.
+const templateAnalysisSchema = analysisSchema.omit({ action_links: true });
+const templateResultSchema = resultSchema.extend({
+  analysis: templateAnalysisSchema,
+});
 const legacyActionSchema = actionSchema.omit({ group_id: true });
-const legacyAnalysisSchema = analysisSchema
+const legacyAnalysisSchema = templateAnalysisSchema
   .omit({ locations: true, action_groups: true })
   .extend({ action_flow: z.array(legacyActionSchema).max(30) });
 const legacyResultSchema = resultSchema.extend({
@@ -157,6 +180,16 @@ export function parseSavedResult(input: unknown): AnalysisResult {
       analysis: normalizeAnalysis(current.data.analysis),
     };
   }
+  const template = templateResultSchema.safeParse(input);
+  if (template.success) {
+    return {
+      ...template.data,
+      analysis: normalizeAnalysis({
+        ...template.data.analysis,
+        action_links: [],
+      }),
+    };
+  }
   const legacy = legacyResultSchema.parse(input);
   return {
     ...legacy,
@@ -164,6 +197,7 @@ export function parseSavedResult(input: unknown): AnalysisResult {
       ...legacy.analysis,
       locations: [],
       action_groups: [],
+      action_links: [],
       action_flow: legacy.analysis.action_flow.map((action) => ({
         ...action,
         group_id: null,
@@ -207,6 +241,12 @@ export function confirmed<T extends { certainty: string }>(items: T[]): T[] {
 /** Keep uncertain data inspectable and add explicit warnings instead of promoting it. */
 export function normalizeAnalysis(input: unknown): Analysis {
   const result = analysisSchema.parse(input);
+  const stepPositions = new Map<number, number>();
+  result.action_flow.forEach((action, index) => {
+    if (stepPositions.has(action.step))
+      throw new Error('The model returned duplicate action step identifiers.');
+    stepPositions.set(action.step, index + 1);
+  });
   const groupIds = new Set<string>();
   for (const group of result.action_groups) {
     if (groupIds.has(group.id))
@@ -216,6 +256,19 @@ export function normalizeAnalysis(input: unknown): Analysis {
   for (const action of result.action_flow) {
     if (action.group_id !== null && !groupIds.has(action.group_id))
       throw new Error('The model referenced an unknown action group.');
+  }
+  const linkKeys = new Set<string>();
+  for (const link of result.action_links) {
+    const step = stepPositions.get(link.step);
+    if (step === undefined)
+      throw new Error('The model linked to an unknown action step.');
+    if (!result[link.section][link.index])
+      throw new Error('The model linked to an unknown supporting fact.');
+    const key = `${step}:${link.section}:${link.index}`;
+    if (linkKeys.has(key))
+      throw new Error('The model returned duplicate action context links.');
+    linkKeys.add(key);
+    link.step = step;
   }
   const uncertainties = [...result.uncertainties];
   const note = (
@@ -281,6 +334,12 @@ export function normalizeAnalysis(input: unknown): Analysis {
   for (const [field, item] of Object.entries(result.contact))
     if (item) note(`Contact: ${field}`, item);
   result.extracted_information.forEach((item) => note(item.label, item));
+  result.action_links.forEach((item) =>
+    note(
+      `Action context: Step ${item.step}, ${item.section} ${item.index + 1}`,
+      item,
+    ),
+  );
   for (const issue of result.quality.issues) {
     if (!uncertainties.some((entry) => entry.reason === issue))
       uncertainties.push({

@@ -7,5 +7,6 @@ dist/
 coverage/
 playwright-report/
 test-results/
+.evaluation/
 *.log
 .DS_Store

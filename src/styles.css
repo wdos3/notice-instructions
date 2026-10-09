@@ -660,17 +660,44 @@ blockquote {
   flex-shrink: 0;
 }
 .fact-list {
-  padding-left: 16px;
+  list-style: none;
+  padding: 0;
   margin: 0;
-  color: #61736a;
+  color: var(--ink);
   font-size: 15px;
-  line-height: 1.8;
+  line-height: 1.65;
+  display: grid;
+  gap: 10px;
 }
-.fact-list li + li {
-  margin-top: 8px;
+.fact-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  scroll-margin-top: 24px;
+  min-width: 0;
 }
-.fact-list li::marker {
-  color: #83a38c;
+.fact-tile > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--question-accent, var(--teal));
+}
+.fact-tile > span {
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+mark[data-numeric-value] {
+  background: var(--question-bg, var(--soft-surface));
+  color: inherit;
+  font-weight: 750;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 .deadline-card {
   background: #fcf5e9;
@@ -711,11 +738,6 @@ blockquote {
 .warning-card .fact-list {
   color: #8a685a;
 }
-.card-caption {
-  color: #5d7063;
-  font-size: 11px;
-  margin: -4px 0 12px;
-}
 .document-checklist {
   padding: 0;
   margin: 0;
@@ -724,10 +746,16 @@ blockquote {
 .document-checklist > li {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 12px;
   font-size: 15px;
   color: #61736a;
   margin-top: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  scroll-margin-top: 24px;
+  min-width: 0;
 }
 .document-checklist input {
   margin: 4px 0 0;
@@ -738,6 +766,9 @@ blockquote {
 }
 .document-checklist label {
   cursor: pointer;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .document-checklist input:checked + label {
   text-decoration: line-through;
@@ -794,7 +825,8 @@ blockquote {
   font-size: 21px;
   font-weight: 400;
 }
-.transparency-details[open] .expand-symbol {
+.transparency-details[open] .expand-symbol,
+.additional-details[open] .expand-symbol {
   transform: rotate(45deg);
 }
 .extracted-content {
@@ -1012,7 +1044,6 @@ blockquote {
 :root[data-theme='dark'] .demo-free-tag,
 :root[data-theme='dark'] .site-footer,
 :root[data-theme='dark'] .fact-list,
-:root[data-theme='dark'] .card-caption,
 :root[data-theme='dark'] .document-checklist > li,
 :root[data-theme='dark'] .document-checklist input:checked + label,
 :root[data-theme='dark'] .contact-list dt,
@@ -1850,10 +1881,7 @@ blockquote {
 }
 .question-template .fact-list {
   font-size: 16px;
-  line-height: 1.8;
-}
-.question-template .fact-list li::marker {
-  color: var(--question-accent);
+  line-height: 1.65;
 }
 .question-template .document-checklist > li {
   font-size: 16px;
@@ -1866,7 +1894,7 @@ blockquote {
   accent-color: var(--how-accent);
 }
 .question-template .document-checklist label {
-  min-height: 32px;
+  min-height: 26px;
 }
 .question-template .information-grid,
 .how-information {
@@ -1878,6 +1906,35 @@ blockquote {
 }
 .how-information:empty {
   display: none;
+}
+.question-when .information-card > h3,
+.question-who .information-card > h3,
+.question-where .information-card > h3 {
+  display: none;
+}
+.additional-details {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.additional-details summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.additional-details summary > svg {
+  flex-shrink: 0;
+}
+.additional-details .expand-symbol {
+  margin-left: auto;
+}
+.additional-details[open] .fact-list {
+  margin-top: 12px;
 }
 .deadline-item > span {
   font-size: 13px;
@@ -1911,6 +1968,9 @@ blockquote {
   padding-top: 14px;
 }
 .location-list dt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-size: 13px;
   font-weight: 600;
   color: var(--where-accent);
@@ -1921,7 +1981,7 @@ blockquote {
   color: var(--ink);
   margin: 5px 0 0;
   white-space: pre-line;
-  line-height: 1.8;
+  line-height: 1.65;
 }
 .question-review {
   background: var(--review-bg);
@@ -2075,7 +2135,7 @@ blockquote {
   margin-top: 8px;
   color: var(--muted);
   white-space: pre-line;
-  line-height: 1.8;
+  line-height: 1.65;
 }
 .step-critical {
   border-color: var(--critical-border);
@@ -2107,6 +2167,112 @@ blockquote {
 }
 .question-template .deadline-item > span:not(.critical-label) {
   color: var(--when-accent);
+}
+
+.deadline-item,
+.location-tile {
+  scroll-margin-top: 24px;
+}
+.location-list .location-tile {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.location-tile dt > svg {
+  flex-shrink: 0;
+}
+.calendar-visual {
+  display: flex;
+  align-items: center;
+  margin: 10px 0;
+  --calendar-accent: var(--when-accent, #715115);
+  --calendar-border: var(--when-border, #e8d6b3);
+}
+.deadline-critical .calendar-visual {
+  --calendar-accent: var(--critical-accent);
+  --calendar-border: var(--critical-border);
+}
+.calendar-endpoint {
+  display: flex;
+  align-items: center;
+}
+.calendar-visual time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 68px;
+  border: 1px solid var(--calendar-border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--calendar-accent);
+  overflow: hidden;
+}
+.calendar-month {
+  width: 100%;
+  padding: 2px 5px;
+  text-align: center;
+  border-bottom: 1px solid var(--calendar-border);
+  background: var(--question-bg, var(--soft-surface));
+  font-size: 12px;
+  font-weight: 650;
+}
+.calendar-day {
+  font-size: 27px;
+  line-height: 1.2;
+  padding-top: 4px;
+}
+.calendar-year {
+  font-size: 11px;
+  padding: 0 4px 5px;
+}
+.calendar-range-line {
+  width: 25px;
+  height: 2px;
+  background: var(--calendar-border);
+}
+.action-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.action-context > li {
+  max-width: 100%;
+  min-width: 0;
+}
+.action-context a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid var(--group-border, var(--border));
+  border-radius: 7px;
+  color: var(--group-accent, var(--how-accent));
+  background: var(--group-bg, var(--soft-surface));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.action-context a > svg {
+  flex-shrink: 0;
+}
+.action-context a:focus-visible {
+  outline: 2px solid var(--group-accent, var(--how-accent));
+  outline-offset: 3px;
+}
+.fact-tile:target,
+.deadline-item:target,
+.location-tile:target,
+.document-checklist > li:target {
+  outline: 2px solid var(--question-accent, var(--teal));
+  outline-offset: 3px;
 }
 
 @media (min-width: 700px) {

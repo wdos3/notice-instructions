@@ -23,6 +23,7 @@ function base(title: string, original: string, type: string): Analysis {
     quality: { assessment: 'good', issues: [] },
     action_flow: [],
     action_groups: [],
+    action_links: [],
     deadlines: [],
     locations: [],
     eligibility: [],
@@ -122,6 +123,40 @@ research.documents_required = [
     '개인정보 수집·이용 동의서',
   ),
 ];
+research.action_links = [
+  {
+    step: 1,
+    section: 'eligibility',
+    index: 0,
+    source_quote: '대상: 재학 중인 학부생',
+    certainty: 'confirmed',
+    reason: null,
+  },
+  {
+    step: 2,
+    section: 'requirements',
+    index: 0,
+    source_quote: '팀 구성: 2~5명',
+    certainty: 'confirmed',
+    reason: null,
+  },
+  ...research.documents_required.map((_document, index) => ({
+    step: 3,
+    section: 'documents_required' as const,
+    index,
+    source_quote: '제출 서류: 신청서, 연구계획서, 개인정보 수집·이용 동의서',
+    certainty: 'confirmed' as const,
+    reason: null,
+  })),
+  {
+    step: 4,
+    section: 'deadlines',
+    index: 0,
+    source_quote: '2026년 8월 24일~9월 20일 17:00',
+    certainty: 'confirmed',
+    reason: null,
+  },
+];
 research.benefits = [
   fact(
     'Up to KRW 500,000 in research support per selected team',
@@ -215,6 +250,24 @@ scholarship.documents_required = [
   fact('Transcript', '성적증명서'),
   fact('Scholarship application form', '장학금 신청서'),
 ];
+scholarship.action_links = [
+  {
+    step: 1,
+    section: 'eligibility',
+    index: 0,
+    source_quote: '재학생, 평균 평점 3.0 이상',
+    certainty: 'confirmed',
+    reason: null,
+  },
+  ...scholarship.documents_required.map((_document, index) => ({
+    step: 2,
+    section: 'documents_required' as const,
+    index,
+    source_quote: '성적증명서 및 장학금 신청서 제출',
+    certainty: 'confirmed' as const,
+    reason: null,
+  })),
+];
 scholarship.benefits = [
   fact('KRW 300,000 per selected student', '선정 학생에게 30만원 지급'),
 ];
@@ -294,6 +347,32 @@ event.locations = [
   {
     label: 'Welcome session',
     ...fact('Student Hall, Room 201', '장소: 학생회관 201호'),
+  },
+];
+event.action_links = [
+  {
+    step: 1,
+    section: 'deadlines',
+    index: 0,
+    source_quote: '신청 마감: 2026년 10월 8일',
+    certainty: 'confirmed',
+    reason: null,
+  },
+  {
+    step: 2,
+    section: 'deadlines',
+    index: 1,
+    source_quote: '행사: 2026년 10월 12일 14:00',
+    certainty: 'confirmed',
+    reason: null,
+  },
+  {
+    step: 2,
+    section: 'locations',
+    index: 0,
+    source_quote: '장소: 학생회관 201호',
+    certainty: 'confirmed',
+    reason: null,
   },
 ];
 event.warnings = [
