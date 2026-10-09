@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "concurrently -k \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
     "start": "tsx server/index.ts",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run check:instructions && tsc --noEmit && vite build",
+    "check:instructions": "tsx scripts/check-instructions.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

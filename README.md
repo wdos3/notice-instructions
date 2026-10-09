@@ -87,6 +87,16 @@ The implementation uses the current official JavaScript SDK, Responses API image
 
 Boolean flags accept `true` or `false`. Limits must be positive integers; prices must be finite nonnegative numbers. Invalid configuration fails at startup instead of silently ignoring mistakes. If you change `PORT` during development, update the proxy target in `vite.config.ts` to match. Expanding the language list permits experiments; it does not establish the chosen model's accuracy in that language.
 
+## Editing the analysis instructions
+
+[Instruction.md](Instruction.md) is the editable source of both natural-language prompts sent to OpenAI: the **Model instructions** block becomes system text and the **Image request** block accompanies the image. Add or revise Markdown rules inside the two marker-delimited blocks. Headings and bullets inside a block are sent as text; documentation outside the blocks is not sent. The only supported substitution is `{{SUPPORTED_LANGUAGES}}` in Model instructions, using the configured source-language codes.
+
+Run `npm run check:instructions` to validate the file without making an API call. This check also runs before every production build. The whole file must be valid UTF-8, at most 64 KiB, with exactly one properly ordered pair of markers per nonempty block. Missing files, malformed markers, unsupported placeholders, and empty or oversized instructions fail visibly before provider work; there is no silent fallback to an old embedded prompt.
+
+The server reads the file once at the start of each live analysis, including on a warm instance. Local edits apply to the next request without restarting the server; a request already underway retains its loaded rules. Production uses its bundled copy, so commit/push to `main` and wait for Vercel deployment. Editing only your local file does not update the public site. Environment changes still need a local restart. Saved results retain their prior content; synthetic demos do not use these prompts. Regenerate a notice to compare instruction changes.
+
+The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; React/CSS control calendars, question order, colors, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
+
 ## Using the application
 
 1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
@@ -298,6 +308,7 @@ Compare old and new renderers using the **same JSON** to measure presentation ch
 
 ```text
 shared/                   Strict schema, normalization, synthetic fixtures
+Instruction.md            Editable live model rules, image request, and result-control map
 server/                   Configuration, image validation, analyzer, API
 src/                      React upload workflow and deterministic renderer
 api/                      Vercel Node handler

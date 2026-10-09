@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { demos } from '../shared/fixtures';
 import {
   createDocumentAnalyzer,
@@ -30,6 +33,36 @@ const validResponse = (): ProviderResponse => ({
     input_tokens_details: { cached_tokens: 100 },
   },
 });
+const instructionDirectories: string[] = [];
+const instructionDocument = (rules: string, request: string) =>
+  `<!-- VISNOTICE:MODEL_INSTRUCTIONS:START -->\n${rules}\n<!-- VISNOTICE:MODEL_INSTRUCTIONS:END -->\n<!-- VISNOTICE:IMAGE_REQUEST:START -->\n${request}\n<!-- VISNOTICE:IMAGE_REQUEST:END -->`;
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const directory of instructionDirectories.splice(0)) {
+    if (
+      !path
+        .resolve(directory)
+        .startsWith(
+          path.join(
+            path.resolve(os.tmpdir()),
+            'visnotice-analysis-instructions-',
+          ),
+        )
+    )
+      throw new Error('Unexpected test directory.');
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+async function temporaryInstructionDirectory() {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'visnotice-analysis-instructions-'),
+  );
+  instructionDirectories.push(directory);
+  vi.spyOn(process, 'cwd').mockReturnValue(directory);
+  return directory;
+}
 
 function emptyAnalysis() {
   const analysis = structuredClone(demos[0].analysis);
@@ -60,6 +93,7 @@ function emptyAnalysis() {
 
 describe('server-side direct image analysis', () => {
   it('sends original bytes with strict structured output, store false, explicit model, and fidelity rules', async () => {
+    const open = vi.spyOn(fs, 'open');
     const parse = vi
       .fn<(request: ProviderRequest) => Promise<ProviderResponse>>()
       .mockResolvedValue(validResponse());
@@ -68,6 +102,7 @@ describe('server-side direct image analysis', () => {
       { parse },
     )(image, 'model-a');
     const request = parse.mock.calls[0][0];
+    expect(open).toHaveBeenCalledTimes(1);
     expect(request.model).toBe('model-a');
     expect(request.store).toBe(false);
     expect(request.input[1].content[1]).toEqual({
@@ -144,6 +179,63 @@ describe('server-side direct image analysis', () => {
     });
     expect(result.debug?.estimated_cost_usd).toBeCloseTo(0.00385);
   });
+  it('applies edits to both Instruction.md sections on the next analysis with the same analyzer', async () => {
+    const directory = await temporaryInstructionDirectory();
+    const instructionPath = path.join(directory, 'Instruction.md');
+    await fs.writeFile(
+      instructionPath,
+      instructionDocument(
+        'First rules for {{SUPPORTED_LANGUAGES}}',
+        'First request',
+      ),
+    );
+    const parse = vi
+      .fn<(request: ProviderRequest) => Promise<ProviderResponse>>()
+      .mockResolvedValue(validResponse());
+    const analyze = createDocumentAnalyzer(config, { parse });
+    const open = vi.spyOn(fs, 'open');
+    await analyze(image, 'model-a');
+    await fs.writeFile(
+      instructionPath,
+      instructionDocument(
+        'Second rules for {{SUPPORTED_LANGUAGES}}',
+        'Second request',
+      ),
+    );
+    await analyze(image, 'model-a');
+    expect(parse.mock.calls[0][0].input[0].content).toBe(
+      'First rules for ko, en',
+    );
+    expect(parse.mock.calls[0][0].input[1].content[0].text).toBe(
+      'First request',
+    );
+    expect(parse.mock.calls[1][0].input[0].content).toBe(
+      'Second rules for ko, en',
+    );
+    expect(parse.mock.calls[1][0].input[1].content[0].text).toBe(
+      'Second request',
+    );
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+  it.each(['missing', 'malformed'])(
+    'stops before a provider call when Instruction.md is %s',
+    async (state) => {
+      const directory = await temporaryInstructionDirectory();
+      if (state === 'malformed')
+        await fs.writeFile(
+          path.join(directory, 'Instruction.md'),
+          'private invalid prompt',
+        );
+      const parse = vi.fn().mockResolvedValue(validResponse());
+      await expect(
+        createDocumentAnalyzer(config, { parse })(image, 'model-a'),
+      ).rejects.toMatchObject({
+        code: 'INSTRUCTIONS_CONFIGURATION',
+        status: 503,
+      });
+      expect(parse).not.toHaveBeenCalled();
+    },
+  );
   it('does not fabricate absent usage or call a provider without server configuration', async () => {
     const parse = vi
       .fn()
