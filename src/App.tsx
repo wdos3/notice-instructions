@@ -27,6 +27,7 @@ import {
 } from './api';
 import { InstructionResult, PrivacyNote } from './components/Instructions';
 import { ThemeToggle } from './components/ThemeToggle';
+import { CameraCapture } from './components/CameraCapture';
 import { MAX_UPLOAD_BYTES } from './imageUpload';
 import { SavedInstructions } from './components/SavedInstructions';
 import { saveInstruction, type SavedInstruction } from './savedInstructions';
@@ -91,8 +92,10 @@ export default function App() {
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [cameraVisible, setCameraVisible] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const cameraInput = useRef<HTMLInputElement>(null);
+  const cameraButton = useRef<HTMLButtonElement>(null);
+  const focusCameraButton = useRef(false);
   const resultRegion = useRef<HTMLDivElement>(null);
   const requestController = useRef<AbortController | null>(null);
   const requestVersion = useRef(0);
@@ -131,6 +134,12 @@ export default function App() {
   useEffect(() => {
     if (result || comparison) resultRegion.current?.focus();
   }, [result, comparison]);
+  useEffect(() => {
+    if (!cameraVisible && focusCameraButton.current) {
+      focusCameraButton.current = false;
+      cameraButton.current?.focus();
+    }
+  }, [cameraVisible]);
 
   const cancel = () => {
     requestVersion.current += 1;
@@ -378,20 +387,8 @@ export default function App() {
                   className="visually-hidden"
                   ref={fileInput}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  accept="image/*"
                   aria-label="Upload notice image"
-                  onChange={(event) => {
-                    chooseFile(event.target.files?.[0]);
-                    event.target.value = '';
-                  }}
-                />
-                <input
-                  className="visually-hidden"
-                  ref={cameraInput}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  aria-label="Take notice photo"
                   onChange={(event) => {
                     chooseFile(event.target.files?.[0]);
                     event.target.value = '';
@@ -428,9 +425,10 @@ export default function App() {
                       </button>
                       <button
                         className="secondary-button"
+                        ref={cameraButton}
                         type="button"
                         disabled={!config || Boolean(pending)}
-                        onClick={() => cameraInput.current?.click()}
+                        onClick={() => setCameraVisible(true)}
                       >
                         <Camera size={18} aria-hidden="true" />
                         Take Photo
@@ -452,9 +450,10 @@ export default function App() {
                       <div className="preview-actions">
                         <button
                           className="text-button"
+                          ref={cameraButton}
                           type="button"
                           disabled={Boolean(pending)}
-                          onClick={() => cameraInput.current?.click()}
+                          onClick={() => setCameraVisible(true)}
                         >
                           <Camera size={16} aria-hidden="true" />
                           Retake photo
@@ -777,6 +776,20 @@ export default function App() {
         <span>VisNotice</span>
         <span>Prototype</span>
       </footer>
+      {cameraVisible && (
+        <CameraCapture
+          onClose={() => setCameraVisible(false)}
+          onPhoto={(file) => {
+            focusCameraButton.current = true;
+            chooseFile(file);
+            setCameraVisible(false);
+          }}
+          onUpload={() => {
+            setCameraVisible(false);
+            fileInput.current?.click();
+          }}
+        />
+      )}
     </div>
   );
 }

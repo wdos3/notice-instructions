@@ -109,7 +109,11 @@ The file also maps every result-shaping layer to its authoritative module. Natur
 
 The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; the theme preference saves only your selected theme. Saving a document is a separate explicit action.
 
-**Take Photo** uses a native file input with `capture="environment"`, requesting the rear camera on supporting mobile browsers. Browser and device support determine whether a camera or file chooser opens. Upload and drag/drop remain available. JPG/JPEG, PNG, and WEBP are supported; HEIC files need conversion to a supported format.
+**Take Photo** opens an in-page camera view through `getUserMedia`, with the rear camera preferred and no microphone request. Allow camera access when the browser asks. Capture, inspect the photo, then choose **Use photo** or **Retake photo**. The camera stops when the view closes, capture enters review, or the component is removed; late permission results are also cleaned up. Camera access needs HTTPS (or a trusted local development origin). A blocked/unavailable camera shows an error with an explicit upload alternative.
+
+The app requests high-resolution video using ideal dimensions; the browser negotiates what the device supports. Where available it attempts native still-photo capture. Otherwise it creates a JPEG from the complete negotiated video frame without cropping or downsampling and identifies that fallback in review. Native still settings and browser/device video limits determine actual resolution; this does not guarantee the sensor's maximum resolution or the quality of the native camera app. Check small text before accepting a photo.
+
+**Upload Image** opens an ordinary image-only picker (`accept="image/*"`, no camera capture hint) for existing photos. Gallery/Photos/file-provider options and any native source menu are controlled by Android/iOS and the browser; a web page cannot universally force a gallery-only chooser. The two application actions are separate: Take Photo requests live camera access, while Upload Image does not. Drag/drop remains supported. JPG/JPEG, PNG, and WEBP are accepted; HEIC and other selected formats still need conversion. [Browser camera API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia), [file selection](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 
 Phone photographs are normal input. The model is instructed to work with legible regions despite an angle, perspective, uneven lighting, glare, shadows, or background clutter. Useful partial content is retained and genuinely unreadable details remain uncertain. The app does not reconstruct hidden text from context. Take a closer, sharper photograph when important small text cannot be read.
 
@@ -202,6 +206,8 @@ An action can show an in-page link to its related date, location, eligibility, r
 Text wraps rather than being truncated or cut to a fixed number of items. Only redundant presentation text is suppressed through conservative equality checks; distinct conditions remain available. The extracted-information view retains the validated inventory and source excerpts so concise instructions can be checked against the source. This preserves extracted data, but cannot recover facts the model missed. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
 
 ## Pricing and research configuration
+
+For the October 12 Luna pricing/speed comparison and Decisions API assessment, see [MODEL_OPTIONS.md](MODEL_OPTIONS.md). That dated research note does not change the runtime model, pricing, reasoning effort, or service tier. Responses + Structured Outputs remains the generation pipeline.
 
 Token usage comes from the API response. Image token usage is included in the provider's reported input usage; the application does not estimate image tokens from dimensions.
 

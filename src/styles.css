@@ -98,6 +98,98 @@ blockquote {
   width: min(1180px, calc(100% - 80px));
   margin: 0 auto;
 }
+.camera-dialog {
+  width: min(620px, calc(100% - 24px));
+  max-height: 94vh;
+  max-height: 94dvh;
+  padding: 18px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.camera-dialog::backdrop {
+  background: rgb(0 0 0 / 68%);
+}
+.camera-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.camera-header h2 {
+  font-size: 21px;
+  min-width: 0;
+}
+.camera-header button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--ink);
+}
+.camera-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  border-radius: 8px;
+  background: #111;
+  color: #fff;
+  overflow: hidden;
+}
+.camera-view video,
+.camera-view img {
+  display: block;
+  width: 100%;
+  max-height: 55vh;
+  max-height: 55dvh;
+  object-fit: contain;
+}
+.camera-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 22px;
+  background: rgb(0 0 0 / 65%);
+  text-align: center;
+}
+.camera-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--review-border);
+  border-radius: 8px;
+  color: var(--review-accent);
+  background: var(--review-bg);
+}
+.camera-tip {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.camera-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.camera-actions button {
+  min-height: 44px;
+}
+@media (max-width: 420px) {
+  .camera-actions .primary-button,
+  .camera-actions .secondary-button {
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+}
 .site-header {
   min-height: 96px;
   display: flex;

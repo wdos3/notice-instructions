@@ -38,7 +38,7 @@ test('system theme, saved choice, and dark result cards', async ({
   });
 });
 
-test('camera selection previews the original and prepares a large photo below the host limit', async ({
+test('image upload previews the original and prepares a large photo below the host limit', async ({
   page,
 }) => {
   await page.route('**/api/config', async (route) => {
@@ -65,10 +65,7 @@ test('camera selection previews the original and prepares a large photo below th
   await expect(
     page.getByRole('button', { name: 'Take Photo', exact: true }),
   ).toBeEnabled();
-  await expect(page.getByLabel('Take notice photo')).toHaveAttribute(
-    'capture',
-    'environment',
-  );
+  await expect(page.getByLabel('Take notice photo')).toHaveCount(0);
   await expect(page.getByLabel('Upload notice image')).not.toHaveAttribute(
     'capture',
   );
@@ -78,8 +75,8 @@ test('camera selection previews the original and prepares a large photo below th
     .png()
     .toBuffer();
   expect(photo.length).toBeGreaterThan(4_000_000);
-  await page.getByLabel('Take notice photo').setInputFiles({
-    name: 'camera.png',
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'large-phone-photo.png',
     mimeType: 'image/png',
     buffer: photo,
   });

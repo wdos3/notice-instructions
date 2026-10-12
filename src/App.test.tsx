@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -31,6 +32,14 @@ const config: PublicConfig = {
   max_image_bytes: 1024 * 1024,
 };
 const fetchMock = vi.fn<typeof fetch>();
+const originalShowModal = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'showModal',
+);
+const originalClose = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'close',
+);
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
     status,
@@ -101,6 +110,17 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  if (originalShowModal)
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'showModal',
+      originalShowModal,
+    );
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  if (originalClose)
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
 });
 
 describe('notice upload and processing', () => {
@@ -377,31 +397,88 @@ describe('notice upload and processing', () => {
     expect(screen.queryByText('Compare models')).not.toBeInTheDocument();
   });
 
-  it('opens a separate rear-camera input and previews the captured photo before analysis', async () => {
+  it('opens live camera separately from the ordinary image picker and previews a confirmed capture before analysis', async () => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.setAttribute('open', '');
+        },
+      },
+      close: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.removeAttribute('open');
+        },
+      },
+    });
+    const stop = vi.fn();
+    const track = Object.assign(new EventTarget(), { stop });
+    const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('ImageCapture', undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+      (callback) =>
+        callback(new Blob(['camera image'], { type: 'image/jpeg' })),
+    );
     render(<App />);
-    const camera = screen.getByLabelText('Take notice photo');
     const regularUpload = screen.getByLabelText('Upload notice image');
-    expect(camera).toHaveAttribute('capture', 'environment');
-    expect(camera).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    expect(
+      screen.queryByLabelText('Take notice photo'),
+    ).not.toBeInTheDocument();
+    expect(regularUpload).toHaveAttribute('accept', 'image/*');
     expect(regularUpload).not.toHaveAttribute('capture');
-    const cameraClick = vi.spyOn(camera, 'click');
+    expect(regularUpload).not.toHaveAttribute('multiple');
+    const uploadClick = vi.spyOn(regularUpload, 'click');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Take Photo' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Take Photo' }));
-    expect(cameraClick).toHaveBeenCalledOnce();
-    const captured = new File(['camera image'], 'photo.jpg', {
-      type: 'image/jpeg',
+    const dialog = screen.getByRole('dialog', { name: 'Take a notice photo' });
+    const video = within(dialog).getByLabelText('Live camera preview');
+    await waitFor(() =>
+      expect((video as HTMLVideoElement).srcObject).toBe(stream),
+    );
+    Object.defineProperties(video, {
+      videoWidth: { value: 2560 },
+      videoHeight: { value: 1920 },
     });
-    fireEvent.change(camera, { target: { files: [captured] } });
+    fireEvent.canPlay(video);
+    expect(uploadClick).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Capture photo' }),
+    );
+    await within(dialog).findByAltText('Captured notice photo');
+    expect(
+      screen.queryByAltText('Preview of the selected notice'),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use photo' }));
     expect(
       screen.getByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
       false,
     );
+    expect(stop).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Retake photo' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Retake photo' }));
-    expect(cameraClick).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole('dialog', { name: 'Take a notice photo' }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toBeInTheDocument();
   });
 
   it('accepts a phone photo whose browser omits the MIME type, while keeping unsupported declared types rejected', async () => {
