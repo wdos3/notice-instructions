@@ -104,6 +104,7 @@ describe('server-side direct image analysis', () => {
     const request = parse.mock.calls[0][0];
     expect(open).toHaveBeenCalledTimes(1);
     expect(request.model).toBe('model-a');
+    expect(request).not.toHaveProperty('reasoning');
     expect(request.store).toBe(false);
     expect(request.input[1].content[1]).toEqual({
       type: 'input_image',
@@ -178,6 +179,35 @@ describe('server-side direct image analysis', () => {
       schema_validation: 'valid',
     });
     expect(result.debug?.estimated_cost_usd).toBeCloseTo(0.00385);
+  });
+  it('sends low reasoning separately from the model without changing the image or strict schema contract', async () => {
+    const lowEffortConfig = loadConfig({
+      OPENAI_API_KEY: 'test-server-key',
+      OPENAI_MODEL: 'gpt-6-luna',
+      OPENAI_REASONING_EFFORT: 'low',
+    });
+    const parse = vi
+      .fn<(request: ProviderRequest) => Promise<ProviderResponse>>()
+      .mockResolvedValue(validResponse());
+    await createDocumentAnalyzer(lowEffortConfig, { parse })(
+      image,
+      'gpt-6-luna',
+    );
+    const request = parse.mock.calls[0][0];
+    expect(request.model).toBe('gpt-6-luna');
+    expect(request.reasoning).toEqual({ effort: 'low' });
+    expect(request.store).toBe(false);
+    expect(request.input[1].content[1]).toEqual({
+      type: 'input_image',
+      image_url: `data:image/jpeg;base64,${image.bytes.toString('base64')}`,
+      detail: 'auto',
+    });
+    expect(request.text.format).toMatchObject({
+      type: 'json_schema',
+      name: 'notice_instructions',
+      strict: true,
+    });
+    expect(JSON.stringify(request)).not.toContain('test-server-key');
   });
   it('applies edits to both Instruction.md sections on the next analysis with the same analyzer', async () => {
     const directory = await temporaryInstructionDirectory();

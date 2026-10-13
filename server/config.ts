@@ -7,9 +7,21 @@ export const pricingSchema = z.strictObject({
 });
 export type ModelPricing = z.infer<typeof pricingSchema>;
 
+const reasoningEffortSchema = z.enum([
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+]);
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
+
 export interface AppConfig {
   apiKey: string | undefined;
   model: string | undefined;
+  reasoningEffort: ReasoningEffort | undefined;
   debugEnabled: boolean;
   comparisonEnabled: boolean;
   comparisonModels: string[];
@@ -56,6 +68,10 @@ function optionalRate(
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const model = env.OPENAI_MODEL?.trim() || undefined;
+  const effort = env.OPENAI_REASONING_EFFORT?.trim();
+  const reasoningEffort = effort
+    ? reasoningEffortSchema.parse(effort)
+    : undefined;
   const imageDetail = z
     .enum(['auto', 'low', 'high', 'original'])
     .parse(env.OPENAI_IMAGE_DETAIL || 'auto');
@@ -122,6 +138,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     apiKey: env.OPENAI_API_KEY?.trim() || undefined,
     model,
+    reasoningEffort,
     debugEnabled: enabled(env.DEBUG_PANEL_ENABLED, 'DEBUG_PANEL_ENABLED'),
     comparisonEnabled,
     comparisonModels,

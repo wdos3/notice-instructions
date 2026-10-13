@@ -7,6 +7,7 @@ describe('server configuration', () => {
     const config = loadConfig({});
     expect(config.apiKey).toBeUndefined();
     expect(config.model).toBeUndefined();
+    expect(config.reasoningEffort).toBeUndefined();
     expect(config.pricing).toEqual({});
     expect(config.debugEnabled).toBe(false);
     expect(config.comparisonEnabled).toBe(false);
@@ -31,6 +32,22 @@ describe('server configuration', () => {
     expect(config.comparisonModels).toEqual(['model-a', 'model-b']);
     expect(config.imageDetail).toBe('original');
   });
+  it.each(['', '   ', '\t\n'])(
+    'leaves reasoning effort unconfigured for a blank value %j',
+    (value) => {
+      expect(
+        loadConfig({ OPENAI_REASONING_EFFORT: value }).reasoningEffort,
+      ).toBeUndefined();
+    },
+  );
+  it.each(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])(
+    'accepts and trims the reasoning effort %s',
+    (effort) => {
+      expect(
+        loadConfig({ OPENAI_REASONING_EFFORT: ` ${effort} ` }).reasoningEffort,
+      ).toBe(effort);
+    },
+  );
   it.each([
     { MAX_IMAGE_BYTES: '-1' },
     { OPENAI_TIMEOUT_MS: 'NaN' },
@@ -41,6 +58,9 @@ describe('server configuration', () => {
     { MODEL_COMPARISON_ENABLED: 'true', COMPARISON_MODELS: 'model-a' },
     { COMPARISON_MODELS: 'a,b,c,d' },
     { OPENAI_IMAGE_DETAIL: 'unsupported' },
+    { OPENAI_REASONING_EFFORT: 'fast' },
+    { OPENAI_REASONING_EFFORT: 'gpt-6-luna-low' },
+    { OPENAI_REASONING_EFFORT: 'LOW' },
     { SUPPORTED_DOCUMENT_LANGUAGES: ',,' },
   ])('rejects invalid configuration %j', (env) => {
     expect(() => loadConfig(env)).toThrow();

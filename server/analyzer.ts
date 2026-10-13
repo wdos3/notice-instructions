@@ -7,7 +7,7 @@ import {
   type Analysis,
   type AnalysisResult,
 } from '../shared/schema.js';
-import { loadConfig, type AppConfig } from './config.js';
+import { loadConfig, type AppConfig, type ReasoningEffort } from './config.js';
 import { calculateCost, readUsage } from './cost.js';
 import { AppError, providerError } from './errors.js';
 import type { ValidatedImage } from './image.js';
@@ -32,6 +32,7 @@ export interface ProviderRequest {
   text: { format: ReturnType<typeof zodTextFormat> };
   store: false;
   max_output_tokens: number;
+  reasoning?: { effort: ReasoningEffort };
 }
 
 export interface ProviderResponse {
@@ -175,6 +176,9 @@ export function createDocumentAnalyzer(
         text: { format: zodTextFormat(analysisSchema, 'notice_instructions') },
         store: false,
         max_output_tokens: config.maxOutputTokens,
+        ...(config.reasoningEffort === undefined
+          ? {}
+          : { reasoning: { effort: config.reasoningEffort } }),
       });
     } catch (error) {
       throw providerError(error);

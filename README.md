@@ -59,6 +59,8 @@ Both values stay on the server. Never put the key in a `VITE_` variable, a front
 
 Choose a model that your OpenAI account can access and whose current documentation supports both image input and Structured Outputs. `OPENAI_MODEL` is explicit: the application does not silently choose a model or infer capabilities from its name. A configured model can still be unavailable or incompatible; the API failure is handled as an analysis error.
 
+Reasoning effort is separate from the model ID. For GPT-6 Luna with low effort, set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=low` in the server environment. Blank or absent effort omits the parameter and preserves the selected model's API default. Accepted API values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; availability varies by model. The server sends the selected effort as `reasoning.effort`. Restart the local server after editing `.env`. The hosted site uses Vercel environment variables separately; editing the local file does not change them. See the official [GPT-6 Luna documentation](https://developers.openai.com/api/docs/models/gpt-6-luna).
+
 The implementation uses the current official JavaScript SDK, Responses API image input, and structured output parsing. Consult the official [image understanding guide](https://developers.openai.com/api/docs/guides/images-vision), [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs), and [model catalog](https://developers.openai.com/api/docs/models) when selecting a model. API availability and prices can change independently of this prototype.
 
 ### Environment variables
@@ -67,6 +69,7 @@ The implementation uses the current official JavaScript SDK, Responses API image
 | -------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OPENAI_API_KEY`                       | Unset      | Server API key; required for live analysis.                                                                                                    |
 | `OPENAI_MODEL`                         | Unset      | Explicit model ID; required for live analysis.                                                                                                 |
+| `OPENAI_REASONING_EFFORT`              | Unset      | Optional Responses reasoning effort; blank preserves the model default. Supported values depend on the selected model.                         |
 | `PORT`                                 | `3018`     | Express server port; the development Vite proxy also uses 3018.                                                                                |
 | `OPENAI_IMAGE_DETAIL`                  | `auto`     | API image detail: `auto`, `low`, `high`, or `original`; use only settings supported by the selected model.                                     |
 | `OPENAI_TIMEOUT_MS`                    | `90000`    | Timeout per model request.                                                                                                                     |
