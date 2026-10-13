@@ -296,6 +296,21 @@ Unit and component tests use synthetic fixtures and injected API mocks to exerci
 
 Automated SDK mocks and synthetic demos verify behavior and request construction. They do not establish a successful paid API call or real phone-photo accuracy. Consult `IMPLEMENTATION_STATUS.md` for the actual checks performed, remaining limitations, and whether live-model testing was possible.
 
+### Benchmarking Luna models on original photographs
+
+The local evaluation runner compares GPT-5.6 Luna and GPT-6 Luna at explicit medium and low reasoning effort. It reuses the application's image validation, live-loaded instructions, strict schema, normalization, and readability rules; it does not change the configured website model. Use the supplied JSON configuration as a starting point and verify its image paths and current prices before running:
+
+```powershell
+npm.cmd run benchmark:luna -- scripts/luna-benchmark.example.json --dry-run
+npm.cmd run benchmark:luna -- scripts/luna-benchmark.example.json
+```
+
+The dry run validates images and lists the request count without calling OpenAI. The example schedules five images, four model/effort combinations, and two repetitions: **40 paid requests**. It requests Standard processing explicitly, disables SDK retries, rotates configuration order, and records the returned model, reasoning effort, tier, token categories, failures, and timings. Cache reads and writes are separate input categories; reasoning tokens are included in output rather than billed twice. Unknown or inconsistent usage and unconfirmed processing tiers produce an unavailable cost instead of a guessed price. Estimates exclude unknown regional premiums and are not invoices.
+
+Output is restricted to a child of the ignored `.evaluation` directory. The default records aggregate metadata without model content. Set `retain_results: true` explicitly when source review is needed; original photos are still read in place, while raw parsed and normalized results stay local and excluded from Git/Vercel. The output folder must be new. `--resume` requires the same configuration, images, prompts, schema, SDK, and relevant source hashes, and skips every previously started request to avoid duplicate spending. Interrupted requests may still be billed. Authentication/quota failures stop dispatch; already active requests may finish.
+
+Timings exclude browser upload, rendering, and phone networking. Concurrent requests and cache state can affect them. Compare readable dates, amounts, eligibility exceptions, document lists, contacts, and action relationships against the original images; neither valid JSON nor a keyword score establishes accuracy. The October 13 pilot and its source-review limitations are documented in [MODEL_BENCHMARK.md](MODEL_BENCHMARK.md).
+
 ### Comparing layouts without another model call
 
 Start the local app, then replay an existing result and image with the layout measurement script:

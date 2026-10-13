@@ -1,0 +1,74 @@
+{
+  "output_directory": ".evaluation/luna-benchmark-2026-10-13",
+  "retain_results": false,
+  "repetitions": 2,
+  "concurrency": 1,
+  "images": [
+    {
+      "id": "research",
+      "path": "../Korean Images/KakaoTalk_20260916_180230755_01.jpg"
+    },
+    {
+      "id": "team-research",
+      "path": "../Korean Images/KakaoTalk_20260916_180230755_02.jpg"
+    },
+    {
+      "id": "promotion",
+      "path": "../Korean Images/KakaoTalk_20260916_180230755_03.jpg"
+    },
+    {
+      "id": "video-contest",
+      "path": "../Korean Images/KakaoTalk_20260916_180230755_04.jpg"
+    },
+    {
+      "id": "job-recruitment",
+      "path": "../Korean Images/KakaoTalk_20260916_180230755_06.jpg"
+    }
+  ],
+  "configurations": [
+    {
+      "id": "56-medium",
+      "model": "gpt-5.6-luna",
+      "reasoning_effort": "medium",
+      "pricing": {
+        "input": 0.2,
+        "cached_input": 0.02,
+        "cache_write": 0.25,
+        "output": 1.2
+      }
+    },
+    {
+      "id": "6-medium",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "medium",
+      "pricing": {
+        "input": 0.1,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "output": 0.5
+      }
+    },
+    {
+      "id": "56-low",
+      "model": "gpt-5.6-luna",
+      "reasoning_effort": "low",
+      "pricing": {
+        "input": 0.2,
+        "cached_input": 0.02,
+        "cache_write": 0.25,
+        "output": 1.2
+      }
+    },
+    {
+      "id": "6-low",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "pricing": {
+        "input": 0.1,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "output": 0.5
+      }
+    }
+  ]
+}

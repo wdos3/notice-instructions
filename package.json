@@ -8,6 +8,7 @@
     "start": "tsx server/index.ts",
     "build": "npm run check:instructions && tsc --noEmit && vite build",
     "check:instructions": "tsx scripts/check-instructions.ts",
+    "benchmark:luna": "tsx scripts/benchmark-luna.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

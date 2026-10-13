@@ -1,5 +1,7 @@
 # Luna and Decisions API notes
 
+The October 13, 2026 [40-call benchmark](MODEL_BENCHMARK.md) adds five original phone photographs, medium/low reasoning settings, actual returned tiers, cache-write-aware estimates, source review, and renderer replay. Use that report for the newer comparison. The four-call timing experiment below remains a separate historical record.
+
 Checked against official documentation on October 12, 2026. This is a research note, not runtime price/model configuration. The application still uses the explicitly configured `OPENAI_MODEL`; no migration or speed-tier change was made for the camera fix.
 
 ## Published token prices
