@@ -4,6 +4,8 @@ export const pricingSchema = z.strictObject({
   input: z.number().finite().nonnegative(),
   output: z.number().finite().nonnegative(),
   cached_input: z.number().finite().nonnegative().optional(),
+  cache_write: z.number().finite().nonnegative().optional(),
+  service_tier: z.string().min(1).optional(),
 });
 export type ModelPricing = z.infer<typeof pricingSchema>;
 
@@ -22,6 +24,7 @@ export interface AppConfig {
   apiKey: string | undefined;
   model: string | undefined;
   reasoningEffort: ReasoningEffort | undefined;
+  serviceTier: 'auto' | 'default' | 'fast' | 'flex' | 'priority' | undefined;
   debugEnabled: boolean;
   comparisonEnabled: boolean;
   comparisonModels: string[];
@@ -72,6 +75,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const reasoningEffort = effort
     ? reasoningEffortSchema.parse(effort)
     : undefined;
+  const tier = env.OPENAI_SERVICE_TIER?.trim();
+  const serviceTier = tier
+    ? z.enum(['auto', 'default', 'fast', 'flex', 'priority']).parse(tier)
+    : undefined;
   const imageDetail = z
     .enum(['auto', 'low', 'high', 'original'])
     .parse(env.OPENAI_IMAGE_DETAIL || 'auto');
@@ -104,11 +111,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.MODEL_CACHED_INPUT_PRICE_PER_MILLION,
     'MODEL_CACHED_INPUT_PRICE_PER_MILLION',
   );
+  const cacheWrite = optionalRate(
+    env.MODEL_CACHE_WRITE_PRICE_PER_MILLION,
+    'MODEL_CACHE_WRITE_PRICE_PER_MILLION',
+  );
+  const priceTier = env.MODEL_PRICE_SERVICE_TIER?.trim() || 'default';
   if (model && input !== undefined && output !== undefined) {
     pricing[model] = {
       input,
       output,
       ...(cachedInput === undefined ? {} : { cached_input: cachedInput }),
+      ...(cacheWrite === undefined ? {} : { cache_write: cacheWrite }),
+      service_tier: priceTier,
     };
   }
   if (env.MODEL_PRICING_JSON?.trim()) {
@@ -139,6 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     apiKey: env.OPENAI_API_KEY?.trim() || undefined,
     model,
     reasoningEffort,
+    serviceTier,
     debugEnabled: enabled(env.DEBUG_PANEL_ENABLED, 'DEBUG_PANEL_ENABLED'),
     comparisonEnabled,
     comparisonModels,

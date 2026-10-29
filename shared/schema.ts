@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
-const text = z.string().min(1).max(1600);
-const shortText = z.string().min(1).max(160);
+const text = z.string().min(1).max(1600).regex(/\S/, 'Text cannot be blank.');
+const shortText = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(/\S/, 'Text cannot be blank.');
 const certainty = z.enum(['confirmed', 'uncertain']);
 const importance = z.enum(['normal', 'critical']);
 const isoDate = z
@@ -9,11 +13,46 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .nullable();
 
-export const factSchema = z.strictObject({
+const stableId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
+const evidence = z.string().max(1600);
+const publishedFactSchema = z.strictObject({
   text,
-  source_quote: text,
+  source_quote: evidence,
   certainty,
   reason: text.nullable(),
+});
+
+export const visualFactSchema = z.union([
+  z.strictObject({
+    kind: z.literal('quantity'),
+    minimum: z.number().finite().nonnegative().nullable(),
+    maximum: z.number().finite().nonnegative().nullable(),
+    unit: shortText,
+    bound: z.enum(['exact', 'minimum', 'maximum', 'range']),
+  }),
+  z.strictObject({
+    kind: z.literal('thresholds'),
+    match: z.enum(['any', 'all']),
+    items: z
+      .array(
+        z.strictObject({
+          label: shortText,
+          value: z.union([z.number().finite().nonnegative(), shortText]),
+          unit: shortText,
+          operator: z.enum(['minimum', 'maximum', 'exact']),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+]);
+export type VisualFact = z.infer<typeof visualFactSchema>;
+
+export const factSchema = z.strictObject({
+  id: stableId,
+  ...publishedFactSchema.shape,
+  stage: shortText.nullable(),
+  visual: visualFactSchema.nullable(),
 });
 export type Fact = z.infer<typeof factSchema>;
 
@@ -27,11 +66,12 @@ const groupId = z.string().min(1).max(64);
 export const actionGroupSchema = z.strictObject({
   id: groupId,
   title: shortText,
-  relationship: z.enum(['sequence', 'independent']),
+  relationship: z.enum(['sequence', 'independent', 'alternatives']),
 });
 export type ActionGroup = z.infer<typeof actionGroupSchema>;
 
 export const actionSchema = z.strictObject({
+  id: stableId,
   step: z.number().int().min(1).max(30),
   group_id: groupId.nullable(),
   title: shortText,
@@ -48,14 +88,20 @@ export const actionSchema = z.strictObject({
     'money',
   ]),
   importance,
-  source_quotes: z.array(text).min(1).max(12),
+  source_quotes: z.array(evidence).min(1).max(12),
   certainty,
   reason: text.nullable(),
+  participation: z.enum(['required', 'optional', 'conditional', 'unspecified']),
+  condition: text.nullable(),
+  stage: shortText.nullable(),
+  attach_to_action_id: stableId.nullable(),
+  attachment_source_quote: evidence.nullable(),
 });
 export type ActionStep = z.infer<typeof actionSchema>;
 
 export const actionLinkSchema = z.strictObject({
-  step: z.number().int().min(1).max(30),
+  action_id: stableId,
+  fact_id: stableId,
   section: z.enum([
     'deadlines',
     'locations',
@@ -64,24 +110,46 @@ export const actionLinkSchema = z.strictObject({
     'documents_required',
     'benefits',
     'warnings',
+    'contact',
   ]),
-  index: z.number().int().nonnegative(),
-  source_quote: text.regex(/\S/, 'Relationship evidence cannot be blank.'),
+  source_quote: evidence,
   certainty,
   reason: text.nullable(),
 });
 export type ActionLink = z.infer<typeof actionLinkSchema>;
 
-export const deadlineSchema = z.strictObject({
+export const calendarSchema = z.strictObject({
+  kind: z.enum(['single', 'range', 'alternatives', 'month', 'unknown']),
+  dates: z
+    .array(
+      z.strictObject({
+        year: z.number().int().min(1).max(9999).nullable(),
+        month: z.number().int().min(1).max(12),
+        day: z.number().int().min(1).max(31).nullable(),
+      }),
+    )
+    .max(12),
+  time_text: shortText.nullable(),
+  tentative: z.boolean(),
+});
+export type Calendar = z.infer<typeof calendarSchema>;
+
+const publishedDeadlineSchema = z.strictObject({
   label: shortText,
   start: isoDate,
   end: isoDate,
   display_text: text,
   importance,
-  source_quote: text,
+  source_quote: evidence,
   certainty,
   reason: text.nullable(),
 });
+export const deadlineSchema = publishedDeadlineSchema
+  .omit({ start: true, end: true })
+  .extend({
+    id: stableId,
+    calendar: calendarSchema,
+  });
 export type Deadline = z.infer<typeof deadlineSchema>;
 
 export const uncertaintySchema = z.strictObject({
@@ -130,6 +198,7 @@ export const analysisSchema = z.strictObject({
     phone: factSchema.nullable(),
     email: factSchema.nullable(),
     website: factSchema.nullable(),
+    method: factSchema.nullable(),
   }),
   additional_information: facts,
   extracted_information: z
@@ -139,7 +208,7 @@ export const analysisSchema = z.strictObject({
 });
 export type Analysis = z.infer<typeof analysisSchema>;
 
-export const debugSchema = z.strictObject({
+const publishedDebugSchema = z.strictObject({
   model: z.string(),
   duration_ms: z.number().nonnegative(),
   input_tokens: z.number().int().nonnegative().nullable(),
@@ -148,6 +217,15 @@ export const debugSchema = z.strictObject({
   estimated_cost_usd: z.number().nonnegative().nullable(),
   schema_validation: z.literal('valid'),
   uncertainty_detected: z.boolean(),
+});
+export const debugSchema = publishedDebugSchema.extend({
+  returned_model: z.string().nullable(),
+  service_tier: z.string().nullable(),
+  reasoning_effort: z.string().nullable(),
+  reasoning_tokens: z.number().int().nonnegative().nullable(),
+  cache_write_tokens: z.number().int().nonnegative().nullable(),
+  prompt_version: z.string(),
+  schema_version: z.string(),
 });
 export type DebugInfo = z.infer<typeof debugSchema>;
 
@@ -160,17 +238,100 @@ export type AnalysisResult = z.infer<typeof resultSchema>;
 
 // Only device records may use published older shapes. Strict adapters cannot
 // accept mixed versions or repair incomplete live responses.
-const templateAnalysisSchema = analysisSchema.omit({ action_links: true });
-const templateResultSchema = resultSchema.extend({
+const publishedActionSchema = actionSchema.omit({
+  id: true,
+  participation: true,
+  condition: true,
+  stage: true,
+  attach_to_action_id: true,
+  attachment_source_quote: true,
+});
+const publishedActionLinkSchema = actionLinkSchema
+  .omit({ action_id: true, fact_id: true })
+  .extend({
+    section: z.enum([
+      'deadlines',
+      'locations',
+      'eligibility',
+      'requirements',
+      'documents_required',
+      'benefits',
+      'warnings',
+    ]),
+    step: z.number().int().min(1).max(30),
+    index: z.number().int().nonnegative(),
+  });
+const publishedFacts = z.array(publishedFactSchema).max(60);
+const publishedAnalysisSchema = analysisSchema.extend({
+  action_flow: z.array(publishedActionSchema).max(30),
+  action_groups: z
+    .array(
+      actionGroupSchema.extend({
+        relationship: z.enum(['sequence', 'independent']),
+      }),
+    )
+    .max(30),
+  action_links: z.array(publishedActionLinkSchema).max(90),
+  deadlines: z.array(publishedDeadlineSchema).max(30),
+  locations: z.array(publishedFactSchema.extend({ label: shortText })).max(60),
+  eligibility: publishedFacts,
+  requirements: publishedFacts,
+  documents_required: publishedFacts,
+  benefits: publishedFacts,
+  warnings: publishedFacts,
+  contact: z.strictObject({
+    department: publishedFactSchema.nullable(),
+    phone: publishedFactSchema.nullable(),
+    email: publishedFactSchema.nullable(),
+    website: publishedFactSchema.nullable(),
+  }),
+  additional_information: publishedFacts,
+  extracted_information: z
+    .array(publishedFactSchema.extend({ label: shortText }))
+    .max(120),
+});
+const publishedResultSchema = resultSchema.extend({
+  analysis: publishedAnalysisSchema,
+  debug: publishedDebugSchema.nullable(),
+});
+const templateAnalysisSchema = publishedAnalysisSchema.omit({
+  action_links: true,
+});
+const templateResultSchema = publishedResultSchema.extend({
   analysis: templateAnalysisSchema,
 });
-const legacyActionSchema = actionSchema.omit({ group_id: true });
+const legacyActionSchema = publishedActionSchema.omit({ group_id: true });
 const legacyAnalysisSchema = templateAnalysisSchema
   .omit({ locations: true, action_groups: true })
   .extend({ action_flow: z.array(legacyActionSchema).max(30) });
-const legacyResultSchema = resultSchema.extend({
+const legacyResultSchema = publishedResultSchema.extend({
   analysis: legacyAnalysisSchema,
 });
+
+function readPublishedResult(input: unknown) {
+  const published = publishedResultSchema.safeParse(input);
+  if (published.success) return published.data;
+  const template = templateResultSchema.safeParse(input);
+  if (template.success)
+    return {
+      ...template.data,
+      analysis: { ...template.data.analysis, action_links: [] },
+    };
+  const legacy = legacyResultSchema.parse(input);
+  return {
+    ...legacy,
+    analysis: {
+      ...legacy.analysis,
+      locations: [],
+      action_groups: [],
+      action_links: [],
+      action_flow: legacy.analysis.action_flow.map((action) => ({
+        ...action,
+        group_id: null,
+      })),
+    },
+  };
+}
 
 export function parseSavedResult(input: unknown): AnalysisResult {
   const current = resultSchema.safeParse(input);
@@ -180,27 +341,103 @@ export function parseSavedResult(input: unknown): AnalysisResult {
       analysis: normalizeAnalysis(current.data.analysis),
     };
   }
-  const template = templateResultSchema.safeParse(input);
-  if (template.success) {
+  const saved = readPublishedResult(input);
+  const old = saved.analysis;
+  const identified = <T extends z.infer<typeof publishedFactSchema>>(
+    items: T[],
+    section: string,
+  ) =>
+    items.map((item, index) => ({
+      ...item,
+      id: `${section}-${index + 1}`,
+      stage: null,
+      visual: null,
+    }));
+  const actionIds = new Map(
+    old.action_flow.map((action) => [action.step, `action-${action.step}`]),
+  );
+  const deadlines = old.deadlines.map((item, index) => {
+    validatePublishedDates(item);
+    const { label, display_text, importance, source_quote, certainty, reason } =
+      item;
+    // Historical start/end do not distinguish alternatives from ranges. Preserve
+    // exact text without inventing a date relationship or a missing year.
     return {
-      ...template.data,
-      analysis: normalizeAnalysis({
-        ...template.data.analysis,
-        action_links: [],
-      }),
+      label,
+      display_text,
+      importance,
+      source_quote,
+      certainty,
+      reason,
+      id: `deadlines-${index + 1}`,
+      calendar: {
+        kind: 'unknown' as const,
+        dates: [],
+        time_text: null,
+        tentative: false,
+      },
     };
-  }
-  const legacy = legacyResultSchema.parse(input);
+  });
   return {
-    ...legacy,
+    ...saved,
+    debug: saved.debug
+      ? {
+          ...saved.debug,
+          // Older estimates did not report cache writes or the actual tier.
+          estimated_cost_usd: null,
+          returned_model: null,
+          service_tier: null,
+          reasoning_effort: null,
+          reasoning_tokens: null,
+          cache_write_tokens: null,
+          prompt_version: 'legacy-unknown',
+          schema_version: 'legacy-unknown',
+        }
+      : null,
     analysis: normalizeAnalysis({
-      ...legacy.analysis,
-      locations: [],
-      action_groups: [],
-      action_links: [],
-      action_flow: legacy.analysis.action_flow.map((action) => ({
+      ...old,
+      deadlines,
+      ...Object.fromEntries(
+        factSections.map((section) => [
+          section,
+          identified(old[section], section),
+        ]),
+      ),
+      locations: identified(old.locations, 'locations'),
+      extracted_information: identified(old.extracted_information, 'extracted'),
+      contact: {
+        ...Object.fromEntries(
+          Object.entries(old.contact).map(([field, item]) => [
+            field,
+            item
+              ? { ...item, id: `contact-${field}`, stage: null, visual: null }
+              : null,
+          ]),
+        ),
+        method: null,
+      },
+      action_links: old.action_links.map((link) => {
+        const action_id = actionIds.get(link.step);
+        if (!action_id || !old[link.section][link.index])
+          throw new Error('The saved result has a broken action reference.');
+        const { section, source_quote, certainty, reason } = link;
+        return {
+          section,
+          source_quote,
+          certainty,
+          reason,
+          action_id,
+          fact_id: `${link.section}-${link.index + 1}`,
+        };
+      }),
+      action_flow: old.action_flow.map((action) => ({
         ...action,
-        group_id: null,
+        id: actionIds.get(action.step),
+        participation: 'unspecified',
+        condition: null,
+        stage: null,
+        attach_to_action_id: null,
+        attachment_source_quote: null,
       })),
     }),
   };
@@ -238,14 +475,265 @@ export function confirmed<T extends { certainty: string }>(items: T[]): T[] {
   return items.filter((item) => item.certainty === 'confirmed');
 }
 
+const factSections = [
+  'eligibility',
+  'requirements',
+  'documents_required',
+  'benefits',
+  'warnings',
+  'additional_information',
+] as const;
+
+export function getLinkedFact(
+  analysis: Analysis,
+  link: ActionLink,
+): Fact | Deadline | Location | undefined {
+  if (link.section === 'contact')
+    return (
+      Object.values(analysis.contact).find(
+        (item) => item?.id === link.fact_id,
+      ) ?? undefined
+    );
+  return analysis[link.section].find((item) => item.id === link.fact_id);
+}
+
+/** Printed role labels can correct field placement without translating new facts. */
+function normalizePrintedRoles(result: Analysis): void {
+  const relocated = new Map<string, ActionLink['section']>();
+  for (const section of ['additional_information', 'requirements'] as const) {
+    result[section] = result[section].filter((item) => {
+      if (
+        result.contact.method === null &&
+        /^\s*문\s*의\s*(?:방\s*법|처)(?=\s|[:：-]|$)/u.test(item.source_quote)
+      ) {
+        result.contact.method = item;
+        relocated.set(item.id, 'contact');
+        return false;
+      }
+      if (/^\s*근\s*무\s*장\s*소(?=\s|[:：-]|$)/u.test(item.source_quote)) {
+        result.locations.push({ ...item, label: 'Work location' });
+        relocated.set(item.id, 'locations');
+        return false;
+      }
+      return true;
+    });
+  }
+  for (const link of result.action_links) {
+    const section = relocated.get(link.fact_id);
+    if (section) link.section = section;
+  }
+}
+
+function validatePublishedDates(
+  item: z.infer<typeof publishedDeadlineSchema>,
+): void {
+  for (const date of [item.start, item.end]) {
+    if (
+      date &&
+      (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) ||
+        new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
+    )
+      throw new Error('The saved result has an invalid calendar date.');
+  }
+  if (item.start && item.end && item.start > item.end)
+    throw new Error('The saved result has a reversed date range.');
+}
+
+function validateCalendar(calendar: Calendar): void {
+  const { kind, dates } = calendar;
+  const countValid =
+    kind === 'unknown'
+      ? dates.length === 0
+      : kind === 'range'
+        ? dates.length === 2
+        : kind === 'alternatives'
+          ? dates.length >= 2
+          : dates.length === 1;
+  if (!countValid)
+    throw new Error(
+      'The model returned invalid date alternatives or endpoints.',
+    );
+  for (const date of dates) {
+    if (kind === 'month' ? date.day !== null : date.day === null)
+      throw new Error('The model returned an incompatible date precision.');
+    const monthDays = [
+      31,
+      date.year === null ||
+      date.year % 400 === 0 ||
+      (date.year % 4 === 0 && date.year % 100 !== 0)
+        ? 29
+        : 28,
+      31,
+      30,
+      31,
+      30,
+      31,
+      31,
+      30,
+      31,
+      30,
+      31,
+    ];
+    if (date.day !== null && date.day > monthDays[date.month - 1])
+      throw new Error('The model returned an invalid calendar date.');
+  }
+  if (kind === 'range') {
+    const [first, last] = dates;
+    if ((first.year === null) !== (last.year === null))
+      throw new Error('The model returned inconsistent date precision.');
+    const value = (date: Calendar['dates'][number]) =>
+      (date.year ?? 0) * 10000 + date.month * 100 + (date.day ?? 0);
+    if (first.year !== null && value(first) > value(last))
+      throw new Error('The model returned a reversed date range.');
+  }
+  if (kind === 'alternatives') {
+    const keys = dates.map((date) => `${date.year}:${date.month}:${date.day}`);
+    if (new Set(keys).size !== keys.length)
+      throw new Error('The model returned duplicate date alternatives.');
+  }
+}
+
+function validateVisual(visual: VisualFact | null): void {
+  if (!visual || visual.kind === 'thresholds') return;
+  const { minimum, maximum, bound } = visual;
+  const valid =
+    bound === 'exact'
+      ? minimum !== null && minimum === maximum
+      : bound === 'minimum'
+        ? minimum !== null && maximum === null
+        : bound === 'maximum'
+          ? maximum !== null && minimum === null
+          : minimum !== null && maximum !== null && minimum <= maximum;
+  if (!valid)
+    throw new Error('The model returned inconsistent quantity bounds.');
+}
+
+function ambiguousRecruitmentHeadcount(
+  analysis: Analysis,
+  item: {
+    source_quote?: string;
+    source_quotes?: string[];
+    text?: string;
+    instruction?: string;
+    visual?: VisualFact | null;
+  },
+): boolean {
+  const context = `${analysis.document.document_type} ${analysis.document.title_original ?? ''} ${analysis.document.title_english}`;
+  if (!/recruit|hiring|채용|모집|선발/i.test(context)) return false;
+  const quotes = item.source_quotes ?? [item.source_quote ?? ''];
+  if (!quotes.some((quote) => /(?<!\d)0\s*명/.test(quote))) return false;
+  const visual = item.visual;
+  return (
+    (visual?.kind === 'quantity' &&
+      visual.minimum === 0 &&
+      visual.maximum === 0 &&
+      /people|persons?|positions?|openings?|hires?|jobs?|staff|students?|members?/i.test(
+        visual.unit,
+      )) ||
+    /(?:\b0\b|\bzero\b)/i.test(item.text ?? item.instruction ?? '')
+  );
+}
+
+function normalizeAttachments(
+  result: Analysis,
+  uncertainties: Analysis['uncertainties'],
+): void {
+  const actions = new Map(
+    result.action_flow.map((action) => [action.id, action]),
+  );
+  // Validate against the original graph before changing it; otherwise a broken
+  // cycle could be hidden by detaching its first member during iteration.
+  const invalid = new Set<string>();
+  for (const action of result.action_flow) {
+    const parentId = action.attach_to_action_id;
+    if (parentId === null) {
+      if (action.attachment_source_quote !== null) invalid.add(action.id);
+      continue;
+    }
+    const parent = actions.get(parentId);
+    if (
+      !parent ||
+      !action.attachment_source_quote?.trim() ||
+      parent.id === action.id ||
+      parent.group_id !== action.group_id ||
+      parent.certainty !== 'confirmed' ||
+      action.certainty !== 'confirmed'
+    ) {
+      invalid.add(action.id);
+      continue;
+    }
+    const path = new Set([action.id]);
+    let current: ActionStep | undefined = parent;
+    while (current) {
+      if (path.has(current.id)) {
+        invalid.add(action.id);
+        break;
+      }
+      path.add(current.id);
+      current =
+        current.attach_to_action_id === null
+          ? undefined
+          : actions.get(current.attach_to_action_id);
+    }
+  }
+  // A descendant of a withheld association cannot retain that implied stage.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const action of result.action_flow)
+      if (
+        action.attach_to_action_id !== null &&
+        invalid.has(action.attach_to_action_id) &&
+        !invalid.has(action.id)
+      ) {
+        invalid.add(action.id);
+        changed = true;
+      }
+  }
+  for (const action of result.action_flow) {
+    if (!invalid.has(action.id)) continue;
+    const field = `Action attachment: ${action.title}`.slice(0, 160);
+    const reason =
+      'The action-to-stage relationship could not be confirmed. It is shown separately without implying a sequence.';
+    if (
+      !uncertainties.some(
+        (item) => item.field === field && item.reason === reason,
+      )
+    )
+      uncertainties.push({
+        field,
+        reason,
+        source_quote: action.attachment_source_quote?.trim()
+          ? action.attachment_source_quote
+          : null,
+      });
+    action.attach_to_action_id = null;
+    action.attachment_source_quote = null;
+    action.group_id = null;
+  }
+}
+
 /** Keep uncertain data inspectable and add explicit warnings instead of promoting it. */
 export function normalizeAnalysis(input: unknown): Analysis {
   const result = analysisSchema.parse(input);
-  const stepPositions = new Map<number, number>();
+  normalizePrintedRoles(result);
+  const stepPositions = new Set<number>();
+  const actionIds = new Set<string>();
   result.action_flow.forEach((action, index) => {
     if (stepPositions.has(action.step))
       throw new Error('The model returned duplicate action step identifiers.');
-    stepPositions.set(action.step, index + 1);
+    if (actionIds.has(action.id))
+      throw new Error('The model returned duplicate action identifiers.');
+    actionIds.add(action.id);
+    stepPositions.add(action.step);
+    if (
+      (action.participation === 'conditional') !==
+      (action.condition !== null)
+    )
+      throw new Error(
+        'Conditional actions must have an explicit source-supported condition.',
+      );
+    action.step = index + 1;
   });
   const groupIds = new Set<string>();
   for (const group of result.action_groups) {
@@ -257,20 +745,51 @@ export function normalizeAnalysis(input: unknown): Analysis {
     if (action.group_id !== null && !groupIds.has(action.group_id))
       throw new Error('The model referenced an unknown action group.');
   }
+  const factIds = new Set<string>();
+  const allFacts = [
+    ...result.deadlines,
+    ...result.locations,
+    ...factSections.flatMap((section) => result[section]),
+    ...result.extracted_information,
+    ...Object.values(result.contact).filter((item) => item !== null),
+  ];
+  for (const item of allFacts) {
+    if (factIds.has(item.id))
+      throw new Error('The model returned duplicate fact identifiers.');
+    factIds.add(item.id);
+    if ('visual' in item) validateVisual(item.visual);
+    if ('calendar' in item) validateCalendar(item.calendar);
+  }
   const linkKeys = new Set<string>();
+  const uncertainties = [...result.uncertainties];
+  const retainedLinks: ActionLink[] = [];
   for (const link of result.action_links) {
-    const step = stepPositions.get(link.step);
-    if (step === undefined)
-      throw new Error('The model linked to an unknown action step.');
-    if (!result[link.section][link.index])
-      throw new Error('The model linked to an unknown supporting fact.');
-    const key = `${step}:${link.section}:${link.index}`;
+    const key = `${link.action_id}:${link.fact_id}`;
     if (linkKeys.has(key))
       throw new Error('The model returned duplicate action context links.');
     linkKeys.add(key);
-    link.step = step;
+    if (!actionIds.has(link.action_id) || !getLinkedFact(result, link)) {
+      const field = `Action context: ${link.action_id}, ${link.fact_id}`.slice(
+        0,
+        160,
+      );
+      const reason =
+        'A connection referred to an unavailable action or fact and was not shown. Check the source for its relationship.';
+      if (
+        !uncertainties.some(
+          (item) => item.field === field && item.reason === reason,
+        )
+      )
+        uncertainties.push({
+          field,
+          reason,
+          source_quote: link.source_quote.trim() ? link.source_quote : null,
+        });
+      continue;
+    }
+    retainedLinks.push(link);
   }
-  const uncertainties = [...result.uncertainties];
+  result.action_links = retainedLinks;
   const note = (
     field: string,
     item: {
@@ -280,6 +799,17 @@ export function normalizeAnalysis(input: unknown): Analysis {
       source_quotes?: string[];
     },
   ) => {
+    const quotes = item.source_quotes ?? [item.source_quote ?? ''];
+    if (ambiguousRecruitmentHeadcount(result, item)) {
+      item.certainty = 'uncertain';
+      item.reason ||=
+        'The recruitment headcount is printed as 0명, which may be a placeholder. The number of openings is not confirmed; do not interpret it as zero.';
+    }
+    if (!quotes.some((quote) => quote.trim().length > 0)) {
+      item.certainty = 'uncertain';
+      item.reason ||=
+        'No readable source text supports this information. Check the original notice.';
+    }
     // A reason describes doubt; contradictory "confirmed" data stays conservative.
     if (item.reason !== null) item.certainty = 'uncertain';
     if (item.certainty !== 'uncertain') return;
@@ -295,7 +825,7 @@ export function normalizeAnalysis(input: unknown): Analysis {
       uncertainties.push({
         field,
         reason,
-        source_quote: item.source_quote || item.source_quotes?.[0] || null,
+        source_quote: quotes.find((quote) => quote.trim().length > 0) || null,
       });
     }
   };
@@ -307,39 +837,26 @@ export function normalizeAnalysis(input: unknown): Analysis {
     note(`Step ${item.step}: ${item.title}`, item),
   );
   result.deadlines.forEach((item) => note(`Deadline: ${item.label}`, item));
-  for (const item of result.deadlines) {
-    for (const date of [item.start, item.end]) {
-      if (
-        date &&
-        (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) ||
-          new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
-      ) {
-        throw new Error('The model returned an invalid calendar date.');
-      }
-    }
-    if (item.start && item.end && item.start > item.end)
-      throw new Error('The model returned a reversed date range.');
-  }
-  for (const field of [
-    'eligibility',
-    'requirements',
-    'documents_required',
-    'benefits',
-    'warnings',
-    'additional_information',
-  ] as const) {
+  for (const field of factSections) {
     result[field].forEach((item, index) => note(`${field} ${index + 1}`, item));
   }
   result.locations.forEach((item) => note(`Location: ${item.label}`, item));
   for (const [field, item] of Object.entries(result.contact))
     if (item) note(`Contact: ${field}`, item);
   result.extracted_information.forEach((item) => note(item.label, item));
-  result.action_links.forEach((item) =>
-    note(
-      `Action context: Step ${item.step}, ${item.section} ${item.index + 1}`,
-      item,
-    ),
-  );
+  normalizeAttachments(result, uncertainties);
+  result.action_links.forEach((item) => {
+    const action = result.action_flow.find(
+      (action) => action.id === item.action_id,
+    )!;
+    const target = getLinkedFact(result, item)!;
+    if (action.certainty !== 'confirmed' || target.certainty !== 'confirmed') {
+      item.certainty = 'uncertain';
+      item.reason ||=
+        'A linked action or fact needs source review; this connection is not shown as confirmed.';
+    }
+    note(`Action context: ${item.action_id}, ${item.fact_id}`, item);
+  });
   for (const issue of result.quality.issues) {
     if (!uncertainties.some((entry) => entry.reason === issue))
       uncertainties.push({

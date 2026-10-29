@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { createHash } from 'node:crypto';
 import { zodTextFormat } from 'openai/helpers/zod';
 import {
   analysisSchema,
@@ -33,6 +34,7 @@ export interface ProviderRequest {
   store: false;
   max_output_tokens: number;
   reasoning?: { effort: ReasoningEffort };
+  service_tier?: AppConfig['serviceTier'];
 }
 
 export interface ProviderResponse {
@@ -40,13 +42,21 @@ export interface ProviderResponse {
   output_parsed?: unknown;
   output?: unknown;
   usage?: unknown;
+  model?: unknown;
+  service_tier?: unknown;
+  reasoning?: unknown;
+  incomplete_details?: unknown;
 }
 export interface AnalysisProvider {
-  parse(request: ProviderRequest): Promise<ProviderResponse>;
+  parse(
+    request: ProviderRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ProviderResponse>;
 }
 export type DocumentAnalyzer = (
   image: ValidatedImage,
   model: string,
+  options?: { signal?: AbortSignal },
 ) => Promise<AnalysisResult>;
 
 function hasReliableInformation(analysis: Analysis): boolean {
@@ -137,9 +147,22 @@ export function createDocumentAnalyzer(
   const provider =
     injectedProvider ??
     (client
-      ? { parse: (request: ProviderRequest) => client.responses.parse(request) }
+      ? {
+          parse: (
+            request: ProviderRequest,
+            options?: { signal?: AbortSignal },
+          ) => client.responses.parse(request, options),
+        }
       : null);
-  return async (image, model) => {
+  return async (image, model, options = {}) => {
+    const cancelled = (cause?: unknown) =>
+      new AppError(
+        'REQUEST_CANCELLED',
+        'This analysis was cancelled.',
+        499,
+        cause === undefined ? undefined : { cause },
+      );
+    if (options.signal?.aborted) throw cancelled();
     if (!config.apiKey || !provider || !model.trim()) {
       throw new AppError(
         'LIVE_NOT_CONFIGURED',
@@ -149,52 +172,79 @@ export function createDocumentAnalyzer(
     }
     const started = performance.now();
     const instructions = await loadInstructions(config.supportedLanguages);
+    if (options.signal?.aborted) throw cancelled();
+    const format = zodTextFormat(analysisSchema, 'notice_instructions');
     let response: ProviderResponse;
     try {
-      response = await provider.parse({
-        model,
-        input: [
-          {
-            role: 'system',
-            content: instructions.systemPrompt,
+      response = await provider.parse(
+        {
+          model,
+          input: [
+            {
+              role: 'system',
+              content: instructions.systemPrompt,
+            },
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_text',
+                  text: instructions.imageRequest,
+                },
+                {
+                  type: 'input_image',
+                  image_url: `data:${image.mime};base64,${image.bytes.toString('base64')}`,
+                  detail: config.imageDetail,
+                },
+              ],
+            },
+          ],
+          text: {
+            format,
           },
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'input_text',
-                text: instructions.imageRequest,
-              },
-              {
-                type: 'input_image',
-                image_url: `data:${image.mime};base64,${image.bytes.toString('base64')}`,
-                detail: config.imageDetail,
-              },
-            ],
-          },
-        ],
-        text: { format: zodTextFormat(analysisSchema, 'notice_instructions') },
-        store: false,
-        max_output_tokens: config.maxOutputTokens,
-        ...(config.reasoningEffort === undefined
-          ? {}
-          : { reasoning: { effort: config.reasoningEffort } }),
-      });
+          store: false,
+          max_output_tokens: config.maxOutputTokens,
+          ...(config.reasoningEffort === undefined
+            ? {}
+            : { reasoning: { effort: config.reasoningEffort } }),
+          ...(config.serviceTier === undefined
+            ? {}
+            : { service_tier: config.serviceTier }),
+        },
+        options,
+      );
     } catch (error) {
+      if (options.signal?.aborted) throw cancelled(error);
       throw providerError(error);
     }
+    if (options.signal?.aborted) throw cancelled();
     if (hasRefusal(response.output))
       throw new AppError(
         'MODEL_REFUSAL',
         'The analysis service could not interpret this image. Try a different photo of the notice.',
         422,
       );
-    if (response.status !== 'completed')
+    if (response.status !== 'completed') {
+      const details =
+        response.incomplete_details &&
+        typeof response.incomplete_details === 'object'
+          ? response.incomplete_details
+          : {};
+      const reason = 'reason' in details ? details.reason : undefined;
       throw new AppError(
-        'INCOMPLETE_RESPONSE',
-        'The analysis service did not finish a complete result. Please try again with a clearer photo.',
+        reason === 'max_output_tokens'
+          ? 'OUTPUT_LIMIT'
+          : reason === 'content_filter'
+            ? 'CONTENT_FILTER'
+            : 'INCOMPLETE_RESPONSE',
+        reason === 'max_output_tokens'
+          ? 'This notice exceeded the result size limit. No incomplete instructions were shown. Try a photo of one notice or ask the developer to review the output limit.'
+          : reason === 'content_filter'
+            ? 'The analysis service could not complete this notice. Try another notice or contact the developer.'
+            : 'The analysis service did not finish a complete result. Please try again.',
         502,
       );
+    }
     let analysis;
     try {
       analysis = normalizeAnalysis(response.output_parsed);
@@ -216,7 +266,7 @@ export function createDocumentAnalyzer(
       (analysis.status !== 'readable' ||
         analysis.quality.assessment === 'unreadable')
     ) {
-      // A coarse reading score cannot discard independently confirmed source facts.
+      // A coarse reading score cannot discard individually sourced facts.
       analysis.status = 'readable';
       analysis.quality.assessment = 'limited';
     }
@@ -239,6 +289,20 @@ export function createDocumentAnalyzer(
       );
     }
     const usage = readUsage(response.usage);
+    const returnedModel =
+      typeof response.model === 'string' ? response.model : null;
+    const returnedTier =
+      typeof response.service_tier === 'string' ? response.service_tier : null;
+    const reasoning =
+      response.reasoning && typeof response.reasoning === 'object'
+        ? response.reasoning
+        : {};
+    const returnedEffort =
+      'effort' in reasoning && typeof reasoning.effort === 'string'
+        ? reasoning.effort
+        : null;
+    const hash = (text: string) =>
+      createHash('sha256').update(text).digest('hex');
     return resultSchema.parse({
       analysis,
       synthetic: false,
@@ -248,7 +312,19 @@ export function createDocumentAnalyzer(
         input_tokens: usage.inputTokens,
         output_tokens: usage.outputTokens,
         cached_input_tokens: usage.cachedInputTokens,
-        estimated_cost_usd: calculateCost(usage, config.pricing[model]),
+        cache_write_tokens: usage.cacheWriteTokens,
+        reasoning_tokens: usage.reasoningTokens,
+        returned_model: returnedModel,
+        service_tier: returnedTier,
+        reasoning_effort: returnedEffort,
+        prompt_version: hash(
+          `${instructions.systemPrompt}\n${instructions.imageRequest}`,
+        ),
+        schema_version: hash(JSON.stringify(format.schema)),
+        estimated_cost_usd:
+          returnedModel === model
+            ? calculateCost(usage, config.pricing[model], returnedTier)
+            : null,
         schema_validation: 'valid',
         uncertainty_detected: analysis.uncertainties.length > 0,
       },

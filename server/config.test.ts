@@ -26,7 +26,12 @@ describe('server configuration', () => {
       OPENAI_IMAGE_DETAIL: 'original',
     });
     expect(config.pricing).toEqual({
-      'model-a': { input: 2, output: 8, cached_input: 0.5 },
+      'model-a': {
+        input: 2,
+        output: 8,
+        cached_input: 0.5,
+        service_tier: 'default',
+      },
       'model-b': { input: 1, output: 3 },
     });
     expect(config.comparisonModels).toEqual(['model-a', 'model-b']);
@@ -68,62 +73,137 @@ describe('server configuration', () => {
 });
 
 describe('API-reported usage and configured cost', () => {
-  it('accounts for cached and uncached input separately', () => {
-    const usage = readUsage({
-      input_tokens: 1000,
-      output_tokens: 250,
-      input_tokens_details: { cached_tokens: 100 },
-    });
-    expect(
-      calculateCost(usage, { input: 2, output: 8, cached_input: 0.5 }),
-    ).toBeCloseTo(0.00385);
-  });
-  it('preserves unavailable cost when prices, actual usage, or cache prices are missing', () => {
-    const usage = {
-      inputTokens: 1000,
-      outputTokens: 250,
-      cachedInputTokens: 100,
-    };
-    expect(calculateCost(usage, undefined)).toBeNull();
-    expect(calculateCost(usage, { input: 2, output: 8 })).toBeNull();
+  const completeUsage = {
+    input_tokens: 1000,
+    output_tokens: 250,
+    total_tokens: 1250,
+    input_tokens_details: { cached_tokens: 100, cache_write_tokens: 200 },
+    output_tokens_details: { reasoning_tokens: 50 },
+  };
+  it('accounts for disjoint ordinary input, cache reads, cache writes, and output', () => {
+    const usage = readUsage(completeUsage);
     expect(
       calculateCost(
-        { ...usage, cachedInputTokens: null },
-        { input: 2, output: 8 },
+        usage,
+        { input: 2, output: 8, cached_input: 0.5, cache_write: 2.5 },
+        'default',
       ),
-    ).toBeNull();
+    ).toBeCloseTo(0.00395);
+    expect(usage.reasoningTokens).toBe(50);
+    // Reasoning belongs to the reported output count, never a second charge.
     expect(
       calculateCost(
-        { ...usage, outputTokens: null },
+        { ...usage, reasoningTokens: 0 },
+        { input: 2, output: 8, cached_input: 0.5, cache_write: 2.5 },
+        'default',
+      ),
+    ).toBeCloseTo(0.00395);
+  });
+  it('keeps missing categories and missing prices unavailable rather than treating writes as ordinary input', () => {
+    expect(
+      calculateCost(
+        readUsage({
+          ...completeUsage,
+          input_tokens_details: { cached_tokens: 100 },
+        }),
         { input: 2, output: 8, cached_input: 0.5 },
+        'default',
+      ),
+    ).toBeNull();
+    expect(
+      calculateCost(
+        readUsage(completeUsage),
+        { input: 2, output: 8, cached_input: 0.5 },
+        'default',
+      ),
+    ).toBeNull();
+    expect(
+      calculateCost(readUsage(completeUsage), undefined, 'default'),
+    ).toBeNull();
+    expect(
+      calculateCost(readUsage(undefined), { input: 2, output: 8 }, 'default'),
+    ).toBeNull();
+  });
+  it('requires the actual returned tier to match configured price scope', () => {
+    const usage = readUsage(completeUsage);
+    const pricing = {
+      input: 2,
+      output: 8,
+      cached_input: 0.5,
+      cache_write: 2.5,
+    };
+    expect(calculateCost(usage, pricing, 'fast')).toBeNull();
+    expect(calculateCost(usage, pricing)).toBeNull();
+    expect(
+      calculateCost(usage, { ...pricing, service_tier: 'fast' }, 'fast'),
+    ).toBeCloseTo(0.00395);
+  });
+  it.each([
+    {
+      ...completeUsage,
+      input_tokens_details: { cached_tokens: 900, cache_write_tokens: 200 },
+    },
+    { ...completeUsage, output_tokens_details: { reasoning_tokens: 251 } },
+    { ...completeUsage, total_tokens: 999 },
+  ])('rejects inconsistent reported usage %j', (usage) => {
+    expect(readUsage(usage).valid).toBe(false);
+    expect(
+      calculateCost(
+        readUsage(usage),
+        { input: 0, output: 0, cached_input: 0, cache_write: 0 },
+        'default',
       ),
     ).toBeNull();
   });
-  it('permits zero-priced or zero-use models without inventing usage', () => {
-    expect(
-      calculateCost(
-        { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
-        { input: 0, output: 0 },
-      ),
-    ).toBe(0);
-    expect(readUsage(undefined)).toEqual({
+  it('permits zero prices and zero reported usage without inventing absent counters', () => {
+    const usage = readUsage({
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+      input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+      output_tokens_details: { reasoning_tokens: 0 },
+    });
+    expect(calculateCost(usage, { input: 0, output: 0 }, 'default')).toBe(0);
+    expect(readUsage(undefined)).toMatchObject({
       inputTokens: null,
       outputTokens: null,
       cachedInputTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+      totalTokens: null,
     });
   });
-  it('rejects impossible or malformed usage counters', () => {
+  it('rejects negative, fractional, or string usage counters', () => {
     expect(
       readUsage({
-        input_tokens: 5,
-        output_tokens: -1,
-        input_tokens_details: { cached_tokens: 10 },
+        input_tokens: '100',
+        output_tokens: 1.2,
+        input_tokens_details: { cached_tokens: -1, cache_write_tokens: -1 },
       }),
-    ).toEqual({ inputTokens: 5, outputTokens: null, cachedInputTokens: null });
-    expect(readUsage({ input_tokens: '100', output_tokens: 1.2 })).toEqual({
+    ).toMatchObject({
       inputTokens: null,
       outputTokens: null,
       cachedInputTokens: null,
+      cacheWriteTokens: null,
     });
+  });
+  it('reads optional request tier and cache-write pricing configuration', () => {
+    const config = loadConfig({
+      OPENAI_MODEL: 'test-model',
+      OPENAI_SERVICE_TIER: ' default ',
+      MODEL_PRICE_SERVICE_TIER: 'default',
+      MODEL_INPUT_PRICE_PER_MILLION: '2',
+      MODEL_OUTPUT_PRICE_PER_MILLION: '8',
+      MODEL_CACHE_WRITE_PRICE_PER_MILLION: '2.5',
+    });
+    expect(config.serviceTier).toBe('default');
+    expect(config.pricing['test-model']).toMatchObject({
+      cache_write: 2.5,
+      service_tier: 'default',
+    });
+    expect(() => loadConfig({ OPENAI_SERVICE_TIER: 'invented' })).toThrow();
+    expect(() =>
+      loadConfig({ MODEL_CACHE_WRITE_PRICE_PER_MILLION: '-1' }),
+    ).toThrow();
   });
 });

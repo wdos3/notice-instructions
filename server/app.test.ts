@@ -6,6 +6,7 @@ import { type AnalysisResult } from '../shared/schema';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { AppError } from './errors';
+import { createAnalysisGuard, loadOperationsConfig } from './operations';
 
 let png: Buffer;
 beforeAll(async () => {
@@ -31,10 +32,109 @@ const result = (): AnalysisResult => ({
     estimated_cost_usd: null,
     schema_validation: 'valid',
     uncertainty_detected: false,
+    returned_model: null,
+    service_tier: null,
+    reasoning_effort: null,
+    reasoning_tokens: null,
+    cache_write_tokens: null,
+    prompt_version: 'test',
+    schema_version: 'test',
   },
 });
 
 describe('HTTP application', () => {
+  it('shares an injected call guard across app instances and records bounded diagnostics', async () => {
+    const operations = loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '1' });
+    const guard = createAnalysisGuard(config, operations);
+    const telemetry = vi.fn();
+    const first = createApp({
+      config,
+      guard,
+      telemetry,
+      analyzer: async () => result(),
+    });
+    const second = createApp({
+      config,
+      guard,
+      telemetry,
+      analyzer: async () => result(),
+    });
+    await request(first)
+      .post('/api/analyze')
+      .attach('image', png, 'private-filename.png')
+      .expect(200);
+    await request(second)
+      .post('/api/analyze')
+      .attach('image', png, 'private-filename.png')
+      .expect(429);
+    expect(telemetry.mock.calls[1][0]).toMatchObject({
+      code: 'DAILY_LIMIT',
+      status: 429,
+      cancelled: false,
+    });
+    expect(JSON.stringify(telemetry.mock.calls)).not.toContain(
+      'private-filename',
+    );
+    expect(JSON.stringify(telemetry.mock.calls)).not.toContain(config.apiKey);
+    expect(Object.keys(telemetry.mock.calls[0][0]).sort()).toEqual([
+      'cancelled',
+      'code',
+      'duration_ms',
+      'request_id',
+      'status',
+    ]);
+  });
+  it('limits comparison provider calls individually and runs bounded batches', async () => {
+    let active = 0;
+    let maximum = 0;
+    const analyzer = vi.fn(async () => {
+      active++;
+      maximum = Math.max(maximum, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      return result();
+    });
+    const response = await request(
+      createApp({
+        config: {
+          ...config,
+          comparisonEnabled: true,
+          comparisonModels: ['a', 'b', 'c'],
+          maxConcurrentAnalyses: 1,
+        },
+        operations: loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '2' }),
+        analyzer,
+      }),
+    )
+      .post('/api/compare')
+      .attach('image', png, 'notice.png')
+      .expect(200);
+    expect(maximum).toBe(1);
+    expect(analyzer).toHaveBeenCalledTimes(2);
+    expect(response.body.results[2].error.code).toBe('DAILY_LIMIT');
+  });
+  it('retains a paid successful result when shared budget settlement fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const guard = {
+      acquire: async () => ({
+        finish: async () => {
+          throw new AppError(
+            'LIMIT_SERVICE_UNAVAILABLE',
+            'private provider details',
+            503,
+          );
+        },
+      }),
+    };
+    await request(createApp({ config, guard, analyzer: async () => result() }))
+      .post('/api/analyze')
+      .attach('image', png, 'notice.png')
+      .expect(200);
+    expect(warn).toHaveBeenCalledWith(
+      'LIMIT_SETTLEMENT_FAILED: the conservative reservation remains charged.',
+    );
+    warn.mockRestore();
+  });
   it('blocks browser uploads from another website before starting analysis', async () => {
     const analyzer = vi.fn();
     const app = createApp({ config, analyzer });

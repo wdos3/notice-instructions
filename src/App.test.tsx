@@ -14,13 +14,19 @@ import { demos } from '../shared/fixtures';
 import type { PublicConfig } from '../shared/schema';
 import {
   saveInstruction,
-  listSavedInstructions,
+  listSavedInstructionPage,
+  getSavedInstruction,
+  updateSavedProgress,
   deleteSavedInstruction,
 } from './savedInstructions';
 
 vi.mock('./savedInstructions', () => ({
   saveInstruction: vi.fn(),
-  listSavedInstructions: vi.fn(),
+  listSavedInstructionPage: vi.fn(),
+  getSavedInstruction: vi.fn(),
+  updateSavedProgress: vi.fn(),
+  exportSavedInstructions: vi.fn(),
+  importSavedInstructions: vi.fn(),
   deleteSavedInstruction: vi.fn(),
 }));
 
@@ -90,9 +96,11 @@ async function upload(
 
 beforeEach(() => {
   vi.mocked(saveInstruction).mockReset();
-  vi.mocked(listSavedInstructions)
+  vi.mocked(listSavedInstructionPage)
     .mockReset()
-    .mockResolvedValue({ entries: [], unreadable: [] });
+    .mockResolvedValue({ entries: [], nextCursor: null, total: 0 });
+  vi.mocked(getSavedInstruction).mockReset();
+  vi.mocked(updateSavedProgress).mockReset();
   vi.mocked(deleteSavedInstruction).mockReset().mockResolvedValue(undefined);
   localStorage.clear();
   delete document.documentElement.dataset.theme;
@@ -109,6 +117,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   vi.restoreAllMocks();
   if (originalShowModal)
@@ -124,6 +133,64 @@ afterEach(() => {
 });
 
 describe('notice upload and processing', () => {
+  it('shows an immediate offline installation failure after mounting', async () => {
+    vi.stubEnv('PROD', true);
+    const previous = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    );
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        register: vi
+          .fn()
+          .mockRejectedValue(new Error('private browser details')),
+      },
+    });
+    try {
+      render(<App />);
+      await screen.findByText(
+        'Offline access could not be enabled. Saved notices still open while this page is available.',
+      );
+      expect(
+        screen.queryByText('private browser details'),
+      ).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'serviceWorker', previous);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+  it('locks checklist edits until an explicit save commits', async () => {
+    let commit!: (value: Awaited<ReturnType<typeof saveInstruction>>) => void;
+    vi.mocked(saveInstruction).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          commit = resolve;
+        }),
+    );
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    await screen.findByRole('heading', {
+      name: demos[0].analysis.document.title_english,
+    });
+    const checkbox = screen.getByRole('checkbox', { name: 'Application form' });
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
+    expect(checkbox).toBeDisabled();
+    expect(checkbox).toBeChecked();
+    const payload = vi.mocked(saveInstruction).mock.calls[0][0];
+    commit({
+      ...payload,
+      checkedDocumentIds: payload.checkedDocumentIds ?? [],
+      id: 'saved-entry',
+      createdAt: '2026-10-13T00:00:00Z',
+    });
+    await screen.findByText('Saved on this device.');
+    expect(checkbox).toBeEnabled();
+  });
   it('uses VisNotice branding and removes the introductory paragraph', () => {
     render(<App />);
     expect(
@@ -151,6 +218,7 @@ describe('notice upload and processing', () => {
       result,
       image: photo,
       imageName: photo.name,
+      checkedDocumentIds: [],
     };
     vi.mocked(saveInstruction).mockResolvedValue(entry);
     render(<App />);
@@ -168,12 +236,25 @@ describe('notice upload and processing', () => {
       result,
       image: photo,
       imageName: 'phone.jpg',
+      checkedDocumentIds: [],
     });
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
-    vi.mocked(listSavedInstructions).mockResolvedValue({
-      entries: [entry],
-      unreadable: [],
+    vi.mocked(listSavedInstructionPage).mockResolvedValue({
+      entries: [
+        {
+          id: entry.id,
+          createdAt: entry.createdAt,
+          title: result.analysis.document.title_english,
+          imageName: entry.imageName,
+          synthetic: false,
+          thumbnail: null,
+          unreadableMessage: null,
+        },
+      ],
+      nextCursor: null,
+      total: 1,
     });
+    vi.mocked(getSavedInstruction).mockResolvedValue(entry);
     fireEvent.click(screen.getByRole('button', { name: 'Saved instructions' }));
     await screen.findByRole('heading', {
       name: 'Saved instructions',
@@ -432,7 +513,10 @@ describe('notice upload and processing', () => {
     expect(
       screen.queryByLabelText('Take notice photo'),
     ).not.toBeInTheDocument();
-    expect(regularUpload).toHaveAttribute('accept', 'image/*');
+    expect(regularUpload).toHaveAttribute(
+      'accept',
+      'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
+    );
     expect(regularUpload).not.toHaveAttribute('capture');
     expect(regularUpload).not.toHaveAttribute('multiple');
     const uploadClick = vi.spyOn(regularUpload, 'click');

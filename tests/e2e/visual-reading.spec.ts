@@ -1,5 +1,297 @@
 import { expect, test } from '@playwright/test';
 import { demos, fact } from '../../shared/fixtures';
+import { normalizeAnalysis } from '../../shared/schema';
+
+test('typed alternatives, conditional stages and source zoom work at phone width', async ({
+  page,
+}, testInfo) => {
+  const analysis = structuredClone(demos[0].analysis);
+  analysis.deadlines = [
+    {
+      ...analysis.deadlines[0],
+      id: 'interview-dates',
+      label: 'Interview date',
+      display_text: 'November 19 or 20; year not stated.',
+      source_quote: '면접: 11월 19일 또는 20일',
+      calendar: {
+        kind: 'alternatives',
+        dates: [
+          { year: null, month: 11, day: 19 },
+          { year: null, month: 11, day: 20 },
+        ],
+        time_text: null,
+        tentative: false,
+      },
+    },
+  ];
+  analysis.action_flow = analysis.action_flow.slice(0, 3);
+  analysis.action_flow[1].participation = 'optional';
+  analysis.action_flow[1].title = 'Attend a briefing';
+  analysis.action_flow[2].participation = 'conditional';
+  analysis.action_flow[2].condition = 'If selected after application review';
+  analysis.action_flow[2].stage = 'Interview';
+  analysis.documents_required = [
+    {
+      ...fact(
+        'Bring the original certificate to the interview.',
+        '면접 시 원본 증명서 지참',
+      ),
+      stage: 'Interview',
+    },
+  ];
+  analysis.requirements = [
+    {
+      ...fact(
+        'Meet any one language threshold; the certificate must still be valid.',
+        '어학 기준 중 하나 충족',
+      ),
+      visual: {
+        kind: 'thresholds',
+        match: 'any',
+        items: [
+          { label: 'TOEIC', value: 700, unit: 'points', operator: 'minimum' },
+          { label: 'TOEFL', value: 79, unit: 'points', operator: 'minimum' },
+        ],
+      },
+    },
+  ];
+  analysis.action_links = [
+    {
+      action_id: analysis.action_flow[2].id,
+      fact_id: analysis.documents_required[0].id,
+      section: 'documents_required',
+      source_quote: '면접 시 원본 증명서 지참',
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
+  await page.route('**/api/demo/research', (route) =>
+    route.fulfill({
+      json: {
+        analysis: normalizeAnalysis(analysis),
+        debug: null,
+        synthetic: true,
+      },
+    }),
+  );
+  if (testInfo.project.name === 'mobile')
+    await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  const overview = page.locator('.notice-overview');
+  expect((await overview.boundingBox())!.height).toBeLessThan(500);
+  await expect(overview.locator('.overview-action')).toContainText(
+    analysis.action_flow[0].title,
+  );
+  await page
+    .getByRole('navigation', { name: 'Notice sections' })
+    .getByRole('link', { name: 'How', exact: true })
+    .click();
+  expect(
+    (await page.locator('[data-question="how"]').boundingBox())!.y,
+  ).toBeLessThan(40);
+  await expect(page.locator('.step-branch .step-arrow')).toHaveCount(0);
+  await expect(page.locator('.step-arrow')).toHaveCount(0);
+  await expect(page.locator('[data-participation="optional"]')).toContainText(
+    'Optional',
+  );
+  await expect(
+    page.locator('[data-participation="conditional"]'),
+  ).toContainText('If selected after application review');
+  await expect(page.locator('.threshold-visual')).toContainText('Any one');
+  await expect(page.locator('.document-checklist')).toContainText('Interview');
+  const when = page.getByRole('region', { name: 'When', exact: true });
+  await expect(when.locator('.calendar-or')).toHaveText('OR');
+  await expect(when.locator('.calendar-range-line')).toHaveCount(0);
+  await expect(when.locator('.calendar-year')).toHaveCount(0);
+  await when
+    .getByRole('button', { name: 'Check source: Interview date' })
+    .click();
+  const source = page.getByRole('dialog', { name: 'Interview date' });
+  await expect(source).toContainText('면접: 11월 19일 또는 20일');
+  const photo = source.getByRole('img', {
+    name: 'Original notice for checking source text',
+  });
+  await expect(photo).toBeVisible();
+  await source.getByRole('slider').focus();
+  await page.keyboard.press('End');
+  await expect(photo).toHaveCSS('width', /px$/);
+  await expect(source.locator('output')).toHaveText('400%');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(source).toHaveCount(0);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`typed-visual-${theme}.png`),
+      fullPage: true,
+    });
+  }
+});
+
+test('blank-evidence dates cannot enter the confirmed cards or overview', async ({
+  page,
+}) => {
+  const analysis = structuredClone(demos[0].analysis);
+  analysis.deadlines[0].source_quote = '   ';
+  const normalized = normalizeAnalysis(analysis);
+  await page.route('**/api/demo/research', (route) =>
+    route.fulfill({
+      json: { analysis: normalized, debug: null, synthetic: true },
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await expect(page.locator('.deadline-card')).toHaveCount(0);
+  await expect(page.locator('.overview-date')).toHaveCount(0);
+  await expect(
+    page.getByRole('complementary', { name: 'Dates to check' }),
+  ).toContainText('No readable source text');
+});
+
+test('literal grades stay in Who and interview documents attach before the later health stage', async ({
+  page,
+}, testInfo) => {
+  const analysis = structuredClone(demos[0].analysis);
+  analysis.eligibility = [
+    {
+      ...fact(
+        'Meet any one language threshold: FLEX 2B or higher, or OPIc IM3 or higher.',
+        'FLEX 2B 이상 또는 OPIc IM3 이상',
+      ),
+      visual: {
+        kind: 'thresholds',
+        match: 'any',
+        items: [
+          { label: 'FLEX', value: '2B', unit: 'grade', operator: 'minimum' },
+          { label: 'OPIc', value: 'IM3', unit: 'grade', operator: 'minimum' },
+        ],
+      },
+    },
+  ];
+  analysis.documents_required = [
+    {
+      ...fact('Bring the original certificate.', '면접 시 원본 증명서 지참'),
+      stage: 'Interview',
+    },
+  ];
+  const source = analysis.action_flow;
+  analysis.action_flow = [
+    {
+      ...source[0],
+      id: 'apply',
+      title: 'Apply online',
+      instruction: 'Submit the application.',
+    },
+    {
+      ...source[1],
+      id: 'interview',
+      title: 'Attend interview',
+      instruction: 'Discuss your experience with the interviewers.',
+      participation: 'conditional',
+      condition: 'If selected after the written test',
+      stage: 'Interview',
+    },
+    {
+      ...source[2],
+      id: 'health',
+      title: 'Complete health check',
+      instruction: 'Follow the health-check instructions if selected.',
+      participation: 'conditional',
+      condition: 'If selected after interview',
+      stage: 'Health check',
+    },
+    {
+      ...source[3],
+      id: 'interview-documents',
+      title: 'Bring interview documents',
+      instruction: analysis.documents_required[0].text,
+      stage: 'Interview',
+      attach_to_action_id: 'interview',
+      attachment_source_quote: '면접 시 원본 증명서 지참',
+    },
+  ];
+  analysis.action_links = [
+    {
+      action_id: 'interview-documents',
+      fact_id: analysis.documents_required[0].id,
+      section: 'documents_required',
+      source_quote: '면접 시 원본 증명서 지참',
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
+  await page.route('**/api/demo/research', (route) =>
+    route.fulfill({
+      json: {
+        analysis: normalizeAnalysis(analysis),
+        debug: null,
+        synthetic: true,
+      },
+    }),
+  );
+  if (testInfo.project.name === 'mobile')
+    await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  const who = page.getByRole('region', { name: 'Who', exact: true });
+  await expect(who.getByRole('row', { name: /FLEX/ })).toContainText(
+    'At least 2B grade',
+  );
+  await expect(who.getByRole('row', { name: /OPIc/ })).toContainText(
+    'At least IM3 grade',
+  );
+  const interview = page.locator('[data-action-id="interview"]');
+  await expect(
+    interview.locator('[data-action-id="interview-documents"]'),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(
+      '[data-action-id="health"] [data-action-id="interview-documents"]',
+    ),
+  ).toHaveCount(0);
+  await expect(page.locator('.instruction-flow > li')).toHaveCount(3);
+  await expect(
+    page.locator(
+      '.attached-actions .step-arrow,.attached-actions .step-number',
+    ),
+  ).toHaveCount(0);
+  const futureDetails = interview.locator(':scope > .stage-description');
+  await expect(futureDetails.locator('p')).not.toBeVisible();
+  await expect(interview.locator(':scope > .action-condition')).toBeVisible();
+  await futureDetails.locator('summary').click();
+  await expect(futureDetails.locator('p')).toHaveText(
+    'Discuss your experience with the interviewers.',
+  );
+  await expect(futureDetails.locator('p')).toBeVisible();
+  const documentLink = interview.locator(
+    '.action-context a[data-context-section="documents_required"]',
+  );
+  await documentLink.click();
+  await expect(
+    page.getByRole('checkbox', {
+      name: 'Interview Bring the original certificate.',
+    }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath('literal-stage-instructions.png'),
+    fullPage: true,
+  });
+});
 
 test('empty questions are quiet while unreadable information stays visible', async ({
   page,
@@ -14,6 +306,7 @@ test('empty questions are quiet while unreadable information stays visible', asy
   analysis.benefits = [];
   analysis.warnings = [];
   analysis.contact = {
+    method: null,
     department: null,
     phone: null,
     email: null,
@@ -57,6 +350,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
   analysis.action_flow = [
     {
       ...analysis.action_flow[0],
+      id: 'prepare-documents',
       step: 1,
       group_id: 'apply',
       title: 'Prepare documents',
@@ -65,6 +359,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
     },
     {
       ...analysis.action_flow[1],
+      id: 'submit-online',
       step: 2,
       group_id: 'apply',
       title: 'Submit online',
@@ -76,8 +371,15 @@ test('visual dates and linked context preserve amounts, conditions and documents
     {
       ...analysis.deadlines[0],
       label: 'Application period',
-      start: '2026-09-07',
-      end: '2026-10-05',
+      calendar: {
+        kind: 'range',
+        dates: [
+          { year: 2026, month: 9, day: 7 },
+          { year: 2026, month: 10, day: 5 },
+        ],
+        time_text: '17:00 KST',
+        tentative: false,
+      },
       display_text: 'September 7–October 5, 2026 · 17:00 KST',
       source_quote: 'Applications: September 7 to October 5, 2026, 17:00 KST.',
     },
@@ -107,25 +409,25 @@ test('visual dates and linked context preserve amounts, conditions and documents
   ];
   analysis.action_links = [
     {
-      step: 1,
+      action_id: 'prepare-documents',
       section: 'documents_required',
-      index: 0,
+      fact_id: analysis.documents_required[0].id,
       source_quote: 'Prepare the application and research plan.',
       certainty: 'confirmed',
       reason: null,
     },
     {
-      step: 1,
+      action_id: 'prepare-documents',
       section: 'documents_required',
-      index: 1,
+      fact_id: analysis.documents_required[1].id,
       source_quote: 'Prepare the application and research plan.',
       certainty: 'confirmed',
       reason: null,
     },
     {
-      step: 2,
+      action_id: 'submit-online',
       section: 'deadlines',
-      index: 0,
+      fact_id: analysis.deadlines[0].id,
       source_quote: 'Submit through S Plus by October 5.',
       certainty: 'confirmed',
       reason: null,

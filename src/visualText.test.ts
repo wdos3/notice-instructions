@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarDate,
+  calendarToken,
   numericSegments,
   samePresentationText,
 } from './visualText';
 
 describe('source-faithful visual text', () => {
+  it('keeps unprinted years and days unavailable in calendar tokens', () => {
+    expect(calendarToken({ year: null, month: 11, day: 19 })).toEqual({
+      key: '11-19',
+      iso: null,
+      year: null,
+      month: 'Nov',
+      day: 19,
+      label: 'Nov 19',
+    });
+    expect(calendarToken({ year: 2026, month: 11, day: null })).toEqual({
+      key: '2026-11',
+      iso: '2026-11',
+      year: '2026',
+      month: 'Nov',
+      day: null,
+      label: 'Nov, 2026',
+    });
+  });
   it('only considers whole-text differences in case, whitespace and terminal punctuation redundant', () => {
     expect(samePresentationText('Submit the form', '  submit THE form. ')).toBe(
       true,

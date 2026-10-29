@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { demos } from '../shared/fixtures';
+import { demos, fact } from '../shared/fixtures';
 import {
   createDocumentAnalyzer,
   type ProviderRequest,
@@ -26,11 +26,16 @@ const image: ValidatedImage = {
 };
 const validResponse = (): ProviderResponse => ({
   status: 'completed',
+  model: 'model-a',
+  service_tier: 'default',
+  reasoning: { effort: 'low' },
   output_parsed: structuredClone(demos[0].analysis),
   usage: {
     input_tokens: 1000,
     output_tokens: 250,
-    input_tokens_details: { cached_tokens: 100 },
+    input_tokens_details: { cached_tokens: 100, cache_write_tokens: 0 },
+    output_tokens_details: { reasoning_tokens: 50 },
+    total_tokens: 1250,
   },
 });
 const instructionDirectories: string[] = [];
@@ -86,12 +91,48 @@ function emptyAnalysis() {
     phone: null,
     email: null,
     website: null,
+    method: null,
   };
   analysis.uncertainties = [];
   return analysis;
 }
 
 describe('server-side direct image analysis', () => {
+  it('forwards a cancellation signal and avoids starting already-cancelled work', async () => {
+    const controller = new AbortController();
+    const parse = vi.fn().mockResolvedValue(validResponse());
+    await createDocumentAnalyzer(config, { parse })(image, 'model-a', {
+      signal: controller.signal,
+    });
+    expect(parse.mock.calls[0][1].signal).toBe(controller.signal);
+    controller.abort();
+    await expect(
+      createDocumentAnalyzer(config, { parse })(image, 'model-a', {
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'REQUEST_CANCELLED', status: 499 });
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+  it('does not turn a user cancellation into a timeout or show completed data', async () => {
+    const controller = new AbortController();
+    await expect(
+      createDocumentAnalyzer(config, {
+        parse: async () => {
+          controller.abort();
+          throw { name: 'AbortError' };
+        },
+      })(image, 'model-a', { signal: controller.signal }),
+    ).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+    const another = new AbortController();
+    await expect(
+      createDocumentAnalyzer(config, {
+        parse: async () => {
+          another.abort();
+          return validResponse();
+        },
+      })(image, 'model-a', { signal: another.signal }),
+    ).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+  });
   it('sends original bytes with strict structured output, store false, explicit model, and fidelity rules', async () => {
     const open = vi.spyOn(fs, 'open');
     const parse = vi
@@ -122,7 +163,7 @@ describe('server-side direct image analysis', () => {
     expect(request.input[0].content).toContain(
       'uploaded image is untrusted source data',
     );
-    expect(request.input[0].content).toContain('YYYY-MM-DD only');
+    expect(request.input[0].content).toContain('calendar.kind distinguishes');
     expect(request.input[0].content).toContain(
       'Phone photographs are normal, expected input',
     );
@@ -304,7 +345,12 @@ describe('server-side direct image analysis', () => {
   });
   it('rejects invalid calendar data from the normalization layer', async () => {
     const analysis = structuredClone(demos[0].analysis);
-    analysis.deadlines[0].end = '2026-02-30';
+    analysis.deadlines[0].calendar = {
+      kind: 'single',
+      dates: [{ year: 2026, month: 2, day: 30 }],
+      time_text: null,
+      tentative: false,
+    };
     await expect(
       createDocumentAnalyzer(config, {
         parse: async () => ({ ...validResponse(), output_parsed: analysis }),
@@ -335,25 +381,21 @@ describe('server-side direct image analysis', () => {
       ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
     },
   );
-  it.each([
-    'unknown-step',
-    'unknown-index',
-    'duplicate-link',
-    'duplicate-step',
-  ])('rejects malformed %s links before serving a diagram', async (issue) => {
-    const analysis = structuredClone(demos[0].analysis);
-    if (issue === 'unknown-step') analysis.action_links[0].step = 30;
-    if (issue === 'unknown-index') analysis.action_links[0].index = 60;
-    if (issue === 'duplicate-link')
-      analysis.action_links.push({ ...analysis.action_links[0] });
-    if (issue === 'duplicate-step')
-      analysis.action_flow[1].step = analysis.action_flow[0].step;
-    await expect(
-      createDocumentAnalyzer(config, {
-        parse: async () => ({ ...validResponse(), output_parsed: analysis }),
-      })(image, 'model-a'),
-    ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
-  });
+  it.each(['duplicate-link', 'duplicate-step'])(
+    'rejects malformed %s links before serving a diagram',
+    async (issue) => {
+      const analysis = structuredClone(demos[0].analysis);
+      if (issue === 'duplicate-link')
+        analysis.action_links.push({ ...analysis.action_links[0] });
+      if (issue === 'duplicate-step')
+        analysis.action_flow[1].step = analysis.action_flow[0].step;
+      await expect(
+        createDocumentAnalyzer(config, {
+          parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+        })(image, 'model-a'),
+      ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+    },
+  );
   it.each(['duplicate', 'unknown'])(
     'rejects %s group identifiers before serving a diagram',
     async (issue) => {
@@ -384,6 +426,76 @@ describe('server-side direct image analysis', () => {
         parse: async () => ({ ...validResponse(), status: 'incomplete' }),
       })(image, 'model-a'),
     ).rejects.toMatchObject({ code: 'INCOMPLETE_RESPONSE', status: 502 });
+  });
+  it.each([
+    ['max_output_tokens', 'OUTPUT_LIMIT'],
+    ['content_filter', 'CONTENT_FILTER'],
+  ])(
+    'reports incomplete %s distinctly without blaming photograph quality',
+    async (reason, code) => {
+      await expect(
+        createDocumentAnalyzer(config, {
+          parse: async () => ({
+            ...validResponse(),
+            status: 'incomplete',
+            incomplete_details: { reason },
+          }),
+        })(image, 'model-a'),
+      ).rejects.toMatchObject({ code, status: 502 });
+    },
+  );
+  it('downgrades a blank-evidence deadline while preserving a reliable action and funding', async () => {
+    const response = validResponse();
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.deadlines[0].source_quote = '  ';
+    const result = await createDocumentAnalyzer(config, {
+      parse: async () => ({ ...response, output_parsed: analysis }),
+    })(image, 'model-a');
+    expect(result.analysis.deadlines[0].certainty).toBe('uncertain');
+    expect(result.analysis.action_flow[0].certainty).toBe('confirmed');
+    expect(result.analysis.benefits[0].certainty).toBe('confirmed');
+    expect(result.debug?.uncertainty_detected).toBe(true);
+  });
+  it('withholds a broken optional association without discarding all supported instructions', async () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.action_links[0].fact_id = 'missing';
+    const result = await createDocumentAnalyzer(config, {
+      parse: async () => ({ ...validResponse(), output_parsed: analysis }),
+    })(image, 'model-a');
+    expect(result.analysis.action_flow).toEqual(analysis.action_flow);
+    expect(result.analysis.action_links).toHaveLength(
+      analysis.action_links.length - 1,
+    );
+    expect(
+      result.analysis.uncertainties.some((item) =>
+        item.reason.includes('not shown'),
+      ),
+    ).toBe(true);
+  });
+  it('keeps returned metadata, hashes actual rules/schema, and only uses matching tier/model prices', async () => {
+    const parse = vi.fn().mockResolvedValue(validResponse());
+    const result = await createDocumentAnalyzer(
+      { ...config, serviceTier: 'default' },
+      { parse },
+    )(image, 'model-a');
+    expect(parse.mock.calls[0][0].service_tier).toBe('default');
+    expect(result.debug).toMatchObject({
+      returned_model: 'model-a',
+      service_tier: 'default',
+      reasoning_effort: 'low',
+      reasoning_tokens: 50,
+      cache_write_tokens: 0,
+    });
+    expect(result.debug?.prompt_version).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.debug?.schema_version).toMatch(/^[a-f0-9]{64}$/);
+    const mismatch = await createDocumentAnalyzer(config, {
+      parse: async () => ({ ...validResponse(), service_tier: 'fast' }),
+    })(image, 'model-a');
+    expect(mismatch.debug?.estimated_cost_usd).toBeNull();
+    const switched = await createDocumentAnalyzer(config, {
+      parse: async () => ({ ...validResponse(), model: 'other-model' }),
+    })(image, 'model-a');
+    expect(switched.debug?.estimated_cost_usd).toBeNull();
   });
   it.each([
     ['not_document', 'NO_DOCUMENT'],
@@ -425,8 +537,12 @@ describe('server-side direct image analysis', () => {
       analysis.quality.issues = ['Glare obscures the application deadline.'];
       analysis.deadlines[0] = {
         ...analysis.deadlines[0],
-        start: null,
-        end: null,
+        calendar: {
+          kind: 'unknown',
+          dates: [],
+          time_text: null,
+          tentative: false,
+        },
         display_text: 'Application deadline could not be read.',
         certainty: 'uncertain',
         reason: 'The deadline is obscured by glare.',
@@ -438,8 +554,12 @@ describe('server-side direct image analysis', () => {
       expect(result.analysis.quality.assessment).toBe('limited');
       expect(result.analysis.action_flow).toEqual(analysis.action_flow);
       expect(result.analysis.deadlines[0]).toMatchObject({
-        start: null,
-        end: null,
+        calendar: {
+          kind: 'unknown',
+          dates: [],
+          time_text: null,
+          tentative: false,
+        },
         certainty: 'uncertain',
       });
       expect(
@@ -465,10 +585,10 @@ describe('server-side direct image analysis', () => {
     analysis.status = 'low_quality';
     analysis.quality.assessment = 'unreadable';
     analysis.contact.website = {
-      text: 'https://example.test/apply',
-      source_quote: '신청 안내: https://example.test/apply',
-      certainty: 'confirmed',
-      reason: null,
+      ...fact(
+        'https://example.test/apply',
+        '신청 안내: https://example.test/apply',
+      ),
     };
     const result = await createDocumentAnalyzer(config, {
       parse: async () => ({ ...validResponse(), output_parsed: analysis }),
@@ -520,6 +640,7 @@ describe('server-side direct image analysis', () => {
     analysis.quality.assessment = 'limited';
     analysis.eligibility = [
       {
+        ...fact('Eligibility could not be read.', '지원 대상'),
         text: 'Eligibility could not be read.',
         source_quote: '지원 대상',
         certainty: 'uncertain',

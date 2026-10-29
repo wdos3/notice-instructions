@@ -3,6 +3,10 @@ import { demos } from '../shared/fixtures';
 import type { AnalysisResult } from '../shared/schema';
 import {
   deleteSavedInstruction,
+  exportSavedInstructions,
+  getSavedInstruction,
+  importSavedInstructions,
+  updateSavedProgress,
   listSavedInstructions,
   saveInstruction,
   SavedInstructionsError,
@@ -17,6 +21,13 @@ const result = (): AnalysisResult => ({
   synthetic: false,
   debug: {
     model: 'test-model',
+    returned_model: 'test-model',
+    service_tier: 'default',
+    reasoning_effort: 'low',
+    reasoning_tokens: 0,
+    cache_write_tokens: 0,
+    prompt_version: 'test',
+    schema_version: 'test',
     duration_ms: 500,
     input_tokens: 50,
     output_tokens: 20,
@@ -36,17 +47,74 @@ const storedRecord = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+function publishedResult(): AnalysisResult {
+  const old = result();
+  const sections = [
+    'eligibility',
+    'requirements',
+    'documents_required',
+    'benefits',
+    'warnings',
+    'additional_information',
+    'locations',
+    'extracted_information',
+  ] as const;
+  old.analysis.action_links = old.analysis.action_links.flatMap((link) => {
+    if (link.section === 'contact') return [];
+    const action = old.analysis.action_flow.find(
+      (item) => item.id === link.action_id,
+    )!;
+    const index = old.analysis[link.section].findIndex(
+      (item) => item.id === link.fact_id,
+    );
+    const value = { ...link, step: action.step, index };
+    Reflect.deleteProperty(value, 'action_id');
+    Reflect.deleteProperty(value, 'fact_id');
+    return [value];
+  });
+  for (const section of sections)
+    old.analysis[section].forEach((item) => {
+      for (const field of ['id', 'stage', 'visual'])
+        Reflect.deleteProperty(item, field);
+    });
+  Reflect.deleteProperty(old.analysis.contact, 'method');
+  Object.values(old.analysis.contact).forEach((item) => {
+    if (item)
+      for (const field of ['id', 'stage', 'visual'])
+        Reflect.deleteProperty(item, field);
+  });
+  old.analysis.action_flow.forEach((item) => {
+    for (const field of [
+      'id',
+      'stage',
+      'participation',
+      'condition',
+      'attach_to_action_id',
+      'attachment_source_quote',
+    ])
+      Reflect.deleteProperty(item, field);
+  });
+  old.analysis.deadlines.forEach((item) => {
+    Reflect.deleteProperty(item, 'id');
+    Reflect.deleteProperty(item, 'calendar');
+    Reflect.set(item, 'start', null);
+    Reflect.set(item, 'end', null);
+  });
+  for (const field of [
+    'returned_model',
+    'service_tier',
+    'reasoning_effort',
+    'reasoning_tokens',
+    'cache_write_tokens',
+    'prompt_version',
+    'schema_version',
+  ])
+    Reflect.deleteProperty(old.debug!, field);
+  return old;
+}
+
 function legacyResult(): AnalysisResult {
-  const legacy = result();
-  legacy.analysis = structuredClone(demos[1].analysis);
-  legacy.analysis.additional_information = [
-    {
-      text: 'Submission office: Student Affairs Office',
-      source_quote: '학생지원팀 방문 접수',
-      certainty: 'confirmed',
-      reason: null,
-    },
-  ];
+  const legacy = publishedResult();
   Reflect.deleteProperty(legacy.analysis, 'locations');
   Reflect.deleteProperty(legacy.analysis, 'action_groups');
   Reflect.deleteProperty(legacy.analysis, 'action_links');
@@ -78,7 +146,9 @@ function storageHarness(
     oncomplete: null as ((event: Event) => void) | null,
     onabort: null as ((event: Event) => void) | null,
     onerror: null as ((event: Event) => void) | null,
-    abort: vi.fn(),
+    abort: vi.fn(() =>
+      queueMicrotask(() => transaction.onabort?.(new Event('abort'))),
+    ),
     objectStore: vi.fn(),
   };
   function operation<T>(value: T): IDBRequest<T> {
@@ -94,6 +164,7 @@ function storageHarness(
           options.transactionError ??
           new DOMException('private image details', 'QuotaExceededError');
         request.onerror?.(new Event('error'));
+        transaction.error = request.error;
         transaction.onabort?.(new Event('abort'));
         return;
       }
@@ -110,13 +181,29 @@ function storageHarness(
   const store = {
     add: vi.fn(() => operation<IDBValidKey>(FIRST_ID)),
     getAll: vi.fn(() => operation(options.records ?? [])),
+    count: vi.fn(() => operation((options.records ?? []).length)),
+    delete: vi.fn(() => operation(undefined)),
+    get: vi.fn((id: string) =>
+      operation(
+        (options.records ?? []).find(
+          (item) =>
+            item && typeof item === 'object' && 'id' in item && item.id === id,
+        ),
+      ),
+    ),
+    put: vi.fn((_record: unknown) => operation<IDBValidKey>(FIRST_ID)),
+  };
+  const summaries = {
+    add: vi.fn(() => operation<IDBValidKey>(FIRST_ID)),
     delete: vi.fn(() => operation(undefined)),
   };
-  transaction.objectStore.mockReturnValue(store);
+  transaction.objectStore.mockImplementation((name) =>
+    name === 'summaries' ? summaries : store,
+  );
   const database = {
     close: vi.fn(),
     onversionchange: null as (() => void) | null,
-    objectStoreNames: { contains: vi.fn(() => false) },
+    objectStoreNames: { contains: vi.fn(() => true) },
     createObjectStore: vi.fn(),
     transaction: vi.fn(() => transaction),
   };
@@ -141,7 +228,7 @@ function storageHarness(
     return openRequest;
   });
   vi.stubGlobal('indexedDB', { open });
-  return { open, openRequest, database, transaction, store };
+  return { open, openRequest, database, transaction, store, summaries };
 }
 
 afterEach(() => {
@@ -154,11 +241,6 @@ describe('saved instructions on this device', () => {
     const harness = storageHarness();
     const inputResult = result();
     inputResult.analysis.action_flow[0].step = 5;
-    inputResult.analysis.action_links
-      .filter((link) => link.step === 1)
-      .forEach((link) => {
-        link.step = 5;
-      });
     inputResult.analysis.eligibility[0].reason =
       'Some of the eligibility text is unclear.';
     const original = image();
@@ -182,7 +264,7 @@ describe('saved instructions on this device', () => {
     expect(inputResult.analysis.action_flow[0].step).toBe(5);
     expect(harness.store.add).toHaveBeenCalledWith({
       ...saved,
-      schema_version: 1,
+      schema_version: 2,
     });
     expect(harness.database.close).toHaveBeenCalledTimes(1);
   });
@@ -314,15 +396,17 @@ describe('saved instructions on this device', () => {
     ).toEqual(
       legacy.analysis.action_flow.map((action) => action.source_quotes),
     );
-    expect(saved.result.analysis.deadlines).toEqual(legacy.analysis.deadlines);
+    expect(
+      saved.result.analysis.deadlines.map((item) => item.display_text),
+    ).toEqual(legacy.analysis.deadlines.map((item) => item.display_text));
     expect(saved.result.analysis.uncertainties).toEqual(
       legacy.analysis.uncertainties,
     );
-    expect(saved.result.analysis.additional_information).toEqual(
-      legacy.analysis.additional_information,
-    );
+    expect(
+      saved.result.analysis.additional_information.map((item) => item.text),
+    ).toEqual(legacy.analysis.additional_information.map((item) => item.text));
     expect(saved.result.debug).toBeNull();
-    expect(harness.open).toHaveBeenCalledWith('notice-instructions-saved', 1);
+    expect(harness.open).toHaveBeenCalledWith('notice-instructions-saved', 2);
     expect(harness.database.transaction).toHaveBeenCalledWith(
       'instructions',
       'readonly',
@@ -332,8 +416,7 @@ describe('saved instructions on this device', () => {
     expect(Reflect.has(record.result.analysis, 'locations')).toBe(false);
   });
   it('reads previous question-template saves with groups and venues preserved, without creating links', async () => {
-    const previous = result();
-    previous.analysis = structuredClone(demos[2].analysis);
+    const previous = publishedResult();
     Reflect.deleteProperty(previous.analysis, 'action_links');
     const record = storedRecord({ result: previous });
     const harness = storageHarness({ records: [record] });
@@ -343,9 +426,9 @@ describe('saved instructions on this device', () => {
     expect(library.entries[0].result.analysis.action_groups).toEqual(
       previous.analysis.action_groups,
     );
-    expect(library.entries[0].result.analysis.locations).toEqual(
-      previous.analysis.locations,
-    );
+    expect(
+      library.entries[0].result.analysis.locations.map((item) => item.text),
+    ).toEqual(previous.analysis.locations.map((item) => item.text));
     expect(library.entries[0].image).toBe(record.image);
     expect(harness.store.add).not.toHaveBeenCalled();
   });
@@ -372,7 +455,7 @@ describe('saved instructions on this device', () => {
     );
     expect(harness.store.add).toHaveBeenCalledWith(
       expect.objectContaining({
-        schema_version: 1,
+        schema_version: 2,
         result: expect.objectContaining({
           analysis: expect.objectContaining({
             locations: [],
@@ -391,7 +474,7 @@ describe('saved instructions on this device', () => {
           : result();
       if (issue === 'mixed') Reflect.set(input.analysis, 'locations', []);
       if (issue === 'damaged-legacy')
-        input.analysis.deadlines[0].end = '2026-02-31';
+        Reflect.set(input.analysis.deadlines[0], 'end', '2026-02-31');
       if (issue === 'unknown-reference')
         input.analysis.action_flow[0].group_id = 'missing';
       if (issue === 'duplicate-group')
@@ -443,7 +526,7 @@ describe('saved instructions on this device', () => {
     expect(harness.store.delete).toHaveBeenCalledWith('legacy-broken-entry');
   });
   it.each([
-    { schema_version: 2 },
+    { schema_version: 3 },
     { createdAt: 'not a date' },
     { image: 'blob:expired-object-url' },
     { image: new Blob(['x'], { type: 'image/svg+xml' }) },
@@ -517,5 +600,295 @@ describe('saved instructions on this device', () => {
     await saving.catch((error: SavedInstructionsError) =>
       expect(error.message).not.toContain('private image details'),
     );
+  });
+
+  it('captures checked stable document IDs when saving and reads legacy progress as empty', async () => {
+    const input = result();
+    const documentId = input.analysis.documents_required[0].id;
+    const harness = storageHarness({ records: [storedRecord()] });
+    const saved = await saveInstruction({
+      result: input,
+      image: image(),
+      imageName: 'notice.jpg',
+      checkedDocumentIds: [documentId],
+    });
+    expect(saved.checkedDocumentIds).toEqual([documentId]);
+    expect(harness.store.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checkedDocumentIds: [documentId],
+        schema_version: 2,
+      }),
+    );
+    expect((await getSavedInstruction(FIRST_ID)).checkedDocumentIds).toEqual(
+      [],
+    );
+  });
+
+  it('updates only validated progress, preserves original bytes and date, and waits for commit', async () => {
+    const record = storedRecord();
+    const harness = storageHarness({ records: [record], outcome: 'hold' });
+    const documentId = record.result.analysis.documents_required[0].id;
+    const updating = updateSavedProgress(FIRST_ID, [documentId]);
+    let settled = false;
+    void updating.then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(harness.store.put).toHaveBeenCalledOnce());
+    expect(settled).toBe(false);
+    const updated = harness.store.put.mock.calls[0][0] as unknown as {
+      image: Blob;
+      createdAt: string;
+      checkedDocumentIds: string[];
+    };
+    expect(updated.image).toBe(record.image);
+    expect(updated.createdAt).toBe(record.createdAt);
+    expect(updated.checkedDocumentIds).toEqual([documentId]);
+    harness.transaction.oncomplete?.(new Event('complete'));
+    await expect(updating).resolves.toMatchObject({
+      checkedDocumentIds: [documentId],
+    });
+  });
+
+  it.each(['unknown', 'duplicate', 'uncertain'])(
+    'rejects %s progress without changing saved contents',
+    async (issue) => {
+      const record = storedRecord();
+      const id = record.result.analysis.documents_required[0].id;
+      if (issue === 'uncertain') {
+        record.result.analysis.documents_required[0].certainty = 'uncertain';
+        record.result.analysis.documents_required[0].reason =
+          'Please check this document.';
+      }
+      const harness = storageHarness({ records: [record] });
+      await expect(
+        updateSavedProgress(
+          FIRST_ID,
+          issue === 'unknown'
+            ? ['made-up-document']
+            : issue === 'duplicate'
+              ? [id, id]
+              : [id],
+        ),
+      ).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
+      expect(harness.store.put).not.toHaveBeenCalled();
+      expect(harness.transaction.abort).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('does not invent a missing saved entry', async () => {
+    storageHarness();
+    await expect(getSavedInstruction(FIRST_ID)).rejects.toMatchObject({
+      code: 'CORRUPT_DATA',
+    });
+    await expect(updateSavedProgress(FIRST_ID, [])).rejects.toMatchObject({
+      code: 'CORRUPT_DATA',
+    });
+  });
+
+  it('exports complete originals, Korean evidence, and progress without debug information', async () => {
+    const input = result();
+    const original = new Blob(
+      [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])],
+      { type: 'image/jpeg' },
+    );
+    storageHarness({
+      records: [
+        storedRecord({
+          schema_version: 2,
+          result: input,
+          image: original,
+          checkedDocumentIds: [input.analysis.documents_required[0].id],
+        }),
+      ],
+    });
+    const backup = JSON.parse(await (await exportSavedInstructions()).text());
+    expect(backup).toMatchObject({ format: 'visnotice-backup', version: 1 });
+    expect(backup.entries[0].checkedDocumentIds).toEqual([
+      input.analysis.documents_required[0].id,
+    ]);
+    expect(backup.entries[0].result.debug).toBeNull();
+    expect(backup.entries[0].result.analysis.document.title_original).toBe(
+      input.analysis.document.title_original,
+    );
+    expect([
+      ...Uint8Array.from(
+        atob(backup.entries[0].image.data_base64),
+        (character) => character.charCodeAt(0),
+      ),
+    ]).toEqual([...new Uint8Array(await original.arrayBuffer())]);
+  });
+
+  it('validates every backup entry before accessing storage and rejects malformed versions, image bytes and progress', async () => {
+    const input = result();
+    const good = {
+      id: FIRST_ID,
+      createdAt: '2026-10-05T10:00:00.000Z',
+      result: input,
+      imageName: 'photo.jpg',
+      checkedDocumentIds: [],
+      image: { mime_type: 'image/jpeg', data_base64: '/9j/4AECAw==' },
+    };
+    const envelope = {
+      format: 'visnotice-backup',
+      version: 1,
+      exportedAt: '2026-10-05T10:00:00.000Z',
+      entries: [good],
+    };
+    for (const value of [
+      { ...envelope, version: 99 },
+      { ...envelope, unexpected: true },
+      {
+        ...envelope,
+        entries: [good, { ...good, id: SECOND_ID, result: { broken: true } }],
+      },
+      { ...envelope, entries: [good, good] },
+      { ...envelope, entries: [{ ...good, checkedDocumentIds: ['invented'] }] },
+      {
+        ...envelope,
+        entries: [
+          {
+            ...good,
+            image: {
+              mime_type: 'image/png',
+              data_base64: good.image.data_base64,
+            },
+          },
+        ],
+      },
+      {
+        ...envelope,
+        entries: [
+          {
+            ...good,
+            image: { mime_type: 'image/jpeg', data_base64: 'not-base64!!!' },
+          },
+        ],
+      },
+    ]) {
+      const harness = storageHarness();
+      await expect(
+        importSavedInstructions(
+          new Blob([JSON.stringify(value)], { type: 'application/json' }),
+        ),
+      ).rejects.toMatchObject({
+        code: 'INVALID_PAYLOAD',
+        message: expect.stringContaining('No notices were imported'),
+      });
+      expect(harness.open).not.toHaveBeenCalled();
+    }
+  });
+
+  it('writes all valid import records and summaries in one transaction and reports failure if its commit aborts', async () => {
+    const input = result();
+    const documentId = input.analysis.documents_required[0].id;
+    const entry = {
+      id: FIRST_ID,
+      createdAt: '2026-10-05T10:00:00.000Z',
+      result: input,
+      imageName: 'photo.jpg',
+      checkedDocumentIds: [documentId],
+      image: { mime_type: 'image/jpeg', data_base64: '/9j/4AECAw==' },
+    };
+    const file = new Blob(
+      [
+        JSON.stringify({
+          format: 'visnotice-backup',
+          version: 1,
+          exportedAt: '2026-10-05T10:00:00.000Z',
+          entries: [entry, { ...entry, id: SECOND_ID }],
+        }),
+      ],
+      { type: 'application/json' },
+    );
+    const harness = storageHarness({ outcome: 'hold' });
+    const importing = importSavedInstructions(file);
+    await vi.waitFor(() => expect(harness.store.add).toHaveBeenCalledTimes(2));
+    expect(harness.database.transaction).toHaveBeenCalledWith(
+      ['instructions', 'summaries'],
+      'readwrite',
+    );
+    expect(harness.summaries.add).toHaveBeenCalledTimes(2);
+    expect(harness.store.add).toHaveBeenCalledWith(
+      expect.objectContaining({ checkedDocumentIds: [documentId] }),
+    );
+    harness.transaction.error = new DOMException('quota', 'QuotaExceededError');
+    harness.transaction.onabort?.(new Event('abort'));
+    await expect(importing).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED' });
+  });
+
+  it('uses Image.decode when bitmap decoding is unavailable and releases its temporary photo URL', async () => {
+    const decode = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = '';
+        naturalWidth = 640;
+        naturalHeight = 900;
+        decode = decode;
+      },
+    );
+    vi.stubGlobal('createImageBitmap', undefined);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const harness = storageHarness();
+    const file = new Blob(
+      [
+        JSON.stringify({
+          format: 'visnotice-backup',
+          version: 1,
+          exportedAt: '2026-10-05T10:00:00.000Z',
+          entries: [
+            {
+              id: FIRST_ID,
+              createdAt: '2026-10-05T10:00:00.000Z',
+              result: result(),
+              imageName: 'photo.jpg',
+              checkedDocumentIds: [],
+              image: { mime_type: 'image/jpeg', data_base64: '/9j/4AECAw==' },
+            },
+          ],
+        }),
+      ],
+      { type: 'application/json' },
+    );
+    await expect(importSavedInstructions(file)).resolves.toEqual({
+      imported: 1,
+    });
+    expect(decode).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(harness.store.add).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a signature-valid but undecodable image before importing any notice', async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('Broken photograph');
+      }),
+    );
+    const harness = storageHarness();
+    const file = new Blob(
+      [
+        JSON.stringify({
+          format: 'visnotice-backup',
+          version: 1,
+          exportedAt: '2026-10-05T10:00:00.000Z',
+          entries: [
+            {
+              id: FIRST_ID,
+              createdAt: '2026-10-05T10:00:00.000Z',
+              result: result(),
+              imageName: 'photo.jpg',
+              checkedDocumentIds: [],
+              image: { mime_type: 'image/jpeg', data_base64: '/9j/4AECAw==' },
+            },
+          ],
+        }),
+      ],
+      { type: 'application/json' },
+    );
+    await expect(importSavedInstructions(file)).rejects.toMatchObject({
+      code: 'INVALID_PAYLOAD',
+    });
+    expect(harness.open).not.toHaveBeenCalled();
   });
 });

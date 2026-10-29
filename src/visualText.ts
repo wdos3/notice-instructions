@@ -55,3 +55,24 @@ export function calendarDate(value: string | null) {
     return null;
   return { iso: value, year: value.slice(0, 4), month: months[month - 1], day };
 }
+
+/** Format validated date parts without adding an unprinted year or day. */
+export function calendarToken(value: {
+  year: number | null;
+  month: number;
+  day: number | null;
+}) {
+  const year = value.year === null ? null : String(value.year).padStart(4, '0');
+  const monthNumber = String(value.month).padStart(2, '0');
+  const dayNumber =
+    value.day === null ? null : String(value.day).padStart(2, '0');
+  const key = `${year ? `${year}-` : ''}${monthNumber}${dayNumber ? `-${dayNumber}` : ''}`;
+  return {
+    key,
+    iso: year ? key : null,
+    year,
+    month: months[value.month - 1],
+    day: value.day,
+    label: `${months[value.month - 1]}${value.day === null ? '' : ` ${value.day}`}${year === null ? '' : `, ${year}`}`,
+  };
+}

@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { demos } from '../shared/fixtures.js';
 import {
   comparisonSchema,
@@ -21,12 +22,25 @@ import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer.js';
 import type { AppConfig } from './config.js';
 import { AppError, providerError } from './errors.js';
 import { validateImage } from './image.js';
+import type { ValidatedImage } from './image.js';
+import {
+  createAnalysisGuard,
+  loadOperationsConfig,
+  writeOperationEvent,
+  type AnalysisGuard,
+  type AnalysisLease,
+  type OperationsConfig,
+  type TelemetrySink,
+} from './operations.js';
 
 export interface AppOptions {
   config: AppConfig;
   analyzer?: DocumentAnalyzer;
   productionDirectory?: string;
   trustedProxyHops?: number;
+  operations?: OperationsConfig;
+  guard?: AnalysisGuard;
+  telemetry?: TelemetrySink;
 }
 
 function configured(config: AppConfig): void {
@@ -54,15 +68,40 @@ export function createApp({
   analyzer = createDocumentAnalyzer(config),
   productionDirectory,
   trustedProxyHops = 0,
+  operations = loadOperationsConfig(),
+  guard = createAnalysisGuard(config, operations),
+  telemetry = operations.telemetryEnabled ? writeOperationEvent : undefined,
 }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   // Hosted requests arrive through Vercel's proxy; local clients get no proxy trust.
   if (trustedProxyHops > 0) app.set('trust proxy', trustedProxyHops);
-  app.use((_request, response, next) => {
+  app.use((request, response, next) => {
     response.set('X-Content-Type-Options', 'nosniff');
     response.set('Referrer-Policy', 'same-origin');
     response.set('Cache-Control', 'no-store');
+    const requestId = randomUUID();
+    response.set('X-Request-Id', requestId);
+    const started = performance.now();
+    let reported = false;
+    const report = (cancelled: boolean) => {
+      if (reported || !telemetry || !request.path.startsWith('/api/')) return;
+      reported = true;
+      telemetry({
+        request_id: requestId,
+        code:
+          typeof response.locals.errorCode === 'string'
+            ? response.locals.errorCode
+            : cancelled
+              ? 'CLIENT_CANCELLED'
+              : 'OK',
+        status: cancelled ? 499 : response.statusCode,
+        duration_ms: Math.round(performance.now() - started),
+        cancelled,
+      });
+    };
+    response.once('finish', () => report(false));
+    response.once('close', () => report(!response.writableFinished));
     next();
   });
   app.get('/api/health', (_request, response) =>
@@ -71,7 +110,11 @@ export function createApp({
   app.get('/api/config', (_request, response) =>
     response.json(
       configSchema.parse({
-        live_available: Boolean(config.apiKey && config.model),
+        live_available: Boolean(
+          config.apiKey &&
+          config.model &&
+          (!operations.requireShared || operations.redisUrl),
+        ),
         debug_enabled: config.debugEnabled,
         comparison_enabled: config.comparisonEnabled,
         models: config.comparisonEnabled ? config.comparisonModels : [],
@@ -108,6 +151,13 @@ export function createApp({
             estimated_cost_usd: null,
             schema_validation: 'valid',
             uncertainty_detected: demo.analysis.uncertainties.length > 0,
+            returned_model: null,
+            service_tier: null,
+            reasoning_effort: null,
+            reasoning_tokens: null,
+            cache_write_tokens: null,
+            prompt_version: 'synthetic',
+            schema_version: 'synthetic',
           },
         },
         config.debugEnabled,
@@ -120,12 +170,15 @@ export function createApp({
     limit: config.rateLimitRequests,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: {
-      error: {
-        code: 'RATE_LIMIT',
-        message:
-          'You have analyzed several notices recently. Wait a moment before trying again.',
-      },
+    handler: (_request, response) => {
+      response.locals.errorCode = 'RATE_LIMIT';
+      response.status(429).json({
+        error: {
+          code: 'RATE_LIMIT',
+          message:
+            'You have analyzed several notices recently. Wait a moment before trying again.',
+        },
+      });
     },
   });
   let activeAnalyses = 0;
@@ -237,6 +290,56 @@ export function createApp({
     next();
   };
 
+  const limitedAnalyze = async (
+    image: ValidatedImage,
+    model: string,
+    request: Request,
+  ) => {
+    const controller = new AbortController();
+    const disconnected = () => {
+      if (!request.res?.writableFinished) controller.abort();
+    };
+    request.once('aborted', disconnected);
+    request.res?.once('close', disconnected);
+    if (request.aborted || request.res?.destroyed) controller.abort();
+    let lease: AnalysisLease | null = null;
+    let cost: number | null = null;
+    try {
+      if (controller.signal.aborted)
+        throw new AppError(
+          'REQUEST_CANCELLED',
+          'This analysis was cancelled.',
+          499,
+        );
+      lease = await guard.acquire(request.ip ?? 'unknown');
+      if (controller.signal.aborted) {
+        cost = 0;
+        throw new AppError(
+          'REQUEST_CANCELLED',
+          'This analysis was cancelled.',
+          499,
+        );
+      }
+      const result = await analyzer(image, model, {
+        signal: controller.signal,
+      });
+      cost = result.debug?.estimated_cost_usd ?? null;
+      return result;
+    } finally {
+      request.off('aborted', disconnected);
+      request.res?.off('close', disconnected);
+      // A cancellation never makes an already started provider attempt free.
+      try {
+        await lease?.finish(cost);
+      } catch {
+        // The reservation remains charged. Do not discard a paid successful result.
+        console.warn(
+          'LIMIT_SETTLEMENT_FAILED: the conservative reservation remains charged.',
+        );
+      }
+    }
+  };
+
   app.post(
     '/api/analyze',
     ensureSameOrigin,
@@ -261,7 +364,7 @@ export function createApp({
         model = modelField;
       }
       const image = await validateImage(request.file, config);
-      const result = await analyzer(image, model);
+      const result = await limitedAnalyze(image, model, request);
       response.json(visibleResult(result, config.debugEnabled));
     }),
   );
@@ -292,27 +395,38 @@ export function createApp({
           400,
         );
       const image = await validateImage(request.file, config);
-      const results = await Promise.all(
-        config.comparisonModels.map(async (model) => {
-          try {
-            return {
-              model,
-              result: visibleResult(
-                await analyzer(image, model),
-                config.debugEnabled,
-              ),
-              error: null,
-            };
-          } catch (error) {
-            const failure = providerError(error);
-            return {
-              model,
-              result: null,
-              error: { code: failure.code, message: failure.message },
-            };
-          }
-        }),
-      );
+      const results = [];
+      // Run comparisons in bounded batches; each model reserves its own call.
+      for (
+        let index = 0;
+        index < config.comparisonModels.length;
+        index += config.maxConcurrentAnalyses
+      ) {
+        const batch = await Promise.all(
+          config.comparisonModels
+            .slice(index, index + config.maxConcurrentAnalyses)
+            .map(async (model) => {
+              try {
+                return {
+                  model,
+                  result: visibleResult(
+                    await limitedAnalyze(image, model, request),
+                    config.debugEnabled,
+                  ),
+                  error: null,
+                };
+              } catch (error) {
+                const failure = providerError(error);
+                return {
+                  model,
+                  result: null,
+                  error: { code: failure.code, message: failure.message },
+                };
+              }
+            }),
+        );
+        results.push(...batch);
+      }
       response.json(comparisonSchema.parse({ results }));
     }),
   );
@@ -357,6 +471,9 @@ export function createApp({
         500,
       );
     // Deliberately do not log the exception: provider errors can embed sensitive data.
+    response.locals.errorCode = /^[A-Z][A-Z_]{0,63}$/.test(failure.code)
+      ? failure.code
+      : 'SERVER_ERROR';
     response
       .status(failure.status)
       .json({ error: { code: failure.code, message: failure.message } });

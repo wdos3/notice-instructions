@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -k \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
     "start": "tsx server/index.ts",
-    "build": "npm run check:instructions && tsc --noEmit && vite build",
+    "build": "npm run check:instructions && tsc --noEmit && vite build && node scripts/build-offline.mjs",
     "check:instructions": "tsx scripts/check-instructions.ts",
     "benchmark:luna": "tsx scripts/benchmark-luna.ts",
     "typecheck": "tsc --noEmit",
@@ -33,7 +33,6 @@
     "@playwright/test": "^1.56.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
-    "@testing-library/user-event": "^14.6.1",
     "@types/express": "^5.0.5",
     "@types/multer": "^2.0.0",
     "@types/node": "^24.10.0",

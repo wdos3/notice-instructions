@@ -28,9 +28,14 @@ import {
 import { InstructionResult, PrivacyNote } from './components/Instructions';
 import { ThemeToggle } from './components/ThemeToggle';
 import { CameraCapture } from './components/CameraCapture';
+import { PhotoEditor } from './components/PhotoEditor';
 import { MAX_UPLOAD_BYTES } from './imageUpload';
 import { SavedInstructions } from './components/SavedInstructions';
-import { saveInstruction, type SavedInstruction } from './savedInstructions';
+import {
+  saveInstruction,
+  updateSavedProgress,
+  type SavedInstruction,
+} from './savedInstructions';
 import { prepareExampleForSaving } from './saveSourceImage';
 
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -93,6 +98,12 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [cameraVisible, setCameraVisible] = useState(false);
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [adjustedPhoto, setAdjustedPhoto] = useState<Selection | null>(null);
+  const [checkedDocumentIds, setCheckedDocumentIds] = useState<string[]>([]);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [offlineInstallFailed, setOfflineInstallFailed] = useState(false);
+  const progressWrites = useRef<Promise<unknown>>(Promise.resolve());
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraButton = useRef<HTMLButtonElement>(null);
   const focusCameraButton = useRef(false);
@@ -127,12 +138,49 @@ export default function App() {
   useEffect(() => () => requestController.current?.abort(), []);
   useEffect(
     () => () => {
+      if (adjustedPhoto) URL.revokeObjectURL(adjustedPhoto.url);
+    },
+    [adjustedPhoto],
+  );
+  useEffect(() => {
+    const online = () => {
+      setOffline(false);
+      setConfigError(null);
+      setConfigAttempt((value) => value + 1);
+    };
+    const disconnected = () => setOffline(true);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', disconnected);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', disconnected);
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.register('/sw.js').catch(() => {
+        if (active) setOfflineInstallFailed(true);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(
+    () => () => {
       if (restoredImage) URL.revokeObjectURL(restoredImage.url);
     },
     [restoredImage],
   );
   useEffect(() => {
-    if (result || comparison) resultRegion.current?.focus();
+    if (result || comparison) {
+      resultRegion.current?.focus({ preventScroll: true });
+      resultRegion.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: 'auto',
+      });
+    }
   }, [result, comparison]);
   useEffect(() => {
     if (!cameraVisible && focusCameraButton.current) {
@@ -154,7 +202,9 @@ export default function App() {
       !file.type && /\.(jpe?g|png|webp)$/i.test(file.name);
     if (!imageTypes.has(file.type) && !missingTypeWithSupportedName) {
       setError(
-        'Choose a JPG, JPEG, PNG, or WEBP image. Other file types are not supported.',
+        /\.(heic|heif)$/i.test(file.name) || /image\/hei[cf]/i.test(file.type)
+          ? 'This HEIC photo cannot be opened here. Export it as JPG or use Take Photo.'
+          : 'Choose a JPG, JPEG, PNG, or WEBP image. Other file types are not supported.',
       );
       return;
     }
@@ -197,6 +247,9 @@ export default function App() {
     setSaveError(null);
     setSavedInstructionId(null);
     setRestoredImage(null);
+    setAdjustedPhoto(null);
+    setCheckedDocumentIds([]);
+    setEditorVisible(false);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -223,6 +276,7 @@ export default function App() {
     setSaveError(null);
     setSavedInstructionId(null);
     setRestoredImage(null);
+    setCheckedDocumentIds([]);
     try {
       if (kind === 'demo' && demo) {
         const nextResult = await loadDemo(demo.id, controller.signal);
@@ -233,7 +287,7 @@ export default function App() {
         setComparison(null);
       } else if (kind === 'comparison' && selection) {
         const nextComparison = await compareImage(
-          selection.file,
+          adjustedPhoto?.file ?? selection.file,
           controller.signal,
         );
         if (version !== requestVersion.current) return;
@@ -242,7 +296,7 @@ export default function App() {
         setResult(null);
       } else if (selection) {
         const nextResult = await analyzeImage(
-          selection.file,
+          adjustedPhoto?.file ?? selection.file,
           controller.signal,
           model || undefined,
         );
@@ -272,16 +326,20 @@ export default function App() {
     setSaveError(null);
     setSavedInstructionId(null);
     setRestoredImage(null);
+    setAdjustedPhoto(null);
+    setCheckedDocumentIds([]);
+    setEditorVisible(false);
     fileInput.current?.focus();
   };
 
   const hasResult = Boolean(result || comparison);
-  const liveDisabled = !config?.live_available;
+  const liveDisabled = offline || !config?.live_available;
 
   const saveCurrentInstruction = async () => {
     if (!result || saving || savedInstructionId) return;
     setSaving(true);
     setSaveError(null);
+    const version = requestVersion.current;
     try {
       let image: Blob;
       let imageName: string;
@@ -298,10 +356,16 @@ export default function App() {
           'The original photo is unavailable. Please upload the notice again.',
         );
       }
-      const saved = await saveInstruction({ result, image, imageName });
-      setSavedInstructionId(saved.id);
+      const saved = await saveInstruction({
+        result,
+        image,
+        imageName,
+        checkedDocumentIds,
+      });
+      if (version === requestVersion.current) setSavedInstructionId(saved.id);
     } catch (saveFailure) {
-      setSaveError(describeError(saveFailure));
+      if (version === requestVersion.current)
+        setSaveError(describeError(saveFailure));
     } finally {
       setSaving(false);
     }
@@ -311,14 +375,33 @@ export default function App() {
     cancel();
     const url = URL.createObjectURL(entry.image);
     setSelection(null);
+    setAdjustedPhoto(null);
     setRestoredImage({ image: entry.image, imageName: entry.imageName, url });
     setOriginalUrl(url);
     setResult(entry.result);
     setComparison(null);
     setSavedInstructionId(entry.id);
+    setCheckedDocumentIds(entry.checkedDocumentIds);
     setSaveError(null);
     setError(null);
     setLibraryVisible(false);
+  };
+
+  const changeDocumentProgress = (ids: string[]) => {
+    setCheckedDocumentIds(ids);
+    if (!savedInstructionId) return;
+    const id = savedInstructionId;
+    const version = requestVersion.current;
+    // Writes are serialized so rapid taps cannot leave an older progress state saved.
+    const write = progressWrites.current.then(() =>
+      updateSavedProgress(id, ids),
+    );
+    progressWrites.current = write.catch((failure: unknown) => {
+      if (version === requestVersion.current)
+        setSaveError(
+          `Checklist changes could not be saved. ${describeError(failure)}`,
+        );
+    });
   };
 
   return (
@@ -346,6 +429,17 @@ export default function App() {
         </div>
       </header>
       <main>
+        {offline && (
+          <p className="offline-note" role="status">
+            Offline · Open your saved notices. Connect to analyze a new photo.
+          </p>
+        )}
+        {offlineInstallFailed && (
+          <p className="offline-note" role="status">
+            Offline access could not be enabled. Saved notices still open while
+            this page is available.
+          </p>
+        )}
         {libraryVisible ? (
           <SavedInstructions
             onOpen={openSavedInstruction}
@@ -365,7 +459,7 @@ export default function App() {
                 </h1>
               </section>
             )}
-            {configError && (
+            {configError && !offline && (
               <div className="bootstrap-error">
                 <ErrorNotice message={configError} />
                 <button
@@ -387,7 +481,7 @@ export default function App() {
                   className="visually-hidden"
                   ref={fileInput}
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   aria-label="Upload notice image"
                   onChange={(event) => {
                     chooseFile(event.target.files?.[0]);
@@ -450,6 +544,24 @@ export default function App() {
                       <div className="preview-actions">
                         <button
                           className="text-button"
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => setEditorVisible(true)}
+                        >
+                          Adjust photo
+                        </button>
+                        {adjustedPhoto && (
+                          <button
+                            className="text-button"
+                            type="button"
+                            disabled={Boolean(pending)}
+                            onClick={() => setAdjustedPhoto(null)}
+                          >
+                            Use original
+                          </button>
+                        )}
+                        <button
+                          className="text-button"
                           ref={cameraButton}
                           type="button"
                           disabled={Boolean(pending)}
@@ -470,7 +582,7 @@ export default function App() {
                     </div>
                     <div className="image-preview">
                       <img
-                        src={selection.url}
+                        src={adjustedPhoto?.url ?? selection.url}
                         alt="Preview of the selected notice"
                       />
                     </div>
@@ -494,6 +606,12 @@ export default function App() {
                     <p className="photo-tip">
                       Check that the small print is sharp and there’s no glare.
                     </p>
+                    {adjustedPhoto && (
+                      <p className="photo-tip">
+                        Adjusted copy for analysis. Saving keeps the original
+                        photo.
+                      </p>
+                    )}
                     {selection.file.size > MAX_UPLOAD_BYTES && (
                       <p className="photo-tip">
                         Large photos are compressed for analysis. This preview
@@ -700,6 +818,10 @@ export default function App() {
                   <InstructionResult
                     result={result}
                     debugEnabled={Boolean(config?.debug_enabled)}
+                    originalUrl={originalUrl ?? undefined}
+                    checkedDocumentIds={checkedDocumentIds}
+                    onDocumentProgressChange={changeDocumentProgress}
+                    documentProgressDisabled={saving}
                   />
                 )}
                 {comparison && (
@@ -722,6 +844,7 @@ export default function App() {
                           <InstructionResult
                             result={entry.result}
                             debugEnabled={Boolean(config?.debug_enabled)}
+                            originalUrl={originalUrl ?? undefined}
                           />
                         )}
                         {!entry.result && !entry.error && (
@@ -787,6 +910,17 @@ export default function App() {
           onUpload={() => {
             setCameraVisible(false);
             fileInput.current?.click();
+          }}
+        />
+      )}
+      {editorVisible && selection && (
+        <PhotoEditor
+          file={selection.file}
+          url={selection.url}
+          onClose={() => setEditorVisible(false)}
+          onApply={(file) => {
+            setAdjustedPhoto({ file, url: URL.createObjectURL(file) });
+            setEditorVisible(false);
           }}
         />
       )}

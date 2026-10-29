@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
+import { disjointTokenCost } from '../shared/tokenCost.js';
 
 const identifier = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 const price = z.number().finite().nonnegative();
@@ -216,13 +217,18 @@ export function estimateBenchmarkCost(
   if (input > 272_000)
     return unavailable('long_context_pricing_not_configured');
   const uncached = input - read - write;
+  const cost = disjointTokenCost(
+    { input, output, cacheRead: read, cacheWrite: write },
+    {
+      input: pricing.input,
+      output: pricing.output,
+      cacheRead: pricing.cached_input,
+      cacheWrite: pricing.cache_write,
+    },
+  );
+  if (cost === null) return unavailable('configured_cost_not_finite_or_valid');
   return {
-    estimated_cost_usd:
-      (uncached * pricing.input +
-        read * pricing.cached_input +
-        write * pricing.cache_write +
-        output * pricing.output) /
-      1_000_000,
+    estimated_cost_usd: cost,
     uncached_input_tokens: uncached,
     unavailable_reason: null,
   };

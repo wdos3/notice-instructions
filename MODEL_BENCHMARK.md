@@ -4,6 +4,8 @@
 
 The broader source review changes the earlier recommendation based on two timing samples. It does not prove that GPT-6 is universally more accurate. All four settings produced some source interpretation or relationship errors, especially on the dense employment notice. Low reasoning effort should not be adopted solely because it is faster or cheaper.
 
+**Source-review correction, October 13:** a fresh original-resolution inspection confirms that the recruitment essay subtitle reads `경제/사회` (economics/social fields), rather than `경제/시사` in the initial agent annotation. The claims below criticizing social-field wording in favor of current affairs are withdrawn. The historical normal-fact counts have not been re-adjudicated and must be treated as provisional; source annotations and agent reviews are not certified ground truth. Interview text still reads `경험면접/PT면접`. This correction does not change measured request timing, reported usage, application acceptance, or browser-layout results.
+
 ## Method and dataset
 
 Forty paid Responses API requests were made: five existing original phone photographs × two models × two reasoning efforts × two repetitions. The run started at 00:29:51 and ended at 00:41:04 on October 13, 2026, Korea time. No additional paid calls were made for grading, failure diagnosis, or browser replay.

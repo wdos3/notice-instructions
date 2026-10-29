@@ -24,6 +24,7 @@ test('phone-first question order, separate activity colors, and supported sequen
   analysis.action_flow = [
     {
       ...analysis.action_flow[0],
+      id: 'session-learn',
       step: 1,
       group_id: 'session',
       title: 'Learn about the programme',
@@ -34,6 +35,7 @@ test('phone-first question order, separate activity colors, and supported sequen
     },
     {
       ...analysis.action_flow[0],
+      id: 'session-meet',
       step: 2,
       group_id: 'session',
       title: 'Meet faculty',
@@ -44,6 +46,7 @@ test('phone-first question order, separate activity colors, and supported sequen
     },
     {
       ...analysis.action_flow[0],
+      id: 'application-prepare',
       step: 3,
       group_id: 'application',
       title: 'Prepare your form',
@@ -54,6 +57,7 @@ test('phone-first question order, separate activity colors, and supported sequen
     },
     {
       ...analysis.action_flow[0],
+      id: 'application-submit',
       step: 4,
       group_id: 'application',
       title: 'Submit the form',
@@ -67,8 +71,13 @@ test('phone-first question order, separate activity colors, and supported sequen
     {
       ...analysis.deadlines[0],
       label: 'Information session',
-      start: null,
-      end: null,
+      id: 'session-date',
+      calendar: {
+        kind: 'single',
+        dates: [{ year: null, month: 10, day: 8 }],
+        time_text: '18:00',
+        tentative: false,
+      },
       display_text: 'October 8 · 18:00',
       importance: 'normal',
       source_quote: 'Information session: October 8, 18:00',
@@ -76,8 +85,16 @@ test('phone-first question order, separate activity colors, and supported sequen
     {
       ...analysis.deadlines[0],
       label: 'Application period',
-      start: null,
-      end: null,
+      id: 'application-date',
+      calendar: {
+        kind: 'range',
+        dates: [
+          { year: null, month: 10, day: 14 },
+          { year: null, month: 10, day: 21 },
+        ],
+        time_text: null,
+        tentative: false,
+      },
       display_text: 'October 14–21',
       importance: 'critical',
       source_quote: 'Application period: October 14–21',
@@ -103,6 +120,7 @@ test('phone-first question order, separate activity colors, and supported sequen
   analysis.benefits = [];
   analysis.warnings = [];
   analysis.contact = {
+    method: null,
     department: null,
     email: null,
     phone: null,
@@ -180,11 +198,56 @@ test('legacy saved instructions use the template without inventing a location or
   analysis.action_flow = demos[2].analysis.action_flow.map((action) => {
     const legacy: Record<string, unknown> = { ...action };
     delete legacy.group_id;
+    delete legacy.id;
+    delete legacy.participation;
+    delete legacy.condition;
+    delete legacy.stage;
+    delete legacy.attach_to_action_id;
+    delete legacy.attachment_source_quote;
     return legacy;
   });
   delete analysis.locations;
   delete analysis.action_groups;
   delete analysis.action_links;
+  for (const section of [
+    'eligibility',
+    'requirements',
+    'documents_required',
+    'benefits',
+    'warnings',
+    'additional_information',
+    'extracted_information',
+  ]) {
+    analysis[section] = (analysis[section] as Record<string, unknown>[]).map(
+      ({ id, stage, visual, ...record }) => {
+        void id;
+        void stage;
+        void visual;
+        return record;
+      },
+    );
+  }
+  analysis.contact = Object.fromEntries(
+    Object.entries(
+      analysis.contact as Record<string, Record<string, unknown> | null>,
+    )
+      .filter(([key]) => key !== 'method')
+      .map(([key, value]) => {
+        if (!value) return [key, null];
+        const { id, stage, visual, ...record } = value;
+        void id;
+        void stage;
+        void visual;
+        return [key, record];
+      }),
+  );
+  analysis.deadlines = (analysis.deadlines as Record<string, unknown>[]).map(
+    ({ id, calendar, ...record }) => {
+      void id;
+      void calendar;
+      return { ...record, start: null, end: null };
+    },
+  );
   const photo = await sharp({
     create: { width: 160, height: 220, channels: 3, background: 'white' },
   })

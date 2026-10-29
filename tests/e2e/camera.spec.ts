@@ -167,7 +167,10 @@ test('Upload Image opens only the image chooser and does not request a camera', 
 }) => {
   await page.goto('/');
   const input = page.getByLabel('Upload notice image');
-  await expect(input).toHaveAttribute('accept', 'image/*');
+  await expect(input).toHaveAttribute(
+    'accept',
+    'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
+  );
   await expect(input).not.toHaveAttribute('capture');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload Image', exact: true }).click();

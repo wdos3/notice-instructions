@@ -15,7 +15,7 @@ Browser: preserve smaller originals; prepare oversized photos locally
     ↓
 Express: bounded in-memory upload and image validation
     ↓
-OpenAI Responses API: original image + extraction instructions
+OpenAI Responses API: original/prepared image + extraction instructions
     ↓
 Strict structured JSON
     ↓
@@ -26,7 +26,7 @@ React components + CSS + SVG icons
 English question template, action groups, and supporting cards
 ```
 
-The OpenAI call runs on the server. It receives the image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
+The OpenAI call runs on the server. It receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
 
 The primary pipeline has no mandatory OCR step or separate translation service. The API receives document pixels directly, not OCR text. Server image decoding validates the upload. An OCR fallback could later be added behind the analyzer interface without changing the renderer or schema.
 
@@ -61,32 +61,45 @@ Choose a model that your OpenAI account can access and whose current documentati
 
 Reasoning effort is separate from the model ID. For GPT-6 Luna with low effort, set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=low` in the server environment. Blank or absent effort omits the parameter and preserves the selected model's API default. Accepted API values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; availability varies by model. The server sends the selected effort as `reasoning.effort`. Restart the local server after editing `.env`. The hosted site uses Vercel environment variables separately; editing the local file does not change them. See the official [GPT-6 Luna documentation](https://developers.openai.com/api/docs/models/gpt-6-luna).
 
+Optional `OPENAI_SERVICE_TIER` sets the Responses processing tier (`auto`, `default`, `fast`, `flex`, or `priority`); blank leaves the API default. Availability depends on the model and account. The returned tier is recorded separately, and cost estimates require it to match the configured pricing scope. This setting does not select a model or reasoning effort.
+
 The implementation uses the current official JavaScript SDK, Responses API image input, and structured output parsing. Consult the official [image understanding guide](https://developers.openai.com/api/docs/guides/images-vision), [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs), and [model catalog](https://developers.openai.com/api/docs/models) when selecting a model. API availability and prices can change independently of this prototype.
 
 ### Environment variables
 
-| Variable                               | Default    | Meaning                                                                                                                                        |
-| -------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPENAI_API_KEY`                       | Unset      | Server API key; required for live analysis.                                                                                                    |
-| `OPENAI_MODEL`                         | Unset      | Explicit model ID; required for live analysis.                                                                                                 |
-| `OPENAI_REASONING_EFFORT`              | Unset      | Optional Responses reasoning effort; blank preserves the model default. Supported values depend on the selected model.                         |
-| `PORT`                                 | `3018`     | Express server port; the development Vite proxy also uses 3018.                                                                                |
-| `OPENAI_IMAGE_DETAIL`                  | `auto`     | API image detail: `auto`, `low`, `high`, or `original`; use only settings supported by the selected model.                                     |
-| `OPENAI_TIMEOUT_MS`                    | `90000`    | Timeout per model request.                                                                                                                     |
-| `OPENAI_MAX_OUTPUT_TOKENS`             | `10000`    | Output-token limit; an incomplete response is rejected.                                                                                        |
-| `SUPPORTED_DOCUMENT_LANGUAGES`         | `ko,en`    | Comma-separated supported source-language codes. Output stays English.                                                                         |
-| `MAX_IMAGE_BYTES`                      | `26214400` | Maximum source-file size accepted by the UI and server: 25 MiB. The browser prepares files above the separate 4,000,000-byte transport target. |
-| `MAX_IMAGE_PIXELS`                     | `60000000` | Maximum decoded width × height: 60 megapixels.                                                                                                 |
-| `RATE_LIMIT_WINDOW_MS`                 | `60000`    | Analysis rate-limit window.                                                                                                                    |
-| `RATE_LIMIT_REQUESTS`                  | `10`       | Maximum analysis/comparison requests per client in that window.                                                                                |
-| `MAX_CONCURRENT_ANALYSES`              | `2`        | Maximum simultaneous upload/analysis requests per server process; a comparison runs up to three model calls within one request.                |
-| `DEBUG_PANEL_ENABLED`                  | `false`    | Show the optional developer details panel.                                                                                                     |
-| `MODEL_COMPARISON_ENABLED`             | `false`    | Enable developer model comparison.                                                                                                             |
-| `COMPARISON_MODELS`                    | Empty      | Comma-separated allowlist of two or three model IDs when comparison is enabled.                                                                |
-| `MODEL_INPUT_PRICE_PER_MILLION`        | Unset      | Input price for `OPENAI_MODEL`, in USD per million tokens.                                                                                     |
-| `MODEL_OUTPUT_PRICE_PER_MILLION`       | Unset      | Output price for `OPENAI_MODEL`, in USD per million tokens.                                                                                    |
-| `MODEL_CACHED_INPUT_PRICE_PER_MILLION` | Unset      | Cached-input price for `OPENAI_MODEL`, needed when cached tokens are reported.                                                                 |
-| `MODEL_PRICING_JSON`                   | Unset      | Per-model pricing map for comparisons; overrides matching default-model prices.                                                                |
+| Variable                               | Default     | Meaning                                                                                                                                        |
+| -------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`                       | Unset       | Server API key; required for live analysis.                                                                                                    |
+| `OPENAI_MODEL`                         | Unset       | Explicit model ID; required for live analysis.                                                                                                 |
+| `OPENAI_REASONING_EFFORT`              | Unset       | Optional Responses reasoning effort; blank preserves the model default. Supported values depend on the selected model.                         |
+| `OPENAI_SERVICE_TIER`                  | Unset       | Optional Responses processing tier; blank preserves the API default.                                                                           |
+| `PORT`                                 | `3018`      | Express server port; the development Vite proxy also uses 3018.                                                                                |
+| `OPENAI_IMAGE_DETAIL`                  | `auto`      | API image detail: `auto`, `low`, `high`, or `original`; use only settings supported by the selected model.                                     |
+| `OPENAI_TIMEOUT_MS`                    | `90000`     | Timeout per model request.                                                                                                                     |
+| `OPENAI_MAX_OUTPUT_TOKENS`             | `10000`     | Output-token limit; an incomplete response is rejected.                                                                                        |
+| `SUPPORTED_DOCUMENT_LANGUAGES`         | `ko,en`     | Comma-separated supported source-language codes. Output stays English.                                                                         |
+| `MAX_IMAGE_BYTES`                      | `26214400`  | Maximum source-file size accepted by the UI and server: 25 MiB. The browser prepares files above the separate 4,000,000-byte transport target. |
+| `MAX_IMAGE_PIXELS`                     | `60000000`  | Maximum decoded width × height: 60 megapixels.                                                                                                 |
+| `RATE_LIMIT_WINDOW_MS`                 | `60000`     | Analysis rate-limit window.                                                                                                                    |
+| `RATE_LIMIT_REQUESTS`                  | `10`        | Maximum analysis/comparison requests per client in that window.                                                                                |
+| `MAX_CONCURRENT_ANALYSES`              | `2`         | Maximum simultaneous upload/analysis requests per process and admitted provider calls; comparison attempts also pass the guard.                |
+| `DEBUG_PANEL_ENABLED`                  | `false`     | Show the optional developer details panel.                                                                                                     |
+| `MODEL_COMPARISON_ENABLED`             | `false`     | Enable developer model comparison.                                                                                                             |
+| `COMPARISON_MODELS`                    | Empty       | Comma-separated allowlist of two or three model IDs when comparison is enabled.                                                                |
+| `MODEL_INPUT_PRICE_PER_MILLION`        | Unset       | Input price for `OPENAI_MODEL`, in USD per million tokens.                                                                                     |
+| `MODEL_OUTPUT_PRICE_PER_MILLION`       | Unset       | Output price for `OPENAI_MODEL`, in USD per million tokens.                                                                                    |
+| `MODEL_CACHED_INPUT_PRICE_PER_MILLION` | Unset       | Cached-input price for `OPENAI_MODEL`, needed when cached tokens are reported.                                                                 |
+| `MODEL_CACHE_WRITE_PRICE_PER_MILLION`  | Unset       | Cache-write price; required for nonzero reported writes.                                                                                       |
+| `MODEL_PRICE_SERVICE_TIER`             | `default`   | Processing tier to which the main model pricing applies. An actual different/unknown tier has no estimate.                                     |
+| `MODEL_PRICING_JSON`                   | Unset       | Per-model pricing map for comparisons; overrides matching default-model prices.                                                                |
+| `UPSTASH_REDIS_REST_URL`               | Unset       | HTTPS endpoint for optional shared operational limits. Configure with its token.                                                               |
+| `UPSTASH_REDIS_REST_TOKEN`             | Unset       | Server-only Redis REST token; never expose it to the browser.                                                                                  |
+| `SHARED_LIMITS_REQUIRED`               | `false`     | Refuse live analysis if the shared store is not configured.                                                                                    |
+| `NOTICE_LIMIT_NAMESPACE`               | `visnotice` | Shared key namespace; use distinct values for environments that need separate limits.                                                          |
+| `DAILY_ANALYSIS_CALL_LIMIT`            | `100`       | Analysis attempts per UTC day; each comparison model consumes an attempt.                                                                      |
+| `DAILY_ANALYSIS_BUDGET_USD`            | Unset       | Optional estimated USD admission budget; requires a per-attempt reservation.                                                                   |
+| `ANALYSIS_BUDGET_RESERVATION_USD`      | Unset       | Configured amount reserved before each analysis attempt, reconciled when cost is available.                                                    |
+| `OPERATIONS_TELEMETRY_ENABLED`         | `false`     | Emit bounded request ID, status/code, duration, and cancellation metadata; excludes document contents.                                         |
 
 Boolean flags accept `true` or `false`. Limits must be positive integers; prices must be finite nonnegative numbers. Invalid configuration fails at startup instead of silently ignoring mistakes. If you change `PORT` during development, update the proxy target in `vite.config.ts` to match. Expanding the language list permits experiments; it does not establish the chosen model's accuracy in that language.
 
@@ -98,17 +111,17 @@ Run `npm run check:instructions` to validate the file without making an API call
 
 The server reads the file once at the start of each live analysis, including on a warm instance. Local edits apply to the next request without restarting the server; a request already underway retains its loaded rules. Production uses its bundled copy, so commit/push to `main` and wait for Vercel deployment. Editing only your local file does not update the public site. Environment changes still need a local restart. Saved results retain their prior content; synthetic demos do not use these prompts. Regenerate a notice to compare instruction changes.
 
-The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; React/CSS control calendars, question order, colors, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
+The current Model instructions block contains approximately 19,482 characters; the exact count can change with edits. The API receives only the two marked blocks, the selected image, strict JSON Schema, and request settings—not every linked source file. The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; React/CSS control calendars, question order, colors, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
 
 ## Using the application
 
 1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
-2. Inspect the preview before selecting **Generate Instructions**.
-3. Read **What, When, Who, Where, and How** in order, then any **Extra** information. Follow connecting arrows only within a confirmed sequential activity.
+2. Inspect the preview. Optionally select **Adjust photo** to rotate/crop an analysis copy, then select **Generate Instructions**.
+3. Use the overview for the first confirmed action and emphasized date, then section shortcuts or **What, When, Who, Where, and How**, followed by any **Extra** information. Follow connecting arrows only within a confirmed sequential activity; optional/conditional choices have separate cues.
 4. Check the visible uncertainty warnings before acting on important details.
-5. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
+5. Select **Check source** beside a fact to inspect its exact quoted evidence and compare the original photo. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
 6. Select **Save instructions** if you want to keep this result and its original image in this browser.
-7. Open the bookmark button beside the theme control to view saved instructions, reopen an entry, or delete it.
+7. Open the bookmark button beside the theme control to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
 
 The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; the theme preference saves only your selected theme. Saving a document is a separate explicit action.
 
@@ -116,13 +129,15 @@ The processing view shows an indeterminate activity state, not invented percenta
 
 The app requests high-resolution video using ideal dimensions; the browser negotiates what the device supports. Where available it attempts native still-photo capture. Otherwise it creates a JPEG from the complete negotiated video frame without cropping or downsampling and identifies that fallback in review. Native still settings and browser/device video limits determine actual resolution; this does not guarantee the sensor's maximum resolution or the quality of the native camera app. Check small text before accepting a photo.
 
-**Upload Image** opens an ordinary image-only picker (`accept="image/*"`, no camera capture hint) for existing photos. Gallery/Photos/file-provider options and any native source menu are controlled by Android/iOS and the browser; a web page cannot universally force a gallery-only chooser. The two application actions are separate: Take Photo requests live camera access, while Upload Image does not. Drag/drop remains supported. JPG/JPEG, PNG, and WEBP are accepted; HEIC and other selected formats still need conversion. [Browser camera API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia), [file selection](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
+**Upload Image** opens an ordinary image-only picker (`accept="image/*"`, no camera capture hint) for existing photos. Gallery/Photos/file-provider options and any native source menu are controlled by Android/iOS and the browser; a web page cannot universally force a gallery-only chooser. The two application actions are separate: Take Photo requests live camera access, while Upload Image does not. Drag/drop remains supported. JPG/JPEG, PNG, and WEBP are accepted. HEIC/HEIF and other unsupported formats receive a clear conversion message; convert them to JPG/PNG/WEBP or use the app camera. [Browser camera API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia), [file selection](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 
 Phone photographs are normal input. The model is instructed to work with legible regions despite an angle, perspective, uneven lighting, glare, shadows, or background clutter. Useful partial content is retained and genuinely unreadable details remain uncertain. The app does not reconstruct hidden text from context. Take a closer, sharper photograph when important small text cannot be read.
 
-Images at or below **4,000,000 bytes** keep their original bytes. Larger files, up to the configured 25 MiB source cap, are prepared on your device before upload. The browser first tries full-resolution JPEG copies with bounded quality settings. If needed, it reduces dimensions without taking an originally larger image below a 2400-pixel long edge. If a usable copy still does not fit, it asks for a closer crop or smaller source. This preparation can affect tiny text; review the result against the retained original. It does not decode QR codes, run OCR, or upload the source to a separate image service.
+The optional photo editor rotates in quarter turns and crops on-device; it sends only the edited analysis copy while preserving the original photograph for source comparison and explicit saving. It does not perform perspective correction, restore obscured text, or call another service. An edit can exclude important small print, so include the full relevant notice.
 
-**Cancel** stops waiting for the result in the browser. It does not guarantee cancellation of a provider request that has already begun, and that request may still incur an API charge.
+Without an edit, images at or below **4,000,000 bytes** keep their original bytes. Larger files, up to the configured 25 MiB source cap, are prepared on your device before upload. The browser first tries full-resolution JPEG copies with bounded quality settings. If needed, it reduces dimensions without taking an originally larger image below a 2400-pixel long edge. If a usable copy still does not fit, it asks for a closer crop or smaller source. This preparation can affect tiny text; review the result against the retained original. It does not decode QR codes, run OCR, or upload the source to a separate image service.
+
+**Cancel** aborts the browser request and the server forwards cancellation to the SDK when the disconnect is observed. Capacity is released only when analysis settles. A request already sent to the provider may still finish or be billed; cancellation is not a guarantee of no API charge.
 
 The three built-in demos represent a university research recruitment poster, a scholarship notice, and an event/application announcement. Their images and JSON are synthetic fixtures. Loading a demo does not analyze an arbitrary uploaded image and does not measure a real model's accuracy.
 
@@ -136,27 +151,35 @@ The library belongs to this browser profile and site origin. It is not synchroni
 
 If IndexedDB is unavailable, permission is denied, or storage is full, the app reports that saving failed and keeps the current result available. Stored results are validated before reopening. Damaged records with usable identifiers appear as individually deletable placeholders; malformed identifiers or an incompatible storage format produce a library error while leaving saved data untouched. Damaged data is never silently rendered as reliable instructions. See `IMPLEMENTATION_STATUS.md` for the verification of this workflow and any remaining limitations.
 
-Previously saved entries are accepted only when they match one of the two exact, previously published schemas, then adapted for the current renderer. The database and stored-record version remain unchanged. Both adapters add an empty `action_links` array rather than inferring relationships. The oldest shape also receives empty locations and groups; its location-like facts remain in **Extra**. Original images, dates, facts, and uncertainty are preserved. Live API responses must satisfy the full current schema and cannot use this saved-record compatibility path.
+The library reads metadata and optional thumbnails in pages of 12; original photo bytes load when an entry is opened. Checked document IDs are validated against confirmed documents and persist only for saved entries. Unsaved results use transient checkboxes. A failed progress write is reported rather than silently claiming it was saved.
+
+**Export backup** downloads a local JSON file containing results, original photos, and checklist progress. **Import backup** validates the complete file before one atomic transaction: duplicate IDs do not overwrite existing notices, and any invalid or conflicting entry prevents the whole import. One backup is limited to 100 entries, 64 MiB of decoded photograph bytes, and a 96 MiB JSON file. Photos retain the 25 MiB per-image cap. Backups are sensitive local files; exporting does not upload them or provide encryption/cloud synchronization.
+
+Previously saved entries are accepted only when they match one of three exact published older result schemas, then adapted for the current renderer. Mixed-version or incomplete live responses cannot use this path. Adapters generate deterministic fact/action IDs, translate existing valid links, and preserve the exact original text/evidence and uncertainty. Historical `start`/`end` values cannot establish whether dates were ranges or alternatives, so their calendars become `unknown` while the complete date wording remains visible. Older actions use `participation: "unspecified"`; absent locations/groups/links remain empty rather than being invented. Old cost estimates are withheld because cache-write usage and actual tiers were not recorded. Original images are retained; reopening does not re-analyze them.
+
+### Offline saved notices
+
+The production build generates a service worker for the public app shell: the index, its built JavaScript/CSS assets, and favicon on an exact allowlist. It never caches API requests, uploaded photos, or model results. You must first visit online and successfully install the shell before offline reopening is available; browser storage policies can remove it. Offline mode disables new analysis while allowing the local saved library to be opened. If service-worker installation fails, the app reports that offline access was not enabled; an already open page can still read saved notices. The shell cache does not guarantee browser credential handling, permanent storage, or native phone behavior.
 
 ## Structured data and source transparency
 
 `shared/schema.ts` is the authoritative schema shared by the server and frontend. Top-level fields include:
 
-| Field                                               | Purpose                                                                                          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                      |
-| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                          |
-| `quality`                                           | Assessment and readable-image limitations.                                                       |
-| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts. |
-| `action_groups`                                     | Labeled activities with stable IDs and an explicit `sequence` or `independent` relationship.     |
-| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.     |
-| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                |
-| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                          |
-| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                     |
-| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                  |
-| `contact`                                           | Nullable department, phone, email, and website facts.                                            |
-| `extracted_information`                             | Readable English information with original-language evidence.                                    |
-| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                     |
+| Field                                               | Purpose                                                                                            |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                        |
+| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                            |
+| `quality`                                           | Assessment and readable-image limitations.                                                         |
+| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts.   |
+| `action_groups`                                     | Labeled activities with stable IDs and `sequence`, `independent`, or `alternatives` relationships. |
+| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.       |
+| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                  |
+| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                            |
+| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                       |
+| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                    |
+| `contact`                                           | Nullable department, phone, email, website, and questions/support method facts.                    |
+| `extracted_information`                             | Supplemental material details not represented in another canonical section, with source evidence.  |
+| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                       |
 
 All schema keys are required for strict Structured Outputs. Unpopulated sections use empty arrays; an absent contact or scalar value uses `null` where the schema permits it. Unreadable or ambiguous source details belong in `uncertainties`. The five core questions remain visible with neutral placeholders when an answer has not been confirmed; an empty extraction is not proof that the source omitted that information. Empty optional **Extra** sections are omitted.
 
@@ -164,18 +187,25 @@ An evidence-bearing fact has this shape:
 
 ```json
 {
+  "id": "application-documents",
   "text": "Submit the application and research plan.",
   "source_quote": "신청서 및 연구계획서 제출",
   "certainty": "confirmed",
-  "reason": null
+  "reason": null,
+  "stage": "Initial application",
+  "visual": null
 }
 ```
 
-An action also has `step`, `title`, `instruction`, an allowlisted `icon`, `importance`, one or more `source_quotes`, and a nullable `group_id`. A non-null group reference must identify an `action_groups` entry; duplicate group IDs and unknown references are rejected. A location uses a `label` plus the evidence-bearing fact fields shown above. An uncertain value must remain marked `uncertain`, with its ambiguity explained. Deadline `start` and `end` use complete `YYYY-MM-DD` dates or `null`; calendar validity and forward ranges are checked. Times and exact wording stay in `display_text`. Missing year or time information must not be guessed.
+Facts have stable `id` values unique across sections, contacts, and supplemental extracted details. Each material fact has one canonical semantic home; source-preserving action links reuse it. A location adds its activity `label`. `contact.method` retains a printed questions/support channel (for example, a recruitment Q&A board) without requiring invented office, telephone, email, or URL data. Optional `stage` identifies a source-stated phase. `visual` is null or a validated quantity (exact/minimum/maximum/range with units) or threshold table (`any`/`all`, numeric or literal alphanumeric grade values, units, and minimum/maximum/exact operators). Numeric visuals accompany the full canonical text so conditions and exclusions remain visible; mathematical validation does not verify the reading.
 
-`action_links` is required in current responses and uses `[]` when no explicit associations are supported. Each link contains `step`, an allowlisted supporting `section`, a zero-based `index`, `source_quote`, `certainty`, and `reason`. Validation rejects duplicate action identifiers, broken references, and duplicate step/section/index links. Normalization remaps links through the original unique action identifiers when numbering steps. A quote and valid references establish a structured claim, not proof that the relationship is true.
+Actions have stable `id`, presentation `step`, `title`, `instruction`, allowlisted `icon`, `importance`, `source_quotes`, nullable `group_id`, `participation`, `condition`, `stage`, `attach_to_action_id`, and `attachment_source_quote`. Participation is `required`, `optional`, `conditional`, or `unspecified`; conditional actions must state a condition supported by their source quotes. Known group references and unique identifiers are required. A source-quoted attachment can nest a supporting action beneath its actual phase, such as documents brought to an interview. Missing, cyclic, self-referential, cross-group, or uncertain-parent attachments are withheld visibly and shown separately without implying a sequence. A number or shared audience does not establish a dependency.
 
-The analyzer explicitly instructs the model to avoid invented dates, money, eligibility, documents, procedures, locations, and contact details. Validation rejects unknown keys, invalid enums, missing fields, malformed JSON, and oversized strings/collections. Normalization makes step numbers sequential and surfaces uncertain facts and image-quality issues as warnings. The renderer keeps uncertain details visible for inspection and excludes them from confident instruction cards.
+Deadlines use `calendar.kind` (`single`, `range`, `alternatives`, `month`, or `unknown`) and `dates` containing `year`, `month`, and `day`. Missing years stay null; month-only dates have day null; unknown calendars have no date endpoints. `time_text` retains printed times/timezones, and `tentative` identifies an explicitly provisional schedule. Calendar validity, cardinality, precision, duplicate alternatives, and explicit-year ranges are checked. Full wording stays in `display_text`; no current year, missing day, or time is invented.
+
+`action_links` uses `action_id`, an allowlisted supporting `section`, `fact_id`, `source_quote`, `certainty`, and `reason`. Reordering a section does not change the target. Structurally malformed responses and ambiguous duplicate identifiers are rejected. A broken optional association is withheld with visible uncertainty while supported facts remain; no relationship is guessed to repair it. Links with blank evidence or uncertain endpoints do not become confirmed arrows. Contact links resolve a canonical contact fact by ID. Quotes and valid references are structured claims, not independent proof of a relationship.
+
+The analyzer explicitly instructs the model to avoid invented dates, money, eligibility, documents, procedures, locations, and contact details. Validation rejects unknown keys, invalid enums, missing fields, malformed JSON, and oversized strings/collections. Normalization makes presentation step numbers sequential, downgrades blank/whitespace evidence per fact or action, and surfaces uncertainty and genuine image-quality issues. Supported facts are kept when another field lacks usable evidence. A narrow placement normalization recognizes original source quotes beginning with explicit `문의방법`/`문의처` labels as a questions/support method (when that field is empty), or `근무장소` as a workplace. It preserves the complete existing fact and ID and redirects existing links; it does not classify broad English prose, infer URLs/locations, or independently verify image pixels. Recruitment headcounts stated as `0명` are treated conservatively when the result asserts zero; this notation may be a placeholder rather than a confirmed absence of openings. The renderer keeps uncertain details visible for inspection and excludes them from confident instruction cards.
 
 These measures protect the data contract; they do not prove that the model read the photograph correctly. A plausible source excerpt can itself be a model error. Always compare important details with the original notice, and evaluate factual accuracy separately from schema validity.
 
@@ -183,7 +213,7 @@ QR codes are ignored. The application does not scan or follow their destinations
 
 ## Visualization
 
-The deterministic renderer uses the same question order in the DOM and on screen:
+A compact overview shows an emphasized confirmed date and the first confirmed listed action, with section shortcuts; it does not infer a new priority or procedure. The full template retains the same question order in the DOM and on screen:
 
 | Question                | Information shown                                                                                                            |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -200,13 +230,13 @@ Contact details appear under **How**, alongside application and participation in
 
 Benefits, warnings, and their conditions stay expanded. Additional facts are available under **Other details** in Extra, with the complete inventory also in **View extracted information**. The parent questions supply labels for dates, audience, and locations without repeated card headings. These presentation changes never truncate a fact or remove its source evidence.
 
-Only confirmed actions within an explicitly `sequence` group receive connecting arrows. No arrow crosses activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
+Only confirmed ordinary actions within an explicitly `sequence` group receive solid connecting arrows. Optional/conditional actions use separate labeled branch cues with no solid connection implying they apply to everyone; alternatives groups show choices. No arrow crosses unrelated activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
 
-Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Confirmed complete ISO dates receive calendar or range visuals while the full date/time wording and conditions remain visible. Dates without a supported year stay text; the renderer creates no inferred countdowns, durations, or maps. Icon-led fact tiles emphasize numeric expressions without changing their amounts, units, percentages, or qualifying text.
+Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Typed dates receive distinct single/range/alternative/month visuals while full date/time wording, tentativeness, and conditions remain visible. Yearless dates can show month/day without inventing a year; historical unknown calendars stay text; the renderer creates no inferred countdowns, durations, or maps. Icon-led fact tiles emphasize numeric expressions without changing their amounts, units, percentages, or qualifying text.
 
 An action can show an in-page link to its related date, location, eligibility, requirements, documents, support, or warning. A link appears only when the action, target, and relationship are confirmed. The reference sections remain visible, and uncertainty stays inspectable. These anchors express the model's source-backed associations; they do not independently establish causality or verify the reading.
 
-Text wraps rather than being truncated or cut to a fixed number of items. Only redundant presentation text is suppressed through conservative equality checks; distinct conditions remain available. The extracted-information view retains the validated inventory and source excerpts so concise instructions can be checked against the source. This preserves extracted data, but cannot recover facts the model missed. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
+Each important fact or action has **Check source** for its quoted source, with the original photo available for comparison. Text wraps rather than being truncated or cut to a fixed number of items. Only redundant presentation text is suppressed through conservative equality checks; distinct conditions remain available. The extracted-information view composes the complete validated inventory from all semantic sections and actions, with source excerpts. `extracted_information` supplies only otherwise unrepresented material details; the prompt no longer requires a second translation of facts already stored in a canonical section. Old saved duplicates remain inspectable rather than being blindly removed. Concise instructions can therefore be checked against the source. This preserves extracted data, but cannot recover facts the model missed. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
 
 ## Pricing and research configuration
 
@@ -219,11 +249,14 @@ Prices are configuration values in US dollars per million tokens:
 ```dotenv
 MODEL_INPUT_PRICE_PER_MILLION=
 MODEL_OUTPUT_PRICE_PER_MILLION=
+MODEL_CACHED_INPUT_PRICE_PER_MILLION=
+MODEL_CACHE_WRITE_PRICE_PER_MILLION=
+MODEL_PRICE_SERVICE_TIER=default
 ```
 
-Set them from the current [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) for the model being tested. The cost is an estimate computed from reported usage and configured prices. Missing usage or pricing is shown as unavailable rather than as zero. If the response reports cached input tokens, configure the cached-input rate too; the application will not silently charge those tokens at a guessed rate.
+Set them from the current [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) for the model being tested. The cost is an estimate computed from reported usage and configured prices. Missing usage or pricing is shown as unavailable rather than as zero. Configure cache-read and cache-write rates when their reported counts are nonzero. Input, cache reads, and cache writes are disjoint categories: ordinary input is `input - cache reads - cache writes`. Reasoning tokens are already included in output and are not charged twice. Missing categories, inconsistent usage, unconfirmed/different returned models, or a returned tier outside the configured pricing scope keep the estimate unavailable. Production and benchmark calculations use the same pure billing helper.
 
-The optional developer panel shows the reported model, processing duration, input/output tokens, estimated cost, schema validation status, and whether uncertainty was detected. It is disabled by default. Model comparison is also an explicitly enabled developer feature with a server-side allowlist; normal users do not get an unrestricted model selector.
+The optional developer panel shows requested and actual models, actual processing tier/reasoning effort, processing duration, input/output/cache-read/cache-write/reasoning tokens, estimated cost, schema validity, uncertainty, and hashes of the loaded prompts/schema. It is disabled by default. Model comparison is also an explicitly enabled developer feature with a server-side allowlist; normal users do not get an unrestricted model selector.
 
 For example, enable comparison with actual compatible model IDs that your account can use:
 
@@ -233,9 +266,19 @@ MODEL_COMPARISON_ENABLED=true
 COMPARISON_MODELS=your-model-a,your-model-b
 ```
 
-Use `MODEL_PRICING_JSON` for multiple models. Its shape is `{"your-model-a":{"input":RATE,"output":RATE,"cached_input":RATE}}`; replace `RATE` with each model's actual numeric price. `cached_input` is optional only when cached usage is zero. This map is server configuration and is not passed to the model.
+Use `MODEL_PRICING_JSON` for multiple models. Its shape is `{"your-model-a":{"input":RATE,"output":RATE,"cached_input":RATE,"cache_write":RATE,"service_tier":"default"}}`; replace `RATE` with each model's actual numeric price. Cache rates are optional only when their reported usage is zero. `service_tier` defaults to the Standard scope (`default`) when omitted. This map is server configuration and is not passed to the model.
 
 Switching `OPENAI_MODEL` lets you analyze the same photograph with cheaper and more capable compatible models without source changes. Restart the server after changing configuration. Compare factual accuracy, actionable coverage, omissions, uncertainty, latency, and cost; valid JSON alone is not a measure of document understanding. Side-by-side comparison makes separate API calls and can incur a charge for each model, including partial failures after work has begun.
+
+### Shared operational limits
+
+`server/operations.ts` adds a daily analysis-attempt limit and optional estimated USD admission budget. Every model call in a comparison reserves an attempt; cancellation or a potentially billed failure does not make an already started attempt free. Days use UTC. The normal request-rate and concurrency checks also remain in place.
+
+With `UPSTASH_REDIS_REST_URL` and its server-only token configured, atomic Redis scripts share counters and active leases across instances. See the official [Upstash Redis REST documentation](https://upstash.com/docs/redis/features/restapi) for the HTTPS endpoint and token. Use the same namespace for instances sharing a limit, or distinct namespaces for isolated environments. No uploaded photo, result, prompt, or contact is sent to this store. The shared store is optional and is not enabled merely by deploying this code.
+
+Without Redis, counters are per process and reset on restart; they cannot impose a global limit across Vercel instances. `SHARED_LIMITS_REQUIRED=true` refuses analysis without the store. If a configured Redis store is unavailable, admission fails closed instead of silently falling back to weaker local counters.
+
+A USD budget requires `ANALYSIS_BUDGET_RESERVATION_USD`: reserve a configured estimate before each attempt, then settle available usage-based costs. Unknown costs keep the reservation; actual costs may exceed it. This protects estimated admission, **not an invoice-level hard spending cap**. Choose reservations conservatively and use provider account controls as appropriate. Optional telemetry emits only fixed request IDs, outcome codes/status, durations, and cancellation flags; it does not log source content or provider error bodies.
 
 ## Privacy and security
 
@@ -248,7 +291,7 @@ Switching `OPENAI_MODEL` lets you analyze the same photograph with cheaper and m
 - Live analysis sends the original image or its prepared copy to OpenAI, including visible personal information. Original bytes may contain image metadata. Obtain permission when needed and avoid uploading sensitive documents unnecessarily.
 - The frontend renders text safely, and contact links are restricted to supported safe formats.
 
-The local library is the only document persistence feature. There is no server research database, automatic result archive, or cloud synchronization. Saved data stays until it is deleted or the browser removes the site's storage; it does not have an automatic retention deadline. Normal live analysis still sends an image to OpenAI, subject to the provider's data controls described above.
+Document persistence is limited to explicit browser-local saves and manual local backup files. Optional Redis stores operational counters and hashed client identifiers, not documents. There is no server research database, automatic result archive, or cloud synchronization. Saved data stays until it is deleted or the browser removes the site's storage; it does not have an automatic retention deadline. Normal live analysis still sends an image to OpenAI, subject to the provider's data controls described above.
 
 ## Errors and limitations
 
@@ -258,11 +301,11 @@ An `API_INVALID_KEY` error means OpenAI rejected the credential with `401 invali
 
 Permission errors are reported separately. A restricted key must allow the Responses API endpoint, and the associated project must have access to the selected model. See the official [API error guide](https://developers.openai.com/api/docs/guides/error-codes). Model compatibility and account access are separate checks.
 
-The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, malformed/refused model output, unreadable or non-document images, unsupported language, rate limiting, network failure, and server failure. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
+The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, output limits, content filtering, malformed/refused model output, unreadable or non-document images, unsupported language, rate/daily limits, shared-store failure, network failure, and server failure. Incomplete results are not shown, and an output limit is not attributed to photograph quality. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
 
 Korean and English notices are the intended scope. Small text, glare, shadows, dense tables, seals, handwriting, and strong perspective distortion can still defeat a multimodal model. The prototype cannot guarantee complete extraction or hallucination-free instructions. The analyzer is instructed to leave missing years, deadlines, amounts, and submission procedures unfilled; important details still require source comparison.
 
-This is a research prototype, not a production service. A public deployment needs an appropriate authentication/abuse-control strategy, monitoring without document content, and operational limits. The in-memory rate limiter and concurrency guard are per server process or warm function instance. They do not enforce a global API budget across Vercel instances. There is no cross-instance rate-limit store or automatic OCR fallback.
+This remains a research prototype. Physical Android/iOS camera behavior, extraction accuracy, and comprehension need separate device/source evaluation. Shared operational limits require the optional Redis configuration; unconfigured local counters do not impose global budgets. Estimated reservations do not guarantee invoice limits. There is no mandatory OCR fallback or automatic second-model verification, and source quotes can themselves be wrong. HEIC is unsupported; rotation/cropping cannot repair glare or strong perspective. Offline access depends on a successfully cached shell and available browser storage. Authentication and deployment monitoring remain operator choices.
 
 The local server binds to `127.0.0.1`. Vercel uses the separate exported Express application rather than this local listener.
 
@@ -345,4 +388,4 @@ IMPLEMENTATION_STATUS.md Verified state and remaining work
 
 The analyzer is the boundary for model experiments; keep provider calls there and retain the shared result contract. Add renderer features as deterministic components based on supported fields, rather than asking a model to generate HTML, SVG, or a final diagram.
 
-`server/analyzer.ts` exports `analyzeDocument(image, model)` and `createDocumentAnalyzer(config, provider?)`. The former is a simple experiment entrypoint; use the factory to reuse one SDK client across repeated runs. A `ValidatedImage` contains the original `Buffer`, validated MIME, width, and height. Call `validateImage` first, then pass the validated image and an explicitly selected model to the analyzer. Tests inject an `AnalysisProvider` rather than contacting OpenAI. SDK automatic retries are disabled to avoid unexpected duplicate analysis charges.
+`server/analyzer.ts` exports `analyzeDocument(image, model)` and `createDocumentAnalyzer(config, provider?)`. The factory's analyzer also accepts `{ signal }` as an optional third argument for cancellation. The former is a simple experiment entrypoint; use the factory to reuse one SDK client across repeated runs. A `ValidatedImage` contains the original `Buffer`, validated MIME, width, and height. Call `validateImage` first, then pass the validated image and an explicitly selected model to the analyzer. Tests inject an `AnalysisProvider` rather than contacting OpenAI. SDK automatic retries are disabled to avoid unexpected duplicate analysis charges.

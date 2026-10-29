@@ -6,7 +6,20 @@ import {
 } from './schema.js';
 
 export function fact(text: string, source_quote: string): Fact {
-  return { text, source_quote, certainty: 'confirmed', reason: null };
+  const hash = Array.from(`${text}:${source_quote}`).reduce(
+    (value, character) =>
+      Math.imul(value ^ character.codePointAt(0)!, 16777619) >>> 0,
+    2166136261,
+  );
+  return {
+    id: `fact-${hash.toString(16)}`,
+    text,
+    source_quote,
+    certainty: 'confirmed',
+    reason: null,
+    stage: null,
+    visual: null,
+  };
 }
 
 function base(title: string, original: string, type: string): Analysis {
@@ -31,7 +44,13 @@ function base(title: string, original: string, type: string): Analysis {
     documents_required: [],
     benefits: [],
     warnings: [],
-    contact: { department: null, phone: null, email: null, website: null },
+    contact: {
+      department: null,
+      phone: null,
+      email: null,
+      website: null,
+      method: null,
+    },
     additional_information: [],
     extracted_information: [],
     uncertainties: [],
@@ -54,6 +73,12 @@ research.action_groups = [
 ];
 research.action_flow = [
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'research-action-1',
     step: 1,
     group_id: 'research-application',
     title: 'Check eligibility',
@@ -65,6 +90,12 @@ research.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'research-action-2',
     step: 2,
     group_id: 'research-application',
     title: 'Form a team',
@@ -76,6 +107,12 @@ research.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'research-action-3',
     step: 3,
     group_id: 'research-application',
     title: 'Prepare documents',
@@ -88,6 +125,12 @@ research.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'research-action-4',
     step: 4,
     group_id: 'research-application',
     title: 'Submit online',
@@ -102,8 +145,16 @@ research.action_flow = [
 research.deadlines = [
   {
     label: 'Application period',
-    start: '2026-08-24',
-    end: '2026-09-20',
+    id: 'research-period',
+    calendar: {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 8, day: 24 },
+        { year: 2026, month: 9, day: 20 },
+      ],
+      time_text: 'closes at 17:00',
+      tentative: false,
+    },
     display_text: 'August 24 – September 20, 2026 · closes at 17:00',
     importance: 'critical',
     source_quote: '2026년 8월 24일~9월 20일 17:00',
@@ -115,6 +166,13 @@ research.eligibility = [
   fact('Enrolled undergraduate students', '대상: 재학 중인 학부생'),
 ];
 research.requirements = [fact('2–5 students per team', '팀 구성: 2~5명')];
+research.requirements[0].visual = {
+  kind: 'quantity',
+  minimum: 2,
+  maximum: 5,
+  bound: 'range',
+  unit: 'students per team',
+};
 research.documents_required = [
   fact('Application form', '신청서'),
   fact('Research plan', '연구계획서'),
@@ -125,33 +183,33 @@ research.documents_required = [
 ];
 research.action_links = [
   {
-    step: 1,
+    action_id: 'research-action-1',
     section: 'eligibility',
-    index: 0,
+    fact_id: research.eligibility[0].id,
     source_quote: '대상: 재학 중인 학부생',
     certainty: 'confirmed',
     reason: null,
   },
   {
-    step: 2,
+    action_id: 'research-action-2',
     section: 'requirements',
-    index: 0,
+    fact_id: research.requirements[0].id,
     source_quote: '팀 구성: 2~5명',
     certainty: 'confirmed',
     reason: null,
   },
-  ...research.documents_required.map((_document, index) => ({
-    step: 3,
+  ...research.documents_required.map((document) => ({
+    action_id: 'research-action-3',
     section: 'documents_required' as const,
-    index,
+    fact_id: document.id,
     source_quote: '제출 서류: 신청서, 연구계획서, 개인정보 수집·이용 동의서',
     certainty: 'confirmed' as const,
     reason: null,
   })),
   {
-    step: 4,
+    action_id: 'research-action-4',
     section: 'deadlines',
-    index: 0,
+    fact_id: research.deadlines[0].id,
     source_quote: '2026년 8월 24일~9월 20일 17:00',
     certainty: 'confirmed',
     reason: null,
@@ -163,6 +221,13 @@ research.benefits = [
     '선정 팀당 연구비 최대 50만원 지원',
   ),
 ];
+research.benefits[0].visual = {
+  kind: 'quantity',
+  minimum: null,
+  maximum: 500000,
+  bound: 'maximum',
+  unit: 'KRW per selected team',
+};
 research.warnings = [
   fact('Late submissions are not accepted.', '마감 후 접수 불가'),
 ];
@@ -187,6 +252,12 @@ scholarship.action_groups = [
 ];
 scholarship.action_flow = [
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'scholarship-action-1',
     step: 1,
     group_id: 'scholarship-application',
     title: 'Check the conditions',
@@ -198,6 +269,12 @@ scholarship.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'scholarship-action-2',
     step: 2,
     group_id: 'scholarship-application',
     title: 'Prepare documents',
@@ -209,6 +286,12 @@ scholarship.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'scholarship-action-3',
     step: 3,
     group_id: 'scholarship-application',
     title: 'Submit to the office',
@@ -224,8 +307,13 @@ scholarship.action_flow = [
 scholarship.deadlines = [
   {
     label: 'Application deadline',
-    start: null,
-    end: null,
+    id: 'scholarship-deadline',
+    calendar: {
+      kind: 'month',
+      dates: [{ year: null, month: 10, day: null }],
+      time_text: null,
+      tentative: false,
+    },
     display_text: 'October · day unreadable',
     importance: 'critical',
     source_quote: '신청 마감: 10월 [가려짐]일',
@@ -240,6 +328,11 @@ scholarship.eligibility = [
     '재학생, 평균 평점 3.0 이상',
   ),
 ];
+scholarship.eligibility[0].visual = {
+  kind: 'thresholds',
+  match: 'all',
+  items: [{ label: 'GPA', value: 3, unit: 'GPA', operator: 'minimum' }],
+};
 scholarship.locations = [
   {
     label: 'Submit documents in person',
@@ -252,17 +345,17 @@ scholarship.documents_required = [
 ];
 scholarship.action_links = [
   {
-    step: 1,
+    action_id: 'scholarship-action-1',
     section: 'eligibility',
-    index: 0,
+    fact_id: scholarship.eligibility[0].id,
     source_quote: '재학생, 평균 평점 3.0 이상',
     certainty: 'confirmed',
     reason: null,
   },
-  ...scholarship.documents_required.map((_document, index) => ({
-    step: 2,
+  ...scholarship.documents_required.map((document) => ({
+    action_id: 'scholarship-action-2',
     section: 'documents_required' as const,
-    index,
+    fact_id: document.id,
     source_quote: '성적증명서 및 장학금 신청서 제출',
     certainty: 'confirmed' as const,
     reason: null,
@@ -298,6 +391,12 @@ event.action_groups = [
 ];
 event.action_flow = [
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'event-action-1',
     step: 1,
     group_id: 'welcome-session',
     title: 'Register online',
@@ -309,6 +408,12 @@ event.action_flow = [
     reason: null,
   },
   {
+    attach_to_action_id: null,
+    attachment_source_quote: null,
+    participation: 'required',
+    condition: null,
+    stage: null,
+    id: 'event-action-2',
     step: 2,
     group_id: 'welcome-session',
     title: 'Attend the session',
@@ -323,8 +428,13 @@ event.action_flow = [
 event.deadlines = [
   {
     label: 'Register by',
-    start: null,
-    end: '2026-10-08',
+    id: 'event-registration',
+    calendar: {
+      kind: 'single',
+      dates: [{ year: 2026, month: 10, day: 8 }],
+      time_text: null,
+      tentative: false,
+    },
     display_text: 'October 8, 2026 · closing time is not stated',
     importance: 'critical',
     source_quote: '신청 마감: 2026년 10월 8일',
@@ -333,8 +443,13 @@ event.deadlines = [
   },
   {
     label: 'Event',
-    start: '2026-10-12',
-    end: null,
+    id: 'event-session',
+    calendar: {
+      kind: 'single',
+      dates: [{ year: 2026, month: 10, day: 12 }],
+      time_text: '14:00',
+      tentative: false,
+    },
     display_text: 'October 12, 2026 · 14:00',
     importance: 'normal',
     source_quote: '행사: 2026년 10월 12일 14:00',
@@ -351,25 +466,25 @@ event.locations = [
 ];
 event.action_links = [
   {
-    step: 1,
+    action_id: 'event-action-1',
     section: 'deadlines',
-    index: 0,
+    fact_id: event.deadlines[0].id,
     source_quote: '신청 마감: 2026년 10월 8일',
     certainty: 'confirmed',
     reason: null,
   },
   {
-    step: 2,
+    action_id: 'event-action-2',
     section: 'deadlines',
-    index: 1,
+    fact_id: event.deadlines[1].id,
     source_quote: '행사: 2026년 10월 12일 14:00',
     certainty: 'confirmed',
     reason: null,
   },
   {
-    step: 2,
+    action_id: 'event-action-2',
     section: 'locations',
-    index: 0,
+    fact_id: event.locations[0].id,
     source_quote: '장소: 학생회관 201호',
     certainty: 'confirmed',
     reason: null,

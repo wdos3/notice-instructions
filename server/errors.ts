@@ -125,7 +125,7 @@ export function providerError(error: unknown): AppError {
   ) {
     return new AppError(
       'API_TIMEOUT',
-      'The notice took too long to analyze. Please try again with a clearer photo.',
+      'The analysis service timed out before finishing. Please try again shortly.',
       504,
       { cause: error },
     );
@@ -146,12 +146,23 @@ export function providerError(error: unknown): AppError {
       { cause: error },
     );
   }
-  if (
-    name === 'SyntaxError' ||
-    name === 'ZodError' ||
-    name === 'LengthFinishReasonError' ||
-    name === 'ContentFilterFinishReasonError'
-  ) {
+  if (name === 'LengthFinishReasonError') {
+    return new AppError(
+      'OUTPUT_LIMIT',
+      'This notice exceeded the result size limit. No incomplete instructions were shown. Ask the developer to review the output limit.',
+      502,
+      { cause: error },
+    );
+  }
+  if (name === 'ContentFilterFinishReasonError') {
+    return new AppError(
+      'CONTENT_FILTER',
+      'The analysis service could not complete this notice. Try another notice or contact the developer.',
+      502,
+      { cause: error },
+    );
+  }
+  if (name === 'SyntaxError' || name === 'ZodError') {
     return new AppError(
       'MALFORMED_RESPONSE',
       'The analysis service returned an incomplete or invalid result. Please try again.',

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { demos } from '../../shared/fixtures';
 
@@ -13,7 +14,7 @@ async function savedImages(page: Page) {
         result: { debug: unknown; synthetic: boolean };
       }>
     >((resolve, reject) => {
-      const open = indexedDB.open('notice-instructions-saved', 1);
+      const open = indexedDB.open('notice-instructions-saved');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
@@ -130,7 +131,7 @@ test('explicit save keeps the original photo and uncertain instructions through 
   await expect(preview).toBeVisible();
   await expect
     .poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth))
-    .toBe(640);
+    .toBeLessThanOrEqual(320);
   if (testInfo.project.name === 'mobile')
     await page.setViewportSize({ width: 320, height: 700 });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -228,15 +229,24 @@ test('saved examples have readable PNG sources and corrupt entries can be delete
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('notice-instructions-saved', 1);
+        const request = indexedDB.open('notice-instructions-saved');
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const db = request.result;
-          const tx = db.transaction('instructions', 'readwrite');
+          const tx = db.transaction(['instructions', 'summaries'], 'readwrite');
           tx.objectStore('instructions').put({
             id: 'damaged-entry',
             schema_version: 1,
             result: { invalid: true },
+          });
+          tx.objectStore('summaries').put({
+            id: 'damaged-entry',
+            createdAt: '',
+            title: 'Unreadable saved notice',
+            synthetic: false,
+            imageName: '',
+            thumbnail: null,
+            unreadableMessage: 'This saved notice could not be opened safely.',
           });
           tx.oncomplete = () => {
             db.close();
@@ -329,4 +339,316 @@ test('blocked browser storage gives an actionable error and retains the current 
   await expect(
     page.getByRole('button', { name: 'Try again', exact: true }),
   ).toBeVisible();
+});
+
+test('document progress survives save, rapid taps, reload, and local backup restoration', async ({
+  page,
+}) => {
+  const title = demos[0].analysis.document.title_english;
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  const checkboxes = page.getByRole('checkbox');
+  await checkboxes.first().check();
+  await page
+    .getByRole('button', { name: 'Save instructions', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Saved', exact: true }),
+  ).toBeDisabled();
+  // A quick check/uncheck/check must end with the final state committed.
+  await checkboxes.nth(1).check();
+  await checkboxes.nth(1).uncheck();
+  await checkboxes.nth(1).check();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const request = indexedDB.open('notice-instructions-saved');
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          const records = await new Promise<
+            Array<{ checkedDocumentIds: string[] }>
+          >((resolve, reject) => {
+            const tx = db.transaction('instructions');
+            const read = tx.objectStore('instructions').getAll();
+            tx.oncomplete = () => resolve(read.result);
+            tx.onabort = () => reject(tx.error);
+          });
+          return records[0].checkedDocumentIds.length;
+        } finally {
+          db.close();
+        }
+      }),
+    )
+    .toBe(2);
+  const original = (await savedImages(page))[0];
+  await page.reload();
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
+    .click();
+  await expect(page.getByRole('checkbox').first()).toBeChecked();
+  await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  const downloading = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Export backup', exact: true })
+    .click();
+  const download = await downloading;
+  const path = await download.path();
+  expect(path).not.toBeNull();
+  const bytes = await readFile(path!);
+  const backup = JSON.parse(bytes.toString('utf8'));
+  expect(backup.entries[0].checkedDocumentIds).toHaveLength(2);
+  expect(backup.entries[0].result.debug).toBeNull();
+  await page
+    .getByRole('button', {
+      name: `Delete saved instructions: ${title}`,
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'No saved instructions yet.' }),
+  ).toBeVisible();
+  await page.getByLabel('Import VisNotice backup').setInputFiles({
+    name: 'visnotice-backup.json',
+    mimeType: 'application/json',
+    buffer: bytes,
+  });
+  await expect(
+    page.getByText('1 notice imported on this device.', { exact: true }),
+  ).toBeVisible();
+  expect((await savedImages(page))[0].hash).toBe(original.hash);
+  await page
+    .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
+    .click();
+  await expect(page.getByRole('checkbox').first()).toBeChecked();
+  await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
+});
+
+test('a duplicate in a backup aborts every imported record and metadata entry', async ({
+  page,
+}) => {
+  const title = demos[0].analysis.document.title_english;
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await page
+    .getByRole('button', { name: 'Save instructions', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Saved', exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  const downloading = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Export backup', exact: true })
+    .click();
+  const download = await downloading;
+  const backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
+  const newId = '00000000-0000-4000-8000-000000000077';
+  backup.entries = [{ ...backup.entries[0], id: newId }, backup.entries[0]];
+  await page.getByLabel('Import VisNotice backup').setInputFiles({
+    name: 'duplicate-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(page.getByRole('alert')).toContainText(
+    'No notices were imported',
+  );
+  const entries = await savedImages(page);
+  expect(entries).toHaveLength(1);
+  expect(entries.some((entry) => entry.id === newId)).toBe(false);
+  expect(
+    await page.evaluate(async () => {
+      const open = indexedDB.open('notice-instructions-saved');
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      try {
+        return await new Promise<number>((resolve, reject) => {
+          const tx = db.transaction('summaries');
+          const count = tx.objectStore('summaries').count();
+          tx.oncomplete = () => resolve(count.result);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    }),
+  ).toBe(1);
+  await expect(
+    page.getByRole('button', {
+      name: `Open instructions: ${title}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test('version-one originals migrate without rewriting and the library pages metadata before loading a photo', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const getAll = IDBObjectStore.prototype.getAll;
+    const reads: string[] = [];
+    Reflect.set(window, '__savedGetAllReads', reads);
+    IDBObjectStore.prototype.getAll = function (...args) {
+      reads.push(this.name);
+      return getAll.apply(this, args);
+    };
+  });
+  await page.goto('/');
+  const original = await sharp({
+    create: { width: 640, height: 900, channels: 3, background: '#eff7f0' },
+  })
+    .png()
+    .toBuffer();
+  // Reconstruct the exact previously published schema, not a partial hybrid
+  // of old metadata with current action/fact/contact fields.
+  const previous = structuredClone(demos[0].analysis);
+  previous.action_links = previous.action_links.flatMap((link) => {
+    if (link.section === 'contact') return [];
+    const value = {
+      ...link,
+      step: previous.action_flow.find((action) => action.id === link.action_id)!
+        .step,
+      index: previous[link.section].findIndex(
+        (fact) => fact.id === link.fact_id,
+      ),
+    };
+    Reflect.deleteProperty(value, 'action_id');
+    Reflect.deleteProperty(value, 'fact_id');
+    return [value];
+  });
+  for (const section of [
+    'eligibility',
+    'requirements',
+    'documents_required',
+    'benefits',
+    'warnings',
+    'additional_information',
+    'locations',
+    'extracted_information',
+  ] as const) {
+    for (const fact of previous[section])
+      for (const field of ['id', 'stage', 'visual'])
+        Reflect.deleteProperty(fact, field);
+  }
+  Reflect.deleteProperty(previous.contact, 'method');
+  for (const fact of Object.values(previous.contact))
+    if (fact)
+      for (const field of ['id', 'stage', 'visual'])
+        Reflect.deleteProperty(fact, field);
+  for (const action of previous.action_flow)
+    for (const field of [
+      'id',
+      'stage',
+      'participation',
+      'condition',
+      'attach_to_action_id',
+      'attachment_source_quote',
+    ])
+      Reflect.deleteProperty(action, field);
+  for (const deadline of previous.deadlines) {
+    Reflect.deleteProperty(deadline, 'id');
+    Reflect.deleteProperty(deadline, 'calendar');
+    Reflect.set(deadline, 'start', null);
+    Reflect.set(deadline, 'end', null);
+  }
+  await page.evaluate(
+    async ({ analysis, base64 }) => {
+      const request = indexedDB.open('notice-instructions-saved', 1);
+      request.onupgradeneeded = () =>
+        request.result.createObjectStore('instructions', { keyPath: 'id' });
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const image = new Blob(
+        [Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))],
+        { type: 'image/png' },
+      );
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('instructions', 'readwrite');
+          for (let number = 1; number <= 13; number++) {
+            const id = `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
+            tx.objectStore('instructions').add({
+              id,
+              createdAt: new Date(Date.UTC(2026, 9, number)).toISOString(),
+              schema_version: 1,
+              imageName: `phone-${number}.png`,
+              image,
+              result: {
+                analysis: {
+                  ...analysis,
+                  document: {
+                    ...analysis.document,
+                    title_english: `Legacy notice ${number}`,
+                  },
+                },
+                synthetic: false,
+                debug: null,
+              },
+            });
+          }
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    },
+    { analysis: previous, base64: original.toString('base64') },
+  );
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  await expect(page.locator('.saved-card')).toHaveCount(12);
+  await expect(page.getByText('13 saved', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Legacy notice 13', exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => Reflect.get(window, '__savedGetAllReads')),
+  ).toEqual([]);
+  await page.getByRole('button', { name: 'Load more', exact: true }).click();
+  await expect(page.locator('.saved-card')).toHaveCount(13);
+  await expect(
+    page.getByRole('button', { name: 'Load more', exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('button', {
+      name: 'Open instructions: Legacy notice 13',
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole('checkbox').first()).not.toBeChecked();
+  await page
+    .locator('summary')
+    .filter({ hasText: 'View original image' })
+    .click();
+  await expect
+    .poll(() =>
+      page
+        .locator('.original-image-view img')
+        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBe(640);
+  const migrated = await savedImages(page);
+  expect(migrated).toHaveLength(13);
+  expect(
+    migrated.every(
+      (entry) =>
+        entry.hash === createHash('sha256').update(original).digest('hex'),
+    ),
+  ).toBe(true);
 });
