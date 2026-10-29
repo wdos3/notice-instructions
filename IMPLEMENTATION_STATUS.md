@@ -30,6 +30,10 @@ The resumed release check preserved the intervening removal of the unused `@test
 
 The final retained-result replay at 320 and 390 pixels confirmed that the full subject, deadline, and primary action fit within the first phone screen after correcting focus scrolling. Source controls remain 44 pixels, and 320/390/1280-pixel layouts showed no horizontal overflow or browser errors. These are Chromium layout checks, not physical-device evidence.
 
+The fixes were pushed to the private GitHub repository as `9b1a72e` and deployed to production on October 30. Vercel deployment `dpl_92dSD41XduRE3EgSdQykcKsr4fnB` is Ready at [notice-instructions.vercel.app](https://notice-instructions.vercel.app/), with its API function in `icn1`. The public JavaScript, CSS, and offline worker matched the local production build byte for byte. Health/config, all three strict-schema demo responses, missing-image rejection (400), and cross-site upload rejection (403) passed. Live analysis remains configured; ordinary-user debug and comparison panels remain disabled. Existing hosted credentials and model settings were preserved.
+
+All 54 applicable hosted Chromium desktop/mobile browser checks passed, including camera capture/denial/cleanup with simulated devices, photo adjustment with original-byte preservation, typed date and stage diagrams, source zoom, saved-record migration, atomic backup restoration, checklist persistence, and offline reopening. The four local-only checks for an intentionally unconfigured server were excluded. Browser analysis/comparison responses were intercepted with fixtures; no paid model calls or physical-device claims are part of this release verification. Shared Redis remains optional and unconfigured, as requested. The real-photo reading errors documented above remain limitations.
+
 ## What works
 
 - React/TypeScript/Vite frontend, Express server, shared strict Zod schema, and server-only configurable OpenAI Responses API calls.
