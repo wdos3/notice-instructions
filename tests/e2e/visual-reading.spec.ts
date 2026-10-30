@@ -45,7 +45,7 @@ test('typed alternatives, conditional stages and source zoom work at phone width
     {
       ...fact(
         'Meet any one language threshold; the certificate must still be valid.',
-        '어학 기준 중 하나 충족',
+        '어학 기준 중 하나 충족\nTOEIC 700점 이상\nTOEFL 79점 이상',
       ),
       visual: {
         kind: 'thresholds',
@@ -134,6 +134,73 @@ test('typed alternatives, conditional stages and source zoom work at phone width
       fullPage: true,
     });
   }
+});
+
+test('unsupported years and incomplete quotations remain visibly reviewable', async ({
+  page,
+}) => {
+  const analysis = structuredClone(demos[0].analysis);
+  analysis.priority_signals = [];
+  analysis.action_flow = [];
+  analysis.action_links = [];
+  analysis.deadlines = [
+    {
+      ...analysis.deadlines[0],
+      source_quote: '9.7~10.5 17:00',
+      display_text: 'September 7 to October 5, 2026, at 17:00.',
+      calendar: {
+        kind: 'range',
+        dates: [
+          { year: 2026, month: 9, day: 7 },
+          { year: 2026, month: 10, day: 5 },
+        ],
+        time_text: '17:00',
+        tentative: false,
+      },
+    },
+  ];
+  analysis.requirements = [
+    fact('Submit the complete topic proposal.', '주제 ... 계획서 제출'),
+    {
+      ...fact('Meet either score threshold.', '어학 성적 기준'),
+      visual: {
+        kind: 'thresholds',
+        match: 'any',
+        items: [
+          { label: 'TOEIC', value: 800, unit: 'points', operator: 'minimum' },
+        ],
+      },
+    },
+  ];
+  await page.route('**/api/demo/research', (route) =>
+    route.fulfill({
+      json: {
+        analysis: normalizeAnalysis(analysis),
+        debug: null,
+        synthetic: true,
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
+  );
+  await openNoticeDetails(page);
+  const date = page.locator('.deadline-card');
+  await expect(date).not.toContainText('2026');
+  await expect(date).toContainText('17:00');
+  await expect(date.locator('.calendar-year')).toHaveCount(0);
+  await expect(page.locator('.threshold-visual')).toHaveCount(0);
+  const review = page.getByRole('complementary', {
+    name: 'Uncertainties',
+    exact: true,
+  });
+  await expect(review).toContainText('year absent');
+  await expect(review).toContainText('ellipses');
+  await expect(review).toContainText('every score-table label and value');
+  await expect(review).toContainText('주제 ... 계획서 제출');
+  await expect(page.locator('[data-priority="skippable"]')).toHaveCount(0);
 });
 
 test('blank-evidence dates cannot enter the confirmed cards or overview', async ({

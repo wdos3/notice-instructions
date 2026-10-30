@@ -36,6 +36,32 @@ function expandNoticeDetails() {
 afterEach(cleanup);
 
 describe('source-backed visual instructions', () => {
+  it('shows a prerequisite while keeping participation optional', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    const action = analysis.action_flow[0];
+    action.participation = 'optional';
+    action.condition = 'After visiting a participating store';
+    action.source_quotes = ['업소 이용 후 만족도 조사 참여 시'];
+    render(
+      <InstructionStep action={normalizeAnalysis(analysis).action_flow[0]} />,
+    );
+    expect(screen.getByText('Optional', { exact: true })).toBeVisible();
+    expect(screen.getByText(action.condition, { exact: true })).toBeVisible();
+  });
+  it('renders a partially specified range without supplying the missing endpoint year', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.deadlines[0].calendar.dates[1].year = null;
+    const { container } = render(
+      <DeadlineCard items={normalizeAnalysis(analysis).deadlines} />,
+    );
+    expect(container.querySelectorAll('.calendar-year')).toHaveLength(1);
+    expect(container.querySelectorAll('time')[0]).toHaveAttribute('datetime');
+    expect(container.querySelectorAll('time')[1]).not.toHaveAttribute(
+      'datetime',
+    );
+    expect(container.querySelector('.calendar-range-line')).toBeInTheDocument();
+    expect(container).toHaveTextContent(analysis.deadlines[0].display_text);
+  });
   it('omits sections that do not exist and retains all source sections when the extra extraction list is empty', () => {
     const result: AnalysisResult = {
       analysis: demos[2].analysis,

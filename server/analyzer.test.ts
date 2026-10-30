@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { demos, fact } from '../shared/fixtures';
 import {
   createDocumentAnalyzer,
@@ -99,6 +100,59 @@ function emptyAnalysis() {
 }
 
 describe('server-side direct image analysis', () => {
+  it('preserves optional prerequisites and repairs display ordinals in one request', async () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.action_flow.forEach((action) => {
+      action.step = 1;
+    });
+    analysis.action_flow[0].participation = 'optional';
+    analysis.action_flow[0].condition = 'After visiting a participating store';
+    analysis.action_flow[0].source_quotes = [
+      '업소 이용 후 만족도 조사 참여 시',
+    ];
+    const parse = vi
+      .fn()
+      .mockResolvedValue({ ...validResponse(), output_parsed: analysis });
+    const result = await createDocumentAnalyzer(config, { parse })(
+      image,
+      'model-a',
+    );
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(result.analysis.action_flow.map((action) => action.step)).toEqual([
+      1, 2, 3, 4,
+    ]);
+    expect(result.analysis.action_flow[0]).toMatchObject({
+      participation: 'optional',
+      condition: analysis.action_flow[0].condition,
+    });
+    expect(result.analysis.action_links).toEqual(analysis.action_links);
+  });
+  it('sends the unchanged full phone photo and four detail views in one configured-model request', async () => {
+    const bytes = await sharp({
+      create: { width: 2400, height: 1200, channels: 3, background: '#ddd' },
+    })
+      .png()
+      .toBuffer();
+    const parse = vi.fn().mockResolvedValue(validResponse());
+    await createDocumentAnalyzer({ ...config, imageDetail: 'high' }, { parse })(
+      { bytes, mime: 'image/png', width: 2400, height: 1200 },
+      'model-a',
+    );
+    expect(parse).toHaveBeenCalledTimes(1);
+    const request = parse.mock.calls[0][0] as ProviderRequest;
+    expect(request.model).toBe('model-a');
+    const content = request.input[1].content;
+    expect(content).toHaveLength(6);
+    expect(content[0].text).toContain('overlapping detail views');
+    expect(content[1].image_url).toBe(
+      `data:image/png;base64,${bytes.toString('base64')}`,
+    );
+    for (const part of content.slice(1)) {
+      if (part.type !== 'input_image') throw new Error('Expected an image');
+      expect(part.detail).toBe('high');
+      expect(part.image_url).toMatch(/^data:image\/png;base64,/);
+    }
+  });
   it('requests quoted evidence before English facts and canonical details before derived actions', async () => {
     const parse = vi.fn().mockResolvedValue(validResponse());
     await createDocumentAnalyzer(config, { parse })(image, 'model-a');
@@ -448,14 +502,14 @@ describe('server-side direct image analysis', () => {
       ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
     },
   );
-  it.each(['duplicate-link', 'duplicate-step'])(
-    'rejects malformed %s links before serving a diagram',
+  it.each(['duplicate-link', 'duplicate-action'])(
+    'rejects ambiguous %s references before serving a diagram',
     async (issue) => {
       const analysis = structuredClone(demos[0].analysis);
       if (issue === 'duplicate-link')
         analysis.action_links.push({ ...analysis.action_links[0] });
-      if (issue === 'duplicate-step')
-        analysis.action_flow[1].step = analysis.action_flow[0].step;
+      if (issue === 'duplicate-action')
+        analysis.action_flow[1].id = analysis.action_flow[0].id;
       await expect(
         createDocumentAnalyzer(config, {
           parse: async () => ({ ...validResponse(), output_parsed: analysis }),

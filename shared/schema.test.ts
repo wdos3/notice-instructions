@@ -304,7 +304,6 @@ describe('strict live document output', () => {
     expect(result.action_links).toEqual(input.action_links);
   });
   it.each([
-    'duplicate-step',
     'duplicate-action',
     'duplicate-fact',
     'duplicate-group',
@@ -312,8 +311,6 @@ describe('strict live document output', () => {
     'duplicate-link',
   ])('rejects broken %s references', (issue) => {
     const input = structuredClone(demos[0].analysis);
-    if (issue === 'duplicate-step')
-      input.action_flow[1].step = input.action_flow[0].step;
     if (issue === 'duplicate-action')
       input.action_flow[1].id = input.action_flow[0].id;
     if (issue === 'duplicate-fact')
@@ -358,6 +355,34 @@ describe('strict live document output', () => {
       condition: 'If selected',
       stage: 'After selection',
     });
+  });
+  it('renumbers duplicate display steps without changing stable IDs or relationships', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.action_flow.forEach((action) => {
+      action.step = 1;
+    });
+    const result = normalizeAnalysis(input);
+    expect(result.action_flow.map((action) => action.step)).toEqual([
+      1, 2, 3, 4,
+    ]);
+    expect(result.action_flow.map((action) => action.id)).toEqual(
+      input.action_flow.map((action) => action.id),
+    );
+    expect(result.action_links).toEqual(input.action_links);
+    expect(normalizeAnalysis(result)).toEqual(result);
+  });
+  it('preserves a source-stated prerequisite on an optional action', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.action_flow[0].participation = 'optional';
+    input.action_flow[0].condition = 'After visiting a participating store';
+    input.action_flow[0].source_quotes = ['업소 이용 후 만족도 조사 참여 시'];
+    const result = normalizeAnalysis(input);
+    expect(result.action_flow[0]).toMatchObject({
+      participation: 'optional',
+      condition: input.action_flow[0].condition,
+      source_quotes: input.action_flow[0].source_quotes,
+    });
+    expect(normalizeAnalysis(result)).toEqual(result);
   });
   it('preserves alternatives as choices rather than a sequence', () => {
     const input = structuredClone(demos[0].analysis);

@@ -1,6 +1,24 @@
 # Implementation status
 
-The current release was verified on 2026-10-30 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
+The current release was verified on 2026-10-30/31 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
+
+## October 31: source details, quotations and unprinted years
+
+Large uploads now accompany the unchanged full photo with four upright, lossless overlapping detail views, in one Responses API request. Each strip spans 30% of the longer axis and the full shorter axis. Inputs at or below a 2,000-pixel long edge use the full image alone. No OCR, second model request, source-file rewrite, persistence or new dependency was added. The configured `gpt-6-luna`, low effort and auto detail remain unchanged. More views increase actual input-token usage.
+
+The editable instructions and schema descriptions preserve diagram subcaptions, all assessment subjects, interview subtypes, literal undefined acronyms, full topic/score-table quotations, named documents and required form fields. They require canonical quotation reuse and distinguish a graduation/expected-graduation certificate from a generic required certificate. Abbreviated years stay literal, benefits describe what the reader receives, and separately dated events retain their own calendars.
+
+`shared/evidence.ts` removes calendar years absent from the same date quotation and adds a visible review note. Ellipsized source quotations, unquoted years in common English date forms and score tables missing quoted labels/values become uncertain instead of confirmed diagrams. Source strings are preserved. These structural checks cannot prove transcription accuracy or completeness. Saved formats and the JSON field set are unchanged; old results require re-analysis for new extraction.
+
+Live tests also exposed avoidable metadata rejections. Range endpoints may now retain different year precision without filling or erasing either endpoint. Optional actions may retain a printed prerequisite. Duplicate display ordinals are renumbered in array order without changing stable IDs or relationships. Impossible dates, reversed fully dated ranges, incompatible calendar shapes, duplicate stable IDs and ambiguous references retain strict validation. A conditional action still requires a condition.
+
+All five source photos were inspected before testing, with a separate source checklist. Iteration used 30 recorded paid calls, no SDK retries and `store:false`: 27 responses were accepted at their original runtime; three historical metadata failures remain recorded as failures and recover offline after the fixes. The last full five-call batch accepted 3/5; fresh targeted calls for the two rejected images accepted 2/2 after the corresponding validator fixes. The resulting final five-image check therefore passes 5/5 with the same final prompt, schema, image preparation, model and effort. This is not represented as an uninterrupted five-success batch.
+
+Source review of those final results found the tracked topic/subject/subtype omissions, inferred stage years, missing score evidence, certificate-name substitution and cashback direction corrected. The recruitment headcount remains visibly uncertain. No final item was green; positive skippable classification remains unvalidated. These photos informed the changes, so this is a development-set retest with single-agent visual review, not held-out accuracy or independently adjudicated Korean ground truth. Pixel-level quotation mistakes and new omissions remain possible on other inputs.
+
+All 30 calls reported 1,003,151 input and 107,227 output tokens; pricing is unconfigured, so dollar cost remains unavailable. The final five selected live results reported 182,050 input and 15,351 output tokens, taking 38.677–59.574 seconds per analyzer call. Original source hashes are unchanged. Private raw responses, manifests, source review, failures and the detailed report remain under ignored `.evaluation/fidelity-20261030`; no source photos or real results are published.
+
+Final local checks passed: 497 automated tests across 24 files, 72 desktop/mobile browser cases, formatting, lint, type checks, instruction validation and production build. Fifteen compact and fifteen expanded replays used the retained final live results without API calls. Compact views contained 80–106 visible words; expanded checks preserved fact anchors, document checklists, score visuals, uncertainty, source text and date precision. No horizontal overflow or browser exception was found. These are browser-emulated layouts, not physical Android/iOS camera or hosted model-accuracy measurements.
 
 ## October 30: extraction and quantity recovery
 

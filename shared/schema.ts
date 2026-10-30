@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { quotationIssue, removeUnquotedYears } from './evidence.js';
 
 const text = z.string().min(1).max(1600).regex(/\S/, 'Text cannot be blank.');
 const shortText = z
@@ -14,13 +15,18 @@ const isoDate = z
   .nullable();
 
 const stableId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
-const evidence = z.string().max(1600);
+const evidence = z
+  .string()
+  .max(1600)
+  .describe(
+    'Exact readable source text, preserving all values, qualifiers and subcaptions used in this item. For a table include the actual labels and corresponding values, not only its heading. Keep printed line breaks; do not insert ellipses, slash/semicolon separators, summaries or back-translations.',
+  );
 const publishedFactSchema = z.strictObject({
   source_quote: evidence,
   certainty,
   reason: text.nullable(),
   text: text.describe(
-    'English meaning of the preceding source quote. Keep undefined acronyms verbatim, never invent an expansion. Preserve every negation, alternative, qualifier, and named required field.',
+    'English meaning of the complete preceding source quote, including printed subject lists and subtypes beneath diagram stages. Keep undefined acronyms verbatim, never invent an expansion. Preserve every negation, alternative, qualifier, and named required field.',
   ),
 });
 
@@ -94,7 +100,13 @@ export const actionSchema = z.strictObject({
   id: stableId,
   step: z.number().int().min(1).max(30),
   group_id: groupId.nullable(),
-  source_quotes: z.array(evidence).min(1).max(12),
+  source_quotes: z
+    .array(evidence)
+    .min(1)
+    .max(12)
+    .describe(
+      'Copy relevant canonical fact source_quote strings verbatim. Never re-transcribe the same passage differently while deriving an action.',
+    ),
   certainty,
   reason: text.nullable(),
   title: shortText,
@@ -112,10 +124,18 @@ export const actionSchema = z.strictObject({
   ]),
   importance,
   participation: z.enum(['required', 'optional', 'conditional', 'unspecified']),
-  condition: text.nullable(),
+  condition: text
+    .nullable()
+    .describe(
+      'Only an explicitly printed gate. A list of later selection stages does not establish an applicants-continuing condition; use null and unspecified participation when unstated.',
+    ),
   stage: shortText.nullable(),
   attach_to_action_id: stableId.nullable(),
-  attachment_source_quote: evidence.nullable(),
+  attachment_source_quote: evidence
+    .nullable()
+    .describe(
+      'Verbatim canonical source passage explicitly linking this action to that specific stage, otherwise null. A general interview does not establish a particular interview subtype.',
+    ),
 });
 export type ActionStep = z.infer<typeof actionSchema>;
 
@@ -143,7 +163,15 @@ export const calendarSchema = z.strictObject({
   dates: z
     .array(
       z.strictObject({
-        year: z.number().int().min(1).max(9999).nullable(),
+        year: z
+          .number()
+          .int()
+          .min(1)
+          .max(9999)
+          .nullable()
+          .describe(
+            'Only a fully printed year present in this deadline source_quote. Otherwise null: never propagate the poster title/application year, infer a century from a two-digit year, or use the current year.',
+          ),
         month: z.number().int().min(1).max(12),
         day: z.number().int().min(1).max(31).nullable(),
       }),
@@ -223,10 +251,10 @@ export const analysisSchema = z.strictObject({
   locations: z.array(locationSchema).max(60),
   eligibility: facts,
   requirements: facts.describe(
-    'Read mandatory form-entry and small-print rules. Include every explicitly required application field (e.g. grades and language scores), even when it is not a document. Preserve source-stated alternatives.',
+    'Read mandatory form-entry and small-print rules. Include every explicitly required application field, even when it is not a document. Also preserve source-listed assessment subjects and interview subtypes in stage-specific records; the main stage heading does not replace its subcaptions. Preserve source-stated alternatives.',
   ),
   documents_required: facts.describe(
-    'One record per distinct named document, including documents printed together on a single line. Preserve each literal name and its submission stage; never merge a checklist into one paragraph.',
+    'One record per distinct named document, including documents printed together on a single line. Each quotation copies the full printed document line with its stated stage; repeated identical quotations are correct. Preserve each literal name and stage; never merge a checklist into one paragraph.',
   ),
   benefits: facts,
   warnings: facts,
@@ -649,11 +677,9 @@ function validateCalendar(calendar: Calendar): void {
   }
   if (kind === 'range') {
     const [first, last] = dates;
-    if ((first.year === null) !== (last.year === null))
-      throw new Error('The model returned inconsistent date precision.');
     const value = (date: Calendar['dates'][number]) =>
       (date.year ?? 0) * 10000 + date.month * 100 + (date.day ?? 0);
-    if (first.year !== null && value(first) > value(last))
+    if (first.year !== null && last.year !== null && value(first) > value(last))
       throw new Error('The model returned a reversed date range.');
   }
   if (kind === 'alternatives') {
@@ -784,19 +810,12 @@ function normalizeAttachments(
 export function normalizeAnalysis(input: unknown): Analysis {
   const result = analysisSchema.parse(input);
   normalizePrintedRoles(result);
-  const stepPositions = new Set<number>();
   const actionIds = new Set<string>();
   result.action_flow.forEach((action, index) => {
-    if (stepPositions.has(action.step))
-      throw new Error('The model returned duplicate action step identifiers.');
     if (actionIds.has(action.id))
       throw new Error('The model returned duplicate action identifiers.');
     actionIds.add(action.id);
-    stepPositions.add(action.step);
-    if (
-      (action.participation === 'conditional') !==
-      (action.condition !== null)
-    )
+    if (action.participation === 'conditional' && action.condition === null)
       throw new Error(
         'Conditional actions must have an explicit source-supported condition.',
       );
@@ -836,7 +855,19 @@ export function normalizeAnalysis(input: unknown): Analysis {
         source_quote: item.source_quote.trim() || null,
       });
     }
-    if ('calendar' in item) validateCalendar(item.calendar);
+    if ('calendar' in item) {
+      validateCalendar(item.calendar);
+      const checked = removeUnquotedYears(item);
+      item.calendar = checked.deadline.calendar;
+      item.display_text = checked.deadline.display_text;
+      if (checked.removed.length)
+        uncertainties.push({
+          field: `Date year: ${item.id}`,
+          reason:
+            'A calendar year absent from this date’s source quotation was removed. Check the original for its year; surrounding dates do not establish it.',
+          source_quote: item.source_quote.trim() || null,
+        });
+    }
   }
   const linkKeys = new Set<string>();
   const retainedLinks: ActionLink[] = [];
@@ -874,6 +905,9 @@ export function normalizeAnalysis(input: unknown): Analysis {
       reason: string | null;
       source_quote?: string;
       source_quotes?: string[];
+      visual?: VisualFact | null;
+      text?: string;
+      instruction?: string;
     },
   ) => {
     const quotes = item.source_quotes ?? [item.source_quote ?? ''];
@@ -886,6 +920,11 @@ export function normalizeAnalysis(input: unknown): Analysis {
       item.certainty = 'uncertain';
       item.reason ||=
         'No readable source text supports this information. Check the original notice.';
+    }
+    const issue = quotationIssue(item);
+    if (issue) {
+      item.certainty = 'uncertain';
+      item.reason ||= issue;
     }
     // A reason describes doubt; contradictory "confirmed" data stays conservative.
     if (item.reason !== null) item.certainty = 'uncertain';

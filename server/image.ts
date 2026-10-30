@@ -9,6 +9,37 @@ export interface ValidatedImage {
   height: number;
 }
 
+/** Keep the whole photo for context and add lossless, upright views of small print. */
+export async function createDetailViews(
+  image: ValidatedImage,
+): Promise<Buffer[]> {
+  if (Math.max(image.width, image.height) <= 2000) return [];
+  const upright = await sharp(image.bytes)
+    .autoOrient()
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height } = upright.info;
+  const vertical = height >= width;
+  const length = vertical ? height : width;
+  const span = Math.ceil(length * 0.3);
+  const views: Buffer[] = [];
+  for (let index = 0; index < 4; index++) {
+    const offset = Math.round(((length - span) * index) / 3);
+    views.push(
+      await sharp(upright.data)
+        .extract({
+          left: vertical ? 0 : offset,
+          top: vertical ? offset : 0,
+          width: vertical ? width : span,
+          height: vertical ? span : height,
+        })
+        .png()
+        .toBuffer(),
+    );
+  }
+  return views;
+}
+
 function signatureMime(bytes: Buffer): ValidatedImage['mime'] | null {
   if (
     bytes.length >= 3 &&

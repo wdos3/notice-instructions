@@ -15,7 +15,7 @@ Browser: preserve smaller originals; prepare oversized photos locally
     ↓
 Express: bounded in-memory upload and image validation
     ↓
-OpenAI Responses API: original/prepared image + extraction instructions
+OpenAI Responses API: full image + overlapping detail views + extraction instructions
     ↓
 Strict structured JSON
     ↓
@@ -136,6 +136,10 @@ The app requests high-resolution video using ideal dimensions; the browser negot
 **Upload Image** opens an ordinary image-only picker (`accept="image/*"`, no camera capture hint) for existing photos. Gallery/Photos/file-provider options and any native source menu are controlled by Android/iOS and the browser; a web page cannot universally force a gallery-only chooser. The two application actions are separate: Take Photo requests live camera access, while Upload Image does not. Drag/drop remains supported. JPG/JPEG, PNG, and WEBP are accepted. HEIC/HEIF and other unsupported formats receive a clear conversion message; convert them to JPG/PNG/WEBP or use the app camera. [Browser camera API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia), [file selection](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 
 Phone photographs are normal input. The model is instructed to work with legible regions despite an angle, perspective, uneven lighting, glare, shadows, or background clutter. Useful partial content is retained and genuinely unreadable details remain uncertain. The app does not reconstruct hidden text from context. Take a closer, sharper photograph when important small text cannot be read.
+
+For images longer than 2,000 pixels, the server adds four upright, overlapping views along the longer axis. Each covers 30% of that axis and the full shorter axis, with evenly spaced starts including both edges. These lossless PNG views accompany the unchanged full upload in the same request, helping the model inspect small print while retaining context. No OCR, external image service, additional model request, or persistent image copy is involved. The views increase image input tokens; reported usage and configured cost calculations include all images. `OPENAI_IMAGE_DETAIL` applies to every view and must be supported by the chosen model. Smaller images use the full upload alone.
+
+The shared evidence checks remove calendar years absent from the same date quotation and add a visible review note. Two-digit source years are not expanded to a century. Range endpoints may retain different year precision; a known year on one endpoint does not fill in the other. Fully specified reversed ranges, impossible dates and incompatible calendar shapes remain invalid. Ellipsized quotations, unquoted years in common English date forms, and score tables whose quotations omit labels/values are marked uncertain and withheld from confirmed diagrams. Original quotes remain unchanged. These checks detect structural evidence problems; they cannot prove that the model transcribed Korean characters correctly or found every source fact. Reanalyze an old result to apply new extraction instructions; reopening a saved result does not spend credits or reconstruct missing source content.
 
 The optional photo editor rotates in quarter turns and crops on-device; it sends only the edited analysis copy while preserving the original photograph for source comparison and explicit saving. It does not perform perspective correction, restore obscured text, or call another service. An edit can exclude important small print, so include the full relevant notice.
 

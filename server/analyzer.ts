@@ -11,7 +11,7 @@ import {
 import { loadConfig, type AppConfig, type ReasoningEffort } from './config.js';
 import { calculateCost, readUsage } from './cost.js';
 import { AppError, providerError } from './errors.js';
-import type { ValidatedImage } from './image.js';
+import { createDetailViews, type ValidatedImage } from './image.js';
 import { loadInstructions } from './instructions.js';
 
 export interface ProviderRequest {
@@ -27,6 +27,11 @@ export interface ProviderRequest {
           image_url: string;
           detail: 'auto' | 'low' | 'high' | 'original';
         },
+        ...{
+          type: 'input_image';
+          image_url: string;
+          detail: AppConfig['imageDetail'];
+        }[],
       ];
     },
   ];
@@ -172,6 +177,7 @@ export function createDocumentAnalyzer(
     }
     const started = performance.now();
     const instructions = await loadInstructions(config.supportedLanguages);
+    const detailViews = await createDetailViews(image);
     if (options.signal?.aborted) throw cancelled();
     const format = zodTextFormat(analysisSchema, 'notice_instructions');
     let response: ProviderResponse;
@@ -196,6 +202,11 @@ export function createDocumentAnalyzer(
                   image_url: `data:${image.mime};base64,${image.bytes.toString('base64')}`,
                   detail: config.imageDetail,
                 },
+                ...detailViews.map((bytes) => ({
+                  type: 'input_image' as const,
+                  image_url: `data:image/png;base64,${bytes.toString('base64')}`,
+                  detail: config.imageDetail,
+                })),
               ],
             },
           ],
