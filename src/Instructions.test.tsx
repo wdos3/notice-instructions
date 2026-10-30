@@ -175,6 +175,44 @@ describe('source-backed visual instructions', () => {
 });
 
 describe('compact notice reading and complete supporting information', () => {
+  it('keeps funding conditions visible and flags a withheld numeric visual for source review', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    const benefit = analysis.benefits[0];
+    benefit.text =
+      'Up to KRW 300,000 per person; the second installment requires a results report.';
+    benefit.source_quote = '1인당 최대 30만원, 2차는 결과보고서 제출자';
+    benefit.visual = {
+      kind: 'quantity',
+      minimum: 0,
+      maximum: 300000,
+      bound: 'maximum',
+      unit: 'KRW per person',
+    };
+    const { container } = render(
+      <InstructionResult
+        result={{
+          analysis: normalizeAnalysis(analysis),
+          debug: null,
+          synthetic: false,
+        }}
+        debugEnabled={false}
+        originalUrl="/source.png"
+      />,
+    );
+    expect(
+      container.querySelector('.decision-highlights .benefit-card .fact-text'),
+    ).toHaveTextContent(benefit.text);
+    expect(
+      container.querySelector('.decision-highlights .quantity-visual'),
+    ).toBeNull();
+    expect(
+      screen.getByRole('note', { name: 'Notice importance' }),
+    ).toHaveTextContent('Needs check');
+    fireEvent.click(container.querySelector('.compact-uncertainty summary')!);
+    expect(
+      screen.getByRole('complementary', { name: 'Uncertainties' }),
+    ).toHaveTextContent('inconsistent bounds and was withheld');
+  });
   it('starts with one classification and collapsed task controls without empty importance sections', () => {
     const { container } = render(
       <InstructionResult

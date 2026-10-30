@@ -16,19 +16,39 @@ const isoDate = z
 const stableId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
 const evidence = z.string().max(1600);
 const publishedFactSchema = z.strictObject({
-  text,
   source_quote: evidence,
   certainty,
   reason: text.nullable(),
+  text: text.describe(
+    'English meaning of the preceding source quote. Keep undefined acronyms verbatim, never invent an expansion. Preserve every negation, alternative, qualifier, and named required field.',
+  ),
 });
 
 export const visualFactSchema = z.union([
   z.strictObject({
     kind: z.literal('quantity'),
-    minimum: z.number().finite().nonnegative().nullable(),
-    maximum: z.number().finite().nonnegative().nullable(),
+    minimum: z
+      .number()
+      .finite()
+      .nonnegative()
+      .nullable()
+      .describe(
+        'Source-stated lower value for exact, minimum, or range. Must be null for maximum; do not fill it with zero.',
+      ),
+    maximum: z
+      .number()
+      .finite()
+      .nonnegative()
+      .nullable()
+      .describe(
+        'Source-stated upper value for exact, maximum, or range. Must be null for minimum. For exact it equals minimum.',
+      ),
     unit: shortText,
-    bound: z.enum(['exact', 'minimum', 'maximum', 'range']),
+    bound: z
+      .enum(['exact', 'minimum', 'maximum', 'range'])
+      .describe(
+        'exact: equal non-null endpoints; minimum: only minimum; maximum: only maximum; range: two ascending non-null endpoints. Use visual null if unsupported.',
+      ),
   }),
   z.strictObject({
     kind: z.literal('thresholds'),
@@ -74,6 +94,9 @@ export const actionSchema = z.strictObject({
   id: stableId,
   step: z.number().int().min(1).max(30),
   group_id: groupId.nullable(),
+  source_quotes: z.array(evidence).min(1).max(12),
+  certainty,
+  reason: text.nullable(),
   title: shortText,
   instruction: text,
   icon: z.enum([
@@ -88,9 +111,6 @@ export const actionSchema = z.strictObject({
     'money',
   ]),
   importance,
-  source_quotes: z.array(evidence).min(1).max(12),
-  certainty,
-  reason: text.nullable(),
   participation: z.enum(['required', 'optional', 'conditional', 'unspecified']),
   condition: text.nullable(),
   stage: shortText.nullable(),
@@ -135,14 +155,14 @@ export const calendarSchema = z.strictObject({
 export type Calendar = z.infer<typeof calendarSchema>;
 
 const publishedDeadlineSchema = z.strictObject({
+  source_quote: evidence,
+  certainty,
+  reason: text.nullable(),
   label: shortText,
   start: isoDate,
   end: isoDate,
   display_text: text,
   importance,
-  source_quote: evidence,
-  certainty,
-  reason: text.nullable(),
 });
 export const deadlineSchema = publishedDeadlineSchema
   .omit({ start: true, end: true })
@@ -174,6 +194,8 @@ export const prioritySignalSchema = z.strictObject({
 });
 export type PrioritySignal = z.infer<typeof prioritySignalSchema>;
 
+// Schema order requests evidence and canonical facts before derived actions.
+// The field set is unchanged; older saved objects need no ordering migration.
 // All keys are required for strict Structured Outputs; absent sections use [] or null.
 export const analysisSchema = z.strictObject({
   status: z.enum([
@@ -189,7 +211,6 @@ export const analysisSchema = z.strictObject({
     organization: text.nullable(),
     document_type: shortText,
   }),
-  summary: z.string().max(1000),
   language: z.strictObject({
     detected: shortText.nullable(),
     output: z.literal('en'),
@@ -198,15 +219,15 @@ export const analysisSchema = z.strictObject({
     assessment: z.enum(['good', 'limited', 'unreadable']),
     issues: z.array(text).max(20),
   }),
-  action_flow: z.array(actionSchema).max(30),
-  action_groups: z.array(actionGroupSchema).max(30),
-  action_links: z.array(actionLinkSchema).max(90),
-  priority_signals: z.array(prioritySignalSchema).max(120),
   deadlines: z.array(deadlineSchema).max(30),
   locations: z.array(locationSchema).max(60),
   eligibility: facts,
-  requirements: facts,
-  documents_required: facts,
+  requirements: facts.describe(
+    'Read mandatory form-entry and small-print rules. Include every explicitly required application field (e.g. grades and language scores), even when it is not a document. Preserve source-stated alternatives.',
+  ),
+  documents_required: facts.describe(
+    'One record per distinct named document, including documents printed together on a single line. Preserve each literal name and its submission stage; never merge a checklist into one paragraph.',
+  ),
   benefits: facts,
   warnings: facts,
   contact: z.strictObject({
@@ -221,6 +242,11 @@ export const analysisSchema = z.strictObject({
     .array(z.strictObject({ label: shortText, ...factSchema.shape }))
     .max(120),
   uncertainties: z.array(uncertaintySchema).max(720),
+  action_groups: z.array(actionGroupSchema).max(30),
+  action_flow: z.array(actionSchema).max(30),
+  action_links: z.array(actionLinkSchema).max(90),
+  priority_signals: z.array(prioritySignalSchema).max(120),
+  summary: z.string().max(1000),
 });
 export type Analysis = z.infer<typeof analysisSchema>;
 
@@ -531,6 +557,18 @@ export function getLinkedFact(
 
 /** Printed role labels can correct field placement without translating new facts. */
 function normalizePrintedRoles(result: Analysis): void {
+  const website = result.contact.website;
+  const captionedUrl = website?.text.match(
+    /^(?:(?:recruitment|application|official)\s+)*(?:website|site|url|homepage|link):\s*(https?:\/\/\S+)$/i,
+  )?.[1];
+  // Copy only a single exact quoted identifier after a neutral caption. Never
+  // strip instructions/negations or infer an address. Link safety stays in the UI.
+  if (
+    website?.certainty === 'confirmed' &&
+    website.reason === null &&
+    captionedUrl === website.source_quote.trim()
+  )
+    website.text = captionedUrl;
   const relocated = new Map<string, ActionLink['section']>();
   for (const section of ['additional_information', 'requirements'] as const) {
     result[section] = result[section].filter((item) => {
@@ -625,19 +663,16 @@ function validateCalendar(calendar: Calendar): void {
   }
 }
 
-function validateVisual(visual: VisualFact | null): void {
-  if (!visual || visual.kind === 'thresholds') return;
+function consistentVisual(visual: VisualFact | null): boolean {
+  if (!visual || visual.kind === 'thresholds') return true;
   const { minimum, maximum, bound } = visual;
-  const valid =
-    bound === 'exact'
-      ? minimum !== null && minimum === maximum
-      : bound === 'minimum'
-        ? minimum !== null && maximum === null
-        : bound === 'maximum'
-          ? maximum !== null && minimum === null
-          : minimum !== null && maximum !== null && minimum <= maximum;
-  if (!valid)
-    throw new Error('The model returned inconsistent quantity bounds.');
+  return bound === 'exact'
+    ? minimum !== null && minimum === maximum
+    : bound === 'minimum'
+      ? minimum !== null && maximum === null
+      : bound === 'maximum'
+        ? maximum !== null && minimum === null
+        : minimum !== null && maximum !== null && minimum <= maximum;
 }
 
 function ambiguousRecruitmentHeadcount(
@@ -785,15 +820,25 @@ export function normalizeAnalysis(input: unknown): Analysis {
     ...result.extracted_information,
     ...Object.values(result.contact).filter((item) => item !== null),
   ];
+  const uncertainties = [...result.uncertainties];
   for (const item of allFacts) {
     if (factIds.has(item.id))
       throw new Error('The model returned duplicate fact identifiers.');
     factIds.add(item.id);
-    if ('visual' in item) validateVisual(item.visual);
+    if ('visual' in item && !consistentVisual(item.visual)) {
+      // Numeric graphics are optional. Never guess endpoints or discard the
+      // canonical wording just because its separate display data is inconsistent.
+      item.visual = null;
+      uncertainties.push({
+        field: `Numeric visual: ${item.id}`,
+        reason:
+          'A numeric diagram had inconsistent bounds and was withheld. Check the amount and conditions in the text against the original.',
+        source_quote: item.source_quote.trim() || null,
+      });
+    }
     if ('calendar' in item) validateCalendar(item.calendar);
   }
   const linkKeys = new Set<string>();
-  const uncertainties = [...result.uncertainties];
   const retainedLinks: ActionLink[] = [];
   for (const link of result.action_links) {
     const key = `${link.action_id}:${link.fact_id}`;

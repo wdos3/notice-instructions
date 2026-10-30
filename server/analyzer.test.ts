@@ -99,6 +99,72 @@ function emptyAnalysis() {
 }
 
 describe('server-side direct image analysis', () => {
+  it('requests quoted evidence before English facts and canonical details before derived actions', async () => {
+    const parse = vi.fn().mockResolvedValue(validResponse());
+    await createDocumentAnalyzer(config, { parse })(image, 'model-a');
+    const properties = parse.mock.calls[0][0].text.format.schema
+      .properties as Record<
+      string,
+      { items?: { properties?: Record<string, unknown> } }
+    >;
+    const fields = Object.keys(properties);
+    expect(fields.indexOf('requirements')).toBeLessThan(
+      fields.indexOf('action_flow'),
+    );
+    expect(fields.indexOf('documents_required')).toBeLessThan(
+      fields.indexOf('action_flow'),
+    );
+    for (const section of [
+      'eligibility',
+      'requirements',
+      'documents_required',
+      'benefits',
+    ]) {
+      const order = Object.keys(properties[section].items!.properties!);
+      expect(order.indexOf('source_quote')).toBeLessThan(order.indexOf('text'));
+      expect(order.indexOf('certainty')).toBeLessThan(order.indexOf('text'));
+    }
+  });
+  it.each([300000, 200000])(
+    'keeps a sourced funding notice when a maximum-only visual has a redundant zero lower bound (%i)',
+    async (maximum) => {
+      const response = validResponse();
+      const analysis = structuredClone(demos[0].analysis);
+      const benefit = analysis.benefits[0];
+      benefit.text = `Up to KRW ${maximum} per person in two installments; the second requires a results report.`;
+      benefit.source_quote = `1인당 최대 ${maximum}원, 2차 지급은 결과보고서 제출자`;
+      benefit.visual = {
+        kind: 'quantity',
+        minimum: 0,
+        maximum,
+        bound: 'maximum',
+        unit: 'KRW per person',
+      };
+      response.output_parsed = analysis;
+      const parse = vi.fn().mockResolvedValue(response);
+      const result = await createDocumentAnalyzer(config, { parse })(
+        image,
+        'model-a',
+      );
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(result.analysis.benefits[0]).toMatchObject({
+        text: benefit.text,
+        source_quote: benefit.source_quote,
+        certainty: 'confirmed',
+        visual: null,
+      });
+      expect(result.analysis.uncertainties).toContainEqual(
+        expect.objectContaining({
+          field: `Numeric visual: ${benefit.id}`,
+          source_quote: benefit.source_quote,
+        }),
+      );
+      expect(result.debug).toMatchObject({
+        schema_validation: 'valid',
+        uncertainty_detected: true,
+      });
+    },
+  );
   it('forwards a cancellation signal and avoids starting already-cancelled work', async () => {
     const controller = new AbortController();
     const parse = vi.fn().mockResolvedValue(validResponse());

@@ -167,7 +167,15 @@ The production build generates a service worker for the public app shell: the in
 
 ## Structured data and source transparency
 
-`shared/schema.ts` is the authoritative schema shared by the server and frontend. Top-level fields include:
+`shared/schema.ts` is the authoritative schema shared by the server and frontend.
+
+Existing saved results are not regenerated when instructions change. Re-analyze an image to use the new extraction rules.
+
+The generated API schema requests source quotations/confidence before English fact text, and canonical details before derived actions. Field descriptions emphasize mandatory form entries, distinct document records, literal acronyms, and numeric endpoints. This keeps evidence available before interpretation without adding an OCR service or a second model call. Saved objects retain the same field set and do not need an ordering migration.
+
+Inconsistent optional quantity endpoints withhold that numeric graphic and add visible uncertainty; complete canonical text and source evidence remain. Values are not guessed or silently repaired. Malformed required data, duplicate IDs and invalid calendars still fail validation. A neutral caption before an exact quoted website URL can be removed deterministically so the existing safe-link renderer receives the literal identifier; arbitrary instructions and negations are preserved.
+
+Top-level fields include:
 
 | Field                                               | Purpose                                                                                                                   |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

@@ -616,20 +616,91 @@ describe('typed dates and numeric constraints', () => {
   it.each([
     { minimum: 5, maximum: 2, bound: 'range' },
     { minimum: null, maximum: 3, bound: 'exact' },
+    { minimum: null, maximum: null, bound: 'exact' },
     { minimum: 2, maximum: 4, bound: 'minimum' },
     { minimum: 1, maximum: 4, bound: 'maximum' },
-  ] as const)('rejects inconsistent visual quantities %j', (visual) => {
+    { minimum: 0, maximum: 300000, bound: 'maximum' },
+    { minimum: 0, maximum: 200000, bound: 'maximum' },
+  ] as const)(
+    'withholds an inconsistent optional numeric visual without changing source text %j',
+    (visual) => {
+      const input = structuredClone(demos[0].analysis);
+      input.requirements[0].visual = {
+        kind: 'quantity',
+        unit: 'students',
+        ...visual,
+      };
+      const original = structuredClone(input);
+      const result = normalizeAnalysis(input);
+      expect(result.requirements[0]).toEqual({
+        ...input.requirements[0],
+        visual: null,
+      });
+      expect(result.uncertainties).toContainEqual({
+        field: `Numeric visual: ${input.requirements[0].id}`,
+        reason: expect.stringContaining('withheld'),
+        source_quote: input.requirements[0].source_quote,
+      });
+      expect(input).toEqual(original);
+      expect(normalizeAnalysis(result)).toEqual(result);
+    },
+  );
+  it.each([
+    { minimum: 3, maximum: 3, bound: 'exact' },
+    { minimum: 2, maximum: null, bound: 'minimum' },
+    { minimum: null, maximum: 300000, bound: 'maximum' },
+    { minimum: 2, maximum: 5, bound: 'range' },
+  ] as const)('preserves consistent numeric visuals %j', (visual) => {
     const input = structuredClone(demos[0].analysis);
     input.requirements[0].visual = {
       kind: 'quantity',
-      unit: 'students',
+      unit: 'source unit',
       ...visual,
     };
-    expect(() => normalizeAnalysis(input)).toThrow('quantity');
+    expect(normalizeAnalysis(input).requirements[0].visual).toEqual(
+      input.requirements[0].visual,
+    );
+  });
+  it('still rejects malformed numeric data and missing required fields', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.requirements[0].visual = {
+      kind: 'quantity',
+      minimum: -2,
+      maximum: 4,
+      bound: 'range',
+      unit: 'people',
+    };
+    expect(() => normalizeAnalysis(input)).toThrow();
+    const missing: Record<string, unknown> = { ...input, requirements: [] };
+    delete missing.document;
+    expect(() => normalizeAnalysis(missing)).toThrow();
   });
 });
 
 describe('explicit phase attachments', () => {
+  it('restores an exact quoted website identifier after a neutral caption without inferring a URL', () => {
+    const input = structuredClone(demos[0].analysis);
+    const url = 'https://example.edu/recruitment';
+    input.contact.website = fact(
+      `Recruitment application website: ${url}`,
+      url,
+    );
+    expect(normalizeAnalysis(input).contact.website?.text).toBe(url);
+    input.contact.website.text = `Do not visit ${url}`;
+    expect(normalizeAnalysis(input).contact.website?.text).toBe(
+      input.contact.website.text,
+    );
+    input.contact.website.text = `Website: https://other.example.edu`;
+    expect(normalizeAnalysis(input).contact.website?.text).toBe(
+      input.contact.website.text,
+    );
+    input.contact.website.text = `Website: ${url}`;
+    input.contact.website.certainty = 'uncertain';
+    input.contact.website.reason = 'The address needs checking.';
+    expect(normalizeAnalysis(input).contact.website?.text).toBe(
+      input.contact.website.text,
+    );
+  });
   it('keeps quoted same-group attachments stable through reordered actions', () => {
     const input = structuredClone(demos[0].analysis);
     const child = input.action_flow[2],
