@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { demos, fact } from '../../shared/fixtures';
@@ -159,6 +160,7 @@ test('three importance levels explain classifications and preserve supported act
     await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', {
       name: analysis.document.title_english,
@@ -173,10 +175,18 @@ test('three importance levels explain classifications and preserve supported act
   ).toEqual(['important', 'potential', 'skippable']);
   await expect(page.locator('[data-question]')).toHaveCount(0);
   for (const name of ['Important', 'Potentially important', 'Can be skipped']) {
-    await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', {
+        name: `${name} classifications`,
+        exact: true,
+      }),
+    ).toBeVisible();
   }
   await expect(
-    page.getByRole('region', { name: 'Can be skipped', exact: true }),
+    page.getByRole('region', {
+      name: 'Can be skipped classifications',
+      exact: true,
+    }),
   ).toContainText(background.text);
   await expect(
     page.locator('.notice-classification .classification-reason'),
@@ -184,7 +194,7 @@ test('three importance levels explain classifications and preserve supported act
   const reasons = await page
     .locator('.classification-reason')
     .allTextContents();
-  expect(reasons.length).toBeGreaterThan(5);
+  expect(reasons.length).toBeGreaterThan(2);
   expect(reasons.every((text) => text.trim().length > 0)).toBe(true);
   const session = page.locator('[data-group-id="session"]');
   const application = page.locator('[data-group-id="application"]');
@@ -331,9 +341,10 @@ test('legacy saves use importance levels without inventing personal relevance or
       exact: true,
     })
     .click();
+  await openNoticeDetails(page);
   await expect(
     page.locator('.instruction-result section[data-priority]'),
-  ).toHaveCount(3);
+  ).toHaveCount(2);
   await expect(page.locator('[data-question]')).toHaveCount(0);
   await expect(page.locator('.instruction-result')).toContainText(
     'Student Hall, Room 201',
@@ -345,11 +356,7 @@ test('legacy saves use importance levels without inventing personal relevance or
   await expect(
     page.getByRole('link', { name: 'international@example.edu' }),
   ).toHaveAttribute('href', 'mailto:international@example.edu');
-  await expect(
-    page
-      .getByRole('region', { name: 'Can be skipped', exact: true })
-      .locator('.priority-empty'),
-  ).toBeVisible();
+  await expect(page.locator('[data-priority="skippable"]')).toHaveCount(0);
   await expect(page.locator('.step-arrow')).toHaveCount(0);
   await page
     .locator('summary')
@@ -380,9 +387,10 @@ test('unreadable information remains visible and is never classified as skippabl
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.locator('.instruction-result section[data-priority]'),
-  ).toHaveCount(3);
+  ).toHaveCount(1);
   await expect(page.locator('[data-question]')).toHaveCount(0);
   await expect(page.locator('.notice-classification')).toContainText(
     'Needs check',
@@ -391,9 +399,7 @@ test('unreadable information remains visible and is never classified as skippabl
     page.getByRole('complementary', { name: 'Uncertainties' }),
   ).toContainText('The room number is covered by glare.');
   await expect(page.locator('.location-card')).toHaveCount(0);
-  await expect(
-    page.getByRole('region', { name: 'Can be skipped', exact: true }),
-  ).not.toContainText('The room number is covered by glare.');
+  await expect(page.locator('[data-priority="skippable"]')).toHaveCount(0);
 });
 
 test('an uncertain background claim cannot enter the green level even with a confirmed model signal', async ({
@@ -427,15 +433,15 @@ test('an uncertain background claim cannot enter the green level even with a con
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
+  await openNoticeDetails(page);
   await expect(page.locator('.notice-classification')).toContainText(
     'Needs check',
   );
   const green = page.getByRole('region', {
-    name: 'Can be skipped',
+    name: 'Can be skipped classifications',
     exact: true,
   });
-  await expect(green.locator('.priority-empty')).toBeVisible();
-  await expect(green).not.toContainText(background.text);
+  await expect(green).toHaveCount(0);
   await expect(
     page.getByRole('complementary', { name: 'Uncertainties' }),
   ).toContainText(background.reason);
@@ -446,6 +452,7 @@ test('previously published saves without priority signals reopen conservatively 
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await page
     .getByRole('checkbox', { name: 'Research plan', exact: true })
     .check();
@@ -486,17 +493,14 @@ test('previously published saves without priority signals reopen conservatively 
       exact: true,
     })
     .click();
-  await expect(page.locator('section[data-priority]')).toHaveCount(3);
+  await openNoticeDetails(page);
+  await expect(page.locator('section[data-priority]')).toHaveCount(2);
   await expect(page.locator('[data-question]')).toHaveCount(0);
   await expect(
     page.getByRole('checkbox', { name: 'Research plan', exact: true }),
   ).toBeChecked();
-  await expect(
-    page
-      .getByRole('region', { name: 'Can be skipped', exact: true })
-      .locator('.priority-empty'),
-  ).toBeVisible();
-  await expect(page.locator('.notice-classification')).toContainText(
+  await expect(page.locator('[data-priority="skippable"]')).toHaveCount(0);
+  await expect(page.locator('.classification-details')).toContainText(
     'Your eligibility has not been checked.',
   );
   await page.locator('.original-details > summary').click();

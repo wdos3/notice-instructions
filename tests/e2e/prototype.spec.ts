@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
@@ -22,6 +23,7 @@ test('system theme, saved choice, and dark result cards', async ({
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await chooseTheme(page, 'Dark');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -121,6 +123,7 @@ test('landing, three real demo API paths, source transparency, and responsive fl
 
   for (const demo of demos) {
     await page.getByRole('button', { name: new RegExp(demo.title) }).click();
+    await openNoticeDetails(page);
     await expect(
       page.getByRole('heading', {
         name: demo.analysis.document.title_english,
@@ -139,7 +142,7 @@ test('landing, three real demo API paths, source transparency, and responsive fl
         .evaluateAll((nodes) =>
           nodes.map((node) => node.getAttribute('data-priority')),
         ),
-    ).toEqual(['important', 'potential', 'skippable']);
+    ).toEqual(['important', 'potential']);
     await expect(page.locator('[data-question]')).toHaveCount(0);
     await expect(page.locator('.notice-classification')).toBeVisible();
     await expect(
@@ -328,6 +331,7 @@ test('long model text wraps without horizontal page overflow', async ({
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', {
       name: analysis.document.title_english,

@@ -23,9 +23,11 @@ Shared Zod validation and conservative normalization
     ↓
 Deterministic importance policy (shared/priority.ts)
     ↓
+Compact display plan (existing fact/action IDs)
+    ↓
 React components + CSS + SVG icons
     ↓
-Three importance levels, explanations, uncertainty, and supported actions
+Decision card, expandable details, importance explanations, and uncertainty
 ```
 
 The OpenAI call runs on the server. It receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
@@ -119,8 +121,8 @@ The configuration checker prints the current Model instructions character count;
 
 1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
 2. Inspect the preview. Optionally select **Adjust photo** to rotate/crop an analysis copy, then select **Generate Instructions**.
-3. Read the overall importance explanation, then **Important**, **Potentially important**, and **Can be skipped**. Select an item’s **Why?** to inspect its classification. Follow connecting arrows only within a confirmed sequential process; independent activities retain their own priority.
-4. Check the visible uncertainty warnings before acting on important details.
+3. Read the compact decision card: overall importance, a key date, a benefit when available, and the next supported action. Open **Check requirements** or **View application steps & contact** when ready. Opening the steps also opens the requirements before the application/contact links. Follow arrows only within a confirmed sequence.
+4. Open **Before you proceed** and any **details need checking** warning before acting. Expand **Why these levels?** to inspect the three classifications and explanations, with links back to each fact/action.
 5. Select **Check source** beside a fact to inspect its exact quoted evidence and compare the original photo. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
 6. Select **Save instructions** if you want to keep this result and its original image in this browser.
 7. Open the bookmark button beside Settings to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
@@ -216,7 +218,11 @@ QR codes are ignored. The application does not scan or follow their destinations
 
 ## Visualization
 
-The renderer begins with the title and an overall classification/explanation, then three ordered importance sections. Text labels and icons accompany color in both themes. Each item has an importance label and an accessible **Why?** disclosure; the full English fact remains visible while repeated classification explanations can be opened on demand. Uncertainty badges stay visible, and review controls lead to the full uncertainty list and exact source quotations. The extracted-information view also shows the priority signals and their evidence.
+The renderer starts with a compact decision card instead of three expanded importance columns. `shared/displayPlan.ts` selects existing IDs for the first supported date (critical dates first), first supported benefit, and first root action. An uncertain first action is never skipped in order to promote a later one. Every selected fact keeps its complete wording and conditions; there is no hard truncation, additional summary generation, or extra model call. The 60–90 word design target is soft, so a complex condition can exceed it.
+
+Named disclosures contain requirements/documents, procedures/contact, remaining dates/places, benefits, other information, and supported background. Empty sections disappear. Warnings and uncertainty remain signposted even while their complete readings are collapsed. Selected overview facts are removed from the remaining reading cards; the full extracted inventory and original remain available. Fact links automatically open the containing disclosure and move keyboard focus to the target. Checklist progress survives collapsing, saving, settings, and reopening.
+
+**Why these levels?** groups identical policy explanations and lists every fact/action under its decision. Each item remains individually inspectable without repeating an importance badge and the same explanation throughout the main reading view. Colors distinguish importance; ordinary benefit/warning cards use neutral backgrounds. Source checks preserve exact quotations and photo zoom. The extraction schema, model instructions, importance thresholds, saved formats, and configured model are unchanged by this display change.
 
 `shared/priority.ts` is the deterministic policy (`notice-evidence-v1`). It assigns source-based importance, not personal relevance:
 

@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -154,6 +155,7 @@ test('explicit save keeps the original photo and uncertain instructions through 
   await page
     .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
     .click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', { name: 'Check these details' }),
   ).toBeVisible();
@@ -209,6 +211,7 @@ test('saved examples have readable PNG sources and corrupt entries can be delete
   const title = demos[0].analysis.document.title_english;
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible();
@@ -281,6 +284,7 @@ test('saved examples have readable PNG sources and corrupt entries can be delete
   await page
     .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
     .click();
+  await openNoticeDetails(page);
   await expect(
     page.getByText('Sample notice · Made for this demo.'),
   ).toBeVisible();
@@ -311,6 +315,7 @@ test('blocked browser storage gives an actionable error and retains the current 
   const title = demos[0].analysis.document.title_english;
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible();
@@ -343,6 +348,7 @@ test('document progress survives save, rapid taps, reload, and local backup rest
   const title = demos[0].analysis.document.title_english;
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   const checkboxes = page.getByRole('checkbox');
   await checkboxes.first().check();
   await page
@@ -387,6 +393,7 @@ test('document progress survives save, rapid taps, reload, and local backup rest
   await page
     .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
     .click();
+  await openNoticeDetails(page);
   await expect(page.getByRole('checkbox').first()).toBeChecked();
   await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
   await page
@@ -424,6 +431,7 @@ test('document progress survives save, rapid taps, reload, and local backup rest
   await page
     .getByRole('button', { name: `Open instructions: ${title}`, exact: true })
     .click();
+  await openNoticeDetails(page);
   await expect(page.getByRole('checkbox').first()).toBeChecked();
   await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
 });
@@ -434,6 +442,7 @@ test('a duplicate in a backup aborts every imported record and metadata entry', 
   const title = demos[0].analysis.document.title_english;
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await page
     .getByRole('button', { name: 'Save instructions', exact: true })
     .click();
@@ -628,6 +637,7 @@ test('version-one originals migrate without rewriting and the library pages meta
       exact: true,
     })
     .click();
+  await openNoticeDetails(page);
   await expect(page.getByRole('checkbox').first()).not.toBeChecked();
   await page
     .locator('summary')

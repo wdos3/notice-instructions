@@ -65,13 +65,45 @@ try {
       await page
         .getByRole('button', { name: 'Generate Instructions', exact: true })
         .click();
-      await page.locator('.priority-groups').waitFor({ timeout: 15000 });
+      await page.locator('.notice-classification').waitFor({ timeout: 15000 });
       const metrics = await page
         .locator('.instruction-result')
         .evaluate((resultNode) => {
           const template =
-            resultNode.querySelector<HTMLElement>('.priority-groups')!;
+            resultNode.querySelector<HTMLElement>('.priority-groups') ??
+            (resultNode as HTMLElement);
+          // Native closed disclosures retain DOM text. Count only laid-out text
+          // nodes so before/after measurements describe what a reader sees.
+          const walker = document.createTreeWalker(
+            resultNode,
+            NodeFilter.SHOW_TEXT,
+          );
+          const parts: string[] = [];
+          while (walker.nextNode()) {
+            const text = walker.currentNode;
+            let parent = text.parentElement;
+            let hidden = false;
+            while (parent && parent !== resultNode) {
+              if (
+                parent.classList.contains('visually-hidden') ||
+                (parent instanceof HTMLDetailsElement &&
+                  !parent.open &&
+                  !parent.querySelector(':scope > summary')?.contains(text))
+              )
+                hidden = true;
+              parent = parent.parentElement;
+            }
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            if (!hidden && range.getClientRects().length)
+              parts.push(text.textContent || '');
+          }
           return {
+            initialWords: parts.join(' ').trim().split(/\s+/u).filter(Boolean)
+              .length,
+            initialHeight: Math.round(
+              resultNode.getBoundingClientRect().height,
+            ),
             templateWords: template.innerText
               .trim()
               .split(/\s+/u)

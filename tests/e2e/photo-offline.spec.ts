@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
@@ -112,6 +113,7 @@ test('offline reload opens a saved notice and worker caches no API or source con
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await page.getByRole('checkbox', { name: 'Application form' }).check();
   await page
     .getByRole('button', { name: 'Save instructions', exact: true })
@@ -157,6 +159,7 @@ test('offline reload opens a saved notice and worker caches no API or source con
     .getByRole('button', { name: 'Saved instructions', exact: true })
     .click();
   await page.getByRole('button', { name: /Open instructions/ }).click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,

@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import { demos, fact } from '../../shared/fixtures';
 import { normalizeAnalysis } from '../../shared/schema';
@@ -79,16 +80,14 @@ test('typed alternatives, conditional stages and source zoom work at phone width
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   const overview = page.locator('.notice-classification');
   expect((await overview.boundingBox())!.height).toBeLessThan(500);
   await expect(overview.locator('.classification-reason')).not.toBeEmpty();
-  await page
-    .getByRole('navigation', { name: 'Importance levels' })
-    .getByRole('link', { name: /Important/, exact: true })
-    .click();
-  expect(
-    (await page.locator('section[data-priority="important"]').boundingBox())!.y,
-  ).toBeLessThan(40);
+  await expect(page.locator('.classification-details')).toHaveAttribute(
+    'open',
+    '',
+  );
   await expect(page.locator('.step-branch .step-arrow')).toHaveCount(0);
   await expect(page.locator('.step-arrow')).toHaveCount(0);
   await expect(page.locator('[data-participation="optional"]')).toContainText(
@@ -151,6 +150,7 @@ test('blank-evidence dates cannot enter the confirmed cards or overview', async 
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await expect(page.locator('.deadline-card')).toHaveCount(0);
   await expect(page.locator('.notice-classification')).toContainText(
     'Needs check',
@@ -246,6 +246,7 @@ test('literal grades and interview documents remain intact beside their correct 
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   const who = page.locator('.instruction-result');
   await expect(who.getByRole('row', { name: /FLEX/ })).toContainText(
     'At least 2B grade',
@@ -328,18 +329,9 @@ test('empty importance levels stay quiet while unreadable information stays visi
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
+  await openNoticeDetails(page);
   await expect(page.locator('[data-question]')).toHaveCount(0);
-  await expect(page.locator('section[data-priority]')).toHaveCount(3);
-  await expect(
-    page
-      .getByRole('region', { name: 'Important', exact: true })
-      .locator('.priority-empty'),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole('region', { name: 'Can be skipped', exact: true })
-      .locator('.priority-empty'),
-  ).toBeVisible();
+  await expect(page.locator('section[data-priority]')).toHaveCount(0);
   await expect(page.locator('.notice-classification')).toContainText(
     'Needs check',
   );
@@ -452,6 +444,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   const when = page.locator('.deadline-card');
   await expect(when).toContainText(analysis.deadlines[0].display_text);
   await expect(when.locator('.calendar-visual')).toBeVisible();
@@ -490,9 +483,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
       .getByText(analysis.additional_information[0].text, { exact: true })
       .first(),
   ).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'Can be skipped', exact: true }),
-  ).not.toContainText(analysis.warnings[0].text);
+  await expect(page.locator('[data-priority="skippable"]')).toHaveCount(0);
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

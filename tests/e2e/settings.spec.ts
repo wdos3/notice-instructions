@@ -1,3 +1,4 @@
+import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import { demos } from '../../shared/fixtures';
 
@@ -9,6 +10,7 @@ test('appearance settings persist and preserve the current notice and checklist'
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await page
     .getByRole('checkbox', { name: 'Research plan', exact: true })
     .check();
@@ -81,6 +83,7 @@ test('settings return to the saved library without discarding the open notice', 
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await openNoticeDetails(page);
   await page
     .getByRole('button', { name: 'Save instructions', exact: true })
     .click();
@@ -105,6 +108,7 @@ test('settings return to the saved library without discarding the open notice', 
       exact: true,
     })
     .click();
+  await openNoticeDetails(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,

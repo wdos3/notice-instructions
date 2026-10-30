@@ -2,9 +2,27 @@
 
 The current release was verified on 2026-10-30 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
 
-## October 30: importance levels and appearance settings
+## October 30: compact decision view
 
-The current presentation replaces the former What/When/Who/Where/How template with three ordered levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green). Labels and icons accompany color. A deterministic source-based policy supplies an overall explanation and item-specific **Why?** disclosures. No user profile, inferred eligibility, or personal-interest judgment is implemented. Unreadable or unresolved information never becomes safely skippable; confirmed critical facts remain important for participants/the stated audience while uncertainty stays separate.
+The current release replaces the fully expanded importance groups with one compact decision card, preserving the three-level policy. A deterministic display plan references existing IDs for the first supported date, benefit and root action. It never skips an uncertain first action, rewrites source facts, or drops conditions to meet a word cap. Named disclosures hold complete requirements/documents, procedures/contact, remaining dates/places, benefits, other details and supported background; empty controls are omitted. Opening application steps also opens the preceding requirements. Existing fact links open disclosures and focus the correct target. Warnings and uncertainty remain visible as labeled controls. Grouped explanations retain every item decision without repeated badges. Benefit/warning cards no longer use category colors that could be confused with importance.
+
+The API request, extraction schema, prompt blocks, model settings, classification policy, saved-record formats, source photos, and checklist data are unchanged. This is a presentation change; it does not repair the factual misreadings or numeric-visual validation failures identified in the separate live-photo review.
+
+Credit-free comparison used exactly the three accepted October 30 live results, with analysis intercepted in Chromium. At 390px/light, visible initial result words and result height changed as follows (including disclosure labels; excluding original-image controls outside the result):
+
+| Retained result      | Before words | After words | Before height | After height |
+| -------------------- | -----------: | ----------: | ------------: | -----------: |
+| Seoul shop rewards   |          291 |         102 |        3575px |       1072px |
+| Campus video contest |          398 |          89 |        4961px |       1128px |
+| KCCI recruitment     |          821 |          83 |        9308px |       1069px |
+
+Nine before and nine after layouts covered 390px/light, 320px/dark and 1280px/light without horizontal overflow or browser errors. Canonical extracted word counts remained 502/557/851. Full facts remain in disclosures and the extracted view; reduced initial text is not evidence of improved extraction accuracy or student comprehension. Screenshots and retained response data stay in ignored `.evaluation/compact-comparison`, and no new paid analysis request was made.
+
+Verification: 463 automated tests across 23 files, 70 local Chromium desktop/mobile browser cases, formatting, lint, type checks, instruction validation, and production build. Browser cases cover both themes/all font sizes, disclosure focus/navigation, warnings, uncertainty, saved legacy formats, checklist progress, backup, offline reopening, and simulated cameras. Physical Android/iOS behavior and a user comprehension study remain unverified. Publication verification is recorded below after the deployment completes.
+
+## Previous October 30 release: importance levels and appearance settings
+
+That release replaced the former What/When/Who/Where/How template with three ordered levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green). Labels and icons accompany color. A deterministic source-based policy supplies an overall explanation and item-specific **Why?** disclosures. No user profile, inferred eligibility, or personal-interest judgment is implemented. Unreadable or unresolved information never becomes safely skippable; confirmed critical facts remain important for participants/the stated audience while uncertainty stays separate.
 
 The strict live output adds source-backed `priority_signals`. Invalid optional references are withheld with visible review notes. Four exact older saved formats remain readable, including the immediately preceding deployed shape without signals; adapters preserve original photos, facts, and checklist progress without inventing new evidence. Source inspection now includes the priority evidence itself. Related processes retain their complete order/attachments in their highest priority group; unrelated activities can have different priority groups. Action/fact anchors are namespaced independently to prevent collisions.
 
