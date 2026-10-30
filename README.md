@@ -228,6 +228,8 @@ These measures protect the data contract; they do not prove that the model read 
 
 QR codes are ignored. The application does not scan or follow their destinations, and the model is instructed not to create facts or action steps from QR payloads. An ordinary URL or text printed independently of a QR code may still be extracted when readable and source-supported.
 
+An optional action may still have a source-stated prerequisite, such as completing a survey after visiting a shop. Both the optional status and condition are retained. Display step numbers are reindexed in array order; relationships use stable IDs, so repeated display ordinals do not discard a readable notice or change its links. Duplicate stable IDs remain invalid.
+
 ## Visualization
 
 The renderer starts with a compact decision card instead of three expanded importance columns. `shared/displayPlan.ts` selects existing IDs for the first supported date (critical dates first), first supported benefit, and first root action. An uncertain first action is never skipped in order to promote a later one. Every selected fact keeps its complete wording and conditions; there is no hard truncation, additional summary generation, or extra model call. The 60–90 word design target is soft, so a complex condition can exceed it.
