@@ -1,10 +1,10 @@
 # VisNotice
 
-A research prototype that turns photographs of Korean notices into simple English instructions for international students. Each result answers **What → When → Who → Where → How**, followed by **Extra** when needed. It identifies what the reader should do, preserves important facts and constraints, and connects actions only when the source supports a sequence.
+A research prototype that helps international students judge the importance of photographed Korean notices. Results use three levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green), with explanations, visible uncertainty, and source evidence. The six-question layout has been removed. Classification currently describes the notice itself; editable profiles and personal eligibility checks are deferred.
 
 [Open the website](https://notice-instructions.vercel.app) · [GitHub repository](https://github.com/wdos3/notice-instructions) (private)
 
-The product is an instruction aid. A translated copy of the poster is not its main output. For example, a recruitment poster can become **Check eligibility → Form a team → Prepare documents → Submit**, with the supported deadline and requirements shown separately.
+The product prioritizes attention and preserves supported next actions. For example, an application deadline can be important if participating, an optional programme can be potentially useful, and explicitly nonessential promotional background can be skippable. A requirement within an optional application does not establish an obligation for every reader.
 
 ## Architecture
 
@@ -21,9 +21,11 @@ Strict structured JSON
     ↓
 Shared Zod validation and conservative normalization
     ↓
+Deterministic importance policy (shared/priority.ts)
+    ↓
 React components + CSS + SVG icons
     ↓
-English question template, action groups, and supporting cards
+Three importance levels, explanations, uncertainty, and supported actions
 ```
 
 The OpenAI call runs on the server. It receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
@@ -111,19 +113,19 @@ Run `npm run check:instructions` to validate the file without making an API call
 
 The server reads the file once at the start of each live analysis, including on a warm instance. Local edits apply to the next request without restarting the server; a request already underway retains its loaded rules. Production uses its bundled copy, so commit/push to `main` and wait for Vercel deployment. Editing only your local file does not update the public site. Environment changes still need a local restart. Saved results retain their prior content; synthetic demos do not use these prompts. Regenerate a notice to compare instruction changes.
 
-The current Model instructions block contains approximately 19,482 characters; the exact count can change with edits. The API receives only the two marked blocks, the selected image, strict JSON Schema, and request settings—not every linked source file. The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; React/CSS control calendars, question order, colors, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
+The configuration checker prints the current Model instructions character count; it can change with edits. The API receives only the two marked blocks, the selected image, strict JSON Schema, and request settings—not every linked source file. The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; The shared priority policy controls classification; React/CSS control calendars, importance groups, colors, font scaling, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
 
 ## Using the application
 
 1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
 2. Inspect the preview. Optionally select **Adjust photo** to rotate/crop an analysis copy, then select **Generate Instructions**.
-3. Use the overview for the first confirmed action and emphasized date, then section shortcuts or **What, When, Who, Where, and How**, followed by any **Extra** information. Follow connecting arrows only within a confirmed sequential activity; optional/conditional choices have separate cues.
+3. Read the overall importance explanation, then **Important**, **Potentially important**, and **Can be skipped**. Select an item’s **Why?** to inspect its classification. Follow connecting arrows only within a confirmed sequential process; independent activities retain their own priority.
 4. Check the visible uncertainty warnings before acting on important details.
 5. Select **Check source** beside a fact to inspect its exact quoted evidence and compare the original photo. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
 6. Select **Save instructions** if you want to keep this result and its original image in this browser.
-7. Open the bookmark button beside the theme control to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
+7. Open the bookmark button beside Settings to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
 
-The processing view shows an indeterminate activity state, not invented percentages. Use the header theme control to switch between light and dark mode. The initial theme follows your system preference; the theme preference saves only your selected theme. Saving a document is a separate explicit action.
+The processing view shows an indeterminate activity state, not invented percentages. Open **Settings** for **Light/Dark** and **Standard/Large/Extra large** font sizes (16/18/20-pixel root text). The initial theme follows the system; explicit appearance choices persist locally when storage is available and remain usable for the session if storage is blocked. Returning from Settings preserves the current photo, instructions, checklist, and library. No profile fields are collected.
 
 **Take Photo** opens an in-page camera view through `getUserMedia`, with the rear camera preferred and no microphone request. Allow camera access when the browser asks. Capture, inspect the photo, then choose **Use photo** or **Retake photo**. The camera stops when the view closes, capture enters review, or the component is removed; late permission results are also cleaned up. Camera access needs HTTPS (or a trusted local development origin). A blocked/unavailable camera shows an error with an explicit upload alternative.
 
@@ -155,7 +157,7 @@ The library reads metadata and optional thumbnails in pages of 12; original phot
 
 **Export backup** downloads a local JSON file containing results, original photos, and checklist progress. **Import backup** validates the complete file before one atomic transaction: duplicate IDs do not overwrite existing notices, and any invalid or conflicting entry prevents the whole import. One backup is limited to 100 entries, 64 MiB of decoded photograph bytes, and a 96 MiB JSON file. Photos retain the 25 MiB per-image cap. Backups are sensitive local files; exporting does not upload them or provide encryption/cloud synchronization.
 
-Previously saved entries are accepted only when they match one of three exact published older result schemas, then adapted for the current renderer. Mixed-version or incomplete live responses cannot use this path. Adapters generate deterministic fact/action IDs, translate existing valid links, and preserve the exact original text/evidence and uncertainty. Historical `start`/`end` values cannot establish whether dates were ranges or alternatives, so their calendars become `unknown` while the complete date wording remains visible. Older actions use `participation: "unspecified"`; absent locations/groups/links remain empty rather than being invented. Old cost estimates are withheld because cache-write usage and actual tiers were not recorded. Original images are retained; reopening does not re-analyze them.
+Previously saved entries are accepted only when they match one of four exact published older result schemas, then adapted for the current renderer. The immediately preceding format retains all canonical data and gains an empty priority-signals array; it is not re-analyzed or assigned invented evidence. Mixed-version or incomplete live responses cannot use this path. Adapters generate deterministic fact/action IDs, translate existing valid links, and preserve the exact original text/evidence and uncertainty. Historical `start`/`end` values cannot establish whether dates were ranges or alternatives, so their calendars become `unknown` while the complete date wording remains visible. Older actions use `participation: "unspecified"`; absent locations/groups/links remain empty rather than being invented. Old cost estimates are withheld because cache-write usage and actual tiers were not recorded. Original images are retained; reopening does not re-analyze them.
 
 ### Offline saved notices
 
@@ -165,23 +167,24 @@ The production build generates a service worker for the public app shell: the in
 
 `shared/schema.ts` is the authoritative schema shared by the server and frontend. Top-level fields include:
 
-| Field                                               | Purpose                                                                                            |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                        |
-| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                            |
-| `quality`                                           | Assessment and readable-image limitations.                                                         |
-| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts.   |
-| `action_groups`                                     | Labeled activities with stable IDs and `sequence`, `independent`, or `alternatives` relationships. |
-| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.       |
-| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                  |
-| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                            |
-| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                       |
-| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                    |
-| `contact`                                           | Nullable department, phone, email, website, and questions/support method facts.                    |
-| `extracted_information`                             | Supplemental material details not represented in another canonical section, with source evidence.  |
-| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                       |
+| Field                                               | Purpose                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                                               |
+| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                                                   |
+| `quality`                                           | Assessment and readable-image limitations.                                                                                |
+| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts.                          |
+| `action_groups`                                     | Labeled activities with stable IDs and `sequence`, `independent`, or `alternatives` relationships.                        |
+| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.                              |
+| `priority_signals`                                  | Source-backed obligation, consequential-change, opportunity, or background signals referencing canonical fact/action IDs. |
+| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                                         |
+| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                                                   |
+| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                                              |
+| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                                           |
+| `contact`                                           | Nullable department, phone, email, website, and questions/support method facts.                                           |
+| `extracted_information`                             | Supplemental material details not represented in another canonical section, with source evidence.                         |
+| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                                              |
 
-All schema keys are required for strict Structured Outputs. Unpopulated sections use empty arrays; an absent contact or scalar value uses `null` where the schema permits it. Unreadable or ambiguous source details belong in `uncertainties`. The five core questions remain visible with neutral placeholders when an answer has not been confirmed; an empty extraction is not proof that the source omitted that information. Empty optional **Extra** sections are omitted.
+All schema keys are required for strict Structured Outputs. Unpopulated sections use empty arrays; an absent contact or scalar value uses `null` where the schema permits it. Unreadable or ambiguous source details belong in `uncertainties`. All three importance sections remain visible. Empty sections say no information was confidently classified there; an empty extraction does not prove that a notice is safe to skip.
 
 An evidence-bearing fact has this shape:
 
@@ -213,30 +216,23 @@ QR codes are ignored. The application does not scan or follow their destinations
 
 ## Visualization
 
-A compact overview shows an emphasized confirmed date and the first confirmed listed action, with section shortcuts; it does not infer a new priority or procedure. The full template retains the same question order in the DOM and on screen:
+The renderer begins with the title and an overall classification/explanation, then three ordered importance sections. Text labels and icons accompany color in both themes. Each item has an importance label and an accessible **Why?** disclosure; the full English fact remains visible while repeated classification explanations can be opened on demand. Uncertainty badges stay visible, and review controls lead to the full uncertainty list and exact source quotations. The extracted-information view also shows the priority signals and their evidence.
 
-| Question                | Information shown                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **What**                | Notice title, organization, and brief purpose.                                                                               |
-| **When**                | Labeled deadlines, application periods, and event/session dates or times, near the top.                                      |
-| **Who**                 | Confirmed eligibility or audience.                                                                                           |
-| **Where**               | Explicitly labeled, source-supported locations. A department contact or organization name does not establish a venue.        |
-| **How**                 | Distinct activity groups, supported actions, requirements, document checklists, and contact details for applying or joining. |
-| **Extra**, when present | Benefits, warnings, and other relevant facts.                                                                                |
+`shared/priority.ts` is the deterministic policy (`notice-evidence-v1`). It assigns source-based importance, not personal relevance:
 
-Phones stack the questions in this reading order. Larger screens retain the order while allowing more room within each section. Unanswered core questions use the short neutral **No details found** state; unclear answers remain separately flagged for review. This describes the extraction and does not assert that the notice contains no such information.
+| Level                 | Rule                                                                                                                                                                                                                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Important             | Supported explicit obligation, consequential change, or a critical date/action for the source's audience or participants.                                                                                                                                                                          |
+| Potentially important | Optional opportunities, other substantive details, and readings whose significance remains unresolved. This is the conservative fallback.                                                                                                                                                          |
+| Can be skipped        | Only confirmed additional/supplemental nonessential background with an explicit supported background signal and no conflicting signal. Dates, actions, eligibility, documents, requirements, contacts, benefits, warnings, and uncertain readings cannot become green through a background signal. |
 
-Contact details appear under **How**, alongside application and participation instructions. Unconfirmed contact details remain visibly marked for review; moving them does not establish an application method or turn a contact address into a venue.
+The overall notice uses its highest item priority. It can be green only when every extracted item is supported background and no source/quality uncertainty remains. An empty notice is not green. The policy uses no inferred eligibility, interests, countdown threshold, or automatic expiry downgrade. These are initial criteria, not empirically validated thresholds. A mandatory action inside an optional application is not a universal obligation. Without profiles, the interface explicitly says eligibility has not been checked.
 
-Benefits, warnings, and their conditions stay expanded. Additional facts are available under **Other details** in Extra, with the complete inventory also in **View extracted information**. The parent questions supply labels for dates, audience, and locations without repeated card headings. These presentation changes never truncate a fact or remove its source evidence.
+The model extracts `priority_signals` with `kind`, `fact_ids`, `action_ids`, `source_quote`, `certainty`, and nullable `reason`; it does not choose final colors or author the policy explanations. Unknown, duplicate, or empty references are withheld with visible uncertainty. Evidence with blank quotes or uncertain targets cannot lower priority. Change the policy and its tests to change criteria; editing `Instruction.md` alone does not alter the deterministic rules.
 
-Only confirmed ordinary actions within an explicitly `sequence` group receive solid connecting arrows. Optional/conditional actions use separate labeled branch cues with no solid connection implying they apply to everyone; alternatives groups show choices. No arrow crosses unrelated activity groups or uncertain steps. Independent activities and ungrouped actions, including conservatively adapted older saves, appear without implied dependencies. Distinct activities use labeled containers and color accents, with headings, icons, and boundaries providing additional cues. Color alone never determines meaning, priority, or whether actions are sequential.
+Related steps stay within their complete source-supported process in the process's highest priority section; unrelated activities can appear at different levels. Each step retains its own label. This avoids connecting nonadjacent stages after filtering. Solid arrows require a complete confirmed sequence, and optional/conditional choices retain separate cues. Action anchors and fact anchors use separate DOM namespaces.
 
-Reusable React components render steps, dates, eligibility, locations, requirements, document checklists, benefits, warnings, and contact details. Typed dates receive distinct single/range/alternative/month visuals while full date/time wording, tentativeness, and conditions remain visible. Yearless dates can show month/day without inventing a year; historical unknown calendars stay text; the renderer creates no inferred countdowns, durations, or maps. Icon-led fact tiles emphasize numeric expressions without changing their amounts, units, percentages, or qualifying text.
-
-An action can show an in-page link to its related date, location, eligibility, requirements, documents, support, or warning. A link appears only when the action, target, and relationship are confirmed. The reference sections remain visible, and uncertainty stays inspectable. These anchors express the model's source-backed associations; they do not independently establish causality or verify the reading.
-
-Each important fact or action has **Check source** for its quoted source, with the original photo available for comparison. Text wraps rather than being truncated or cut to a fixed number of items. Only redundant presentation text is suppressed through conservative equality checks; distinct conditions remain available. The extracted-information view composes the complete validated inventory from all semantic sections and actions, with source excerpts. `extracted_information` supplies only otherwise unrepresented material details; the prompt no longer requires a second translation of facts already stored in a canonical section. Old saved duplicates remain inspectable rather than being blindly removed. Concise instructions can therefore be checked against the source. This preserves extracted data, but cannot recover facts the model missed. Allowlisted icon identifiers map to local SVG icons rather than model-provided markup.
+Reusable components preserve typed calendars, quantities, score tables, venues, safe contacts, checklists, stage attachments, and source controls. Required/critical facts are not truncated. The complete canonical inventory remains available in **View extracted information**. Missing or incorrect model readings still cannot be recovered by classification; source quotes and valid JSON do not establish factual accuracy.
 
 ## Pricing and research configuration
 

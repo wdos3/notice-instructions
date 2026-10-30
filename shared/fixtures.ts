@@ -37,6 +37,7 @@ function base(title: string, original: string, type: string): Analysis {
     action_flow: [],
     action_groups: [],
     action_links: [],
+    priority_signals: [],
     deadlines: [],
     locations: [],
     eligibility: [],
@@ -503,6 +504,19 @@ event.contact.website = fact(
   'https://example.edu/welcome',
   'https://example.edu/welcome',
 );
+
+for (const analysis of [research, scholarship, event]) {
+  analysis.priority_signals = [
+    {
+      kind: 'opportunity',
+      fact_ids: [],
+      action_ids: analysis.action_flow.map((action) => action.id),
+      source_quote: analysis.document.title_original!,
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
+}
 
 export const demos = [
   {

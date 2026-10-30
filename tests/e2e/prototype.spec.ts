@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
 import { demos } from '../../shared/fixtures';
+import { chooseTheme } from './appearance-helpers';
 
 test('system theme, saved choice, and dark result cards', async ({
   page,
@@ -9,17 +10,17 @@ test('system theme, saved choice, and dark result cards', async ({
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await expect(
-    page.getByRole('button', { name: 'Switch to light mode' }),
+    page.getByRole('button', { name: 'Settings', exact: true }),
   ).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.screenshot({
     path: testInfo.outputPath('dark-landing.png'),
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await chooseTheme(page, 'Light');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await chooseTheme(page, 'Dark');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
   await expect(
     page.getByRole('heading', {
@@ -103,7 +104,7 @@ test('landing, three real demo API paths, source transparency, and responsive fl
   expect(health.ok()).toBe(true);
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: /Turn a notice into/ }),
+    page.getByRole('heading', { name: /Find what matters/ }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Upload Image', exact: true }),
@@ -134,11 +135,16 @@ test('landing, three real demo API paths, source transparency, and responsive fl
     );
     expect(
       await page
-        .locator('.instruction-result [data-question]')
+        .locator('.instruction-result section[data-priority]')
         .evaluateAll((nodes) =>
-          nodes.map((node) => node.getAttribute('data-question')),
+          nodes.map((node) => node.getAttribute('data-priority')),
         ),
-    ).toEqual(['what', 'when', 'who', 'where', 'how', 'extra']);
+    ).toEqual(['important', 'potential', 'skippable']);
+    await expect(page.locator('[data-question]')).toHaveCount(0);
+    await expect(page.locator('.notice-classification')).toBeVisible();
+    await expect(
+      page.locator('.notice-classification .classification-reason'),
+    ).not.toBeEmpty();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -190,7 +196,9 @@ test('landing, three real demo API paths, source transparency, and responsive fl
       .filter({ hasText: 'View extracted information' })
       .click();
     await expect(
-      page.getByText(demo.analysis.document.title_original!, { exact: true }),
+      page
+        .locator('.metadata-list dd')
+        .getByText(demo.analysis.document.title_original!, { exact: true }),
     ).toBeVisible();
     await page
       .locator('summary')

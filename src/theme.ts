@@ -1,15 +1,34 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-type Theme = 'light' | 'dark';
-const storageKey = 'visnotice-theme';
+export type Theme = 'light' | 'dark';
+export type FontSize = 'standard' | 'large' | 'extra-large';
 
-function readChoice(): Theme | null {
+export const fontSizeOptions: Array<{
+  value: FontSize;
+  label: string;
+  pixels: number;
+}> = [
+  { value: 'standard', label: 'Standard', pixels: 16 },
+  { value: 'large', label: 'Large', pixels: 18 },
+  { value: 'extra-large', label: 'Extra large', pixels: 20 },
+];
+
+type AppearanceChoice = { theme: Theme | null; fontSize: FontSize };
+
+function readChoice(): AppearanceChoice {
   try {
-    const value = localStorage.getItem(storageKey);
-    return value === 'light' || value === 'dark' ? value : null;
+    const theme = localStorage.getItem('visnotice-theme');
+    const fontSize = localStorage.getItem('visnotice-font-size');
+    return {
+      theme: theme === 'light' || theme === 'dark' ? theme : null,
+      fontSize:
+        fontSize === 'large' || fontSize === 'extra-large'
+          ? fontSize
+          : 'standard',
+    };
   } catch {
-    // Storage may be blocked in private browsing. Theme changes still work.
-    return null;
+    // Blocked preference storage must not prevent changing this session.
+    return { theme: null, fontSize: 'standard' };
   }
 }
 
@@ -24,28 +43,43 @@ function subscribeToSystemTheme(onChange: () => void): () => void {
   return () => query.removeEventListener('change', onChange);
 }
 
-export function useTheme() {
-  const [choice, setChoice] = useState<Theme | null>(readChoice);
+export function useAppearance() {
+  const [choice, setChoice] = useState<AppearanceChoice>(readChoice);
   const prefersDark = useSyncExternalStore(
     subscribeToSystemTheme,
     systemPrefersDark,
     () => false,
   );
-  const theme = choice ?? (prefersDark ? 'dark' : 'light');
+  const theme = choice.theme ?? (prefersDark ? 'dark' : 'light');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setChoice(next);
+  useEffect(() => {
+    const option = fontSizeOptions.find(
+      (option) => option.value === choice.fontSize,
+    )!;
+    document.documentElement.style.fontSize = `${option.pixels}px`;
+  }, [choice.fontSize]);
+
+  const setTheme = (theme: Theme) => {
+    setChoice((previous) => ({ ...previous, theme }));
     try {
-      localStorage.setItem(storageKey, next);
+      localStorage.setItem('visnotice-theme', theme);
     } catch {
       // A blocked preference store must not prevent changing the current theme.
     }
   };
 
-  return { theme, toggleTheme };
+  const setFontSize = (fontSize: FontSize) => {
+    setChoice((previous) => ({ ...previous, fontSize }));
+    try {
+      localStorage.setItem('visnotice-font-size', fontSize);
+    } catch {
+      // Font size remains usable when local storage is unavailable.
+    }
+  };
+
+  return { theme, setTheme, fontSize: choice.fontSize, setFontSize };
 }

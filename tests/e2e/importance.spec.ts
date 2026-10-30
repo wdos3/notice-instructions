@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { demos, fact } from '../../shared/fixtures';
+import { normalizeAnalysis } from '../../shared/schema';
 
-test('phone-first question order, separate activity colors, and supported sequences in both themes', async ({
+test('three importance levels explain classifications and preserve supported activity sequences in both themes', async ({
   page,
 }, testInfo) => {
   const analysis = structuredClone(demos[2].analysis);
@@ -126,7 +127,30 @@ test('phone-first question order, separate activity colors, and supported sequen
     phone: null,
     website: null,
   };
-  analysis.additional_information = [];
+  const background = fact(
+    'The programme began in 1995.',
+    'Programme established in 1995.',
+  );
+  analysis.additional_information = [background];
+  analysis.priority_signals = [
+    {
+      kind: 'opportunity',
+      fact_ids: [],
+      action_ids: analysis.action_flow.map((action) => action.id),
+      source_quote:
+        'Programme introduction; Meet faculty; Complete the application form; Then submit through the university portal',
+      certainty: 'confirmed',
+      reason: null,
+    },
+    {
+      kind: 'background',
+      fact_ids: [background.id],
+      action_ids: [],
+      source_quote: background.source_quote,
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
   analysis.uncertainties = [];
   await page.route('**/api/demo/event', (route) =>
     route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
@@ -141,12 +165,27 @@ test('phone-first question order, separate activity colors, and supported sequen
       exact: true,
     }),
   ).toBeVisible();
-  const sections = page.locator('.instruction-result [data-question]');
+  const sections = page.locator('.instruction-result section[data-priority]');
   expect(
     await sections.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute('data-question')),
+      nodes.map((node) => node.getAttribute('data-priority')),
     ),
-  ).toEqual(['what', 'when', 'who', 'where', 'how']);
+  ).toEqual(['important', 'potential', 'skippable']);
+  await expect(page.locator('[data-question]')).toHaveCount(0);
+  for (const name of ['Important', 'Potentially important', 'Can be skipped']) {
+    await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+  }
+  await expect(
+    page.getByRole('region', { name: 'Can be skipped', exact: true }),
+  ).toContainText(background.text);
+  await expect(
+    page.locator('.notice-classification .classification-reason'),
+  ).not.toBeEmpty();
+  const reasons = await page
+    .locator('.classification-reason')
+    .allTextContents();
+  expect(reasons.length).toBeGreaterThan(5);
+  expect(reasons.every((text) => text.trim().length > 0)).toBe(true);
   const session = page.locator('[data-group-id="session"]');
   const application = page.locator('[data-group-id="application"]');
   await expect(session).toHaveAttribute('data-relationship', 'independent');
@@ -154,13 +193,13 @@ test('phone-first question order, separate activity colors, and supported sequen
   await expect(session.locator('.step-arrow')).toHaveCount(0);
   await expect(application.locator('.step-arrow')).toHaveCount(1);
   await expect(page.locator('.step-arrow')).toHaveCount(1);
-  await expect(page.locator('[data-question="when"]')).toContainText(
+  await expect(page.locator('.instruction-result')).toContainText(
     'Information session',
   );
-  await expect(page.locator('[data-question="when"]')).toContainText(
+  await expect(page.locator('.instruction-result')).toContainText(
     'Application period',
   );
-  await expect(page.locator('[data-question="where"]')).toContainText(
+  await expect(page.locator('.instruction-result')).toContainText(
     'AS Building, Room 510',
   );
   for (const theme of ['light', 'dark'] as const) {
@@ -172,26 +211,25 @@ test('phone-first question order, separate activity colors, and supported sequen
       ),
     ).toBe(true);
     const colors = await page
-      .locator('[data-group-id]')
+      .locator('section[data-priority]')
       .evaluateAll((nodes) =>
-        nodes.map((node) =>
-          getComputedStyle(node).getPropertyValue('--group-accent').trim(),
-        ),
+        nodes.map((node) => getComputedStyle(node).borderLeftColor),
       );
-    expect(colors).toHaveLength(2);
+    expect(colors).toHaveLength(3);
     expect(colors.every(Boolean)).toBe(true);
-    expect(new Set(colors).size).toBe(2);
+    expect(new Set(colors).size).toBe(3);
     await page.screenshot({
-      path: testInfo.outputPath(`question-template-${theme}.png`),
+      path: testInfo.outputPath(`importance-${theme}.png`),
       fullPage: true,
     });
   }
 });
 
-test('legacy saved instructions use the template without inventing a location or connecting their actions', async ({
+test('legacy saves use importance levels without inventing personal relevance or connecting their actions', async ({
   page,
 }) => {
   const analysis: Record<string, unknown> = structuredClone(demos[2].analysis);
+  delete analysis.priority_signals;
   analysis.additional_information = [
     fact('Student Hall, Room 201', '장소: 학생회관 201호'),
   ];
@@ -293,35 +331,25 @@ test('legacy saved instructions use the template without inventing a location or
       exact: true,
     })
     .click();
-  await expect(page.locator('.instruction-result [data-question]')).toHaveCount(
-    6,
-  );
-  await expect(page.locator('[data-question="where"]')).toContainText(
-    'No details found',
-  );
-  await expect(page.locator('[data-question="extra"]')).toContainText(
+  await expect(
+    page.locator('.instruction-result section[data-priority]'),
+  ).toHaveCount(3);
+  await expect(page.locator('[data-question]')).toHaveCount(0);
+  await expect(page.locator('.instruction-result')).toContainText(
     'Student Hall, Room 201',
   );
-  await page
-    .locator('[data-question="extra"] .additional-details summary')
-    .click();
+  await expect(page.locator('.location-card')).toHaveCount(0);
   await expect(
-    page
-      .locator('[data-question="extra"]')
-      .getByText('Student Hall, Room 201', { exact: true }),
-  ).toBeVisible();
-  const how = page.getByRole('region', { name: 'How', exact: true });
-  await expect(
-    how.getByRole('heading', { name: 'Contact', exact: true }),
+    page.getByRole('heading', { name: 'Contact', exact: true }),
   ).toBeVisible();
   await expect(
-    how.getByRole('link', { name: 'international@example.edu' }),
+    page.getByRole('link', { name: 'international@example.edu' }),
   ).toHaveAttribute('href', 'mailto:international@example.edu');
   await expect(
     page
-      .locator('[data-question="extra"]')
-      .getByRole('heading', { name: 'Contact', exact: true }),
-  ).toHaveCount(0);
+      .getByRole('region', { name: 'Can be skipped', exact: true })
+      .locator('.priority-empty'),
+  ).toBeVisible();
   await expect(page.locator('.step-arrow')).toHaveCount(0);
   await page
     .locator('summary')
@@ -336,7 +364,7 @@ test('legacy saved instructions use the template without inventing a location or
     .toBe(160);
 });
 
-test('unreadable dates and venues remain review items beside the five questions', async ({
+test('unreadable information remains visible and is never classified as skippable', async ({
   page,
 }) => {
   const analysis = structuredClone(demos[2].analysis);
@@ -346,21 +374,138 @@ test('unreadable dates and venues remain review items beside the five questions'
   analysis.action_flow = [];
   analysis.action_groups = [];
   analysis.action_links = [];
+  analysis.priority_signals = [];
   await page.route('**/api/demo/event', (route) =>
     route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
-  await expect(page.locator('[data-question="when"]')).toContainText(
-    'No details found',
+  await expect(
+    page.locator('.instruction-result section[data-priority]'),
+  ).toHaveCount(3);
+  await expect(page.locator('[data-question]')).toHaveCount(0);
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
   );
-  const where = page.locator('[data-question="where"]');
-  await expect(where).toContainText('No details found');
   await expect(
     page.getByRole('complementary', { name: 'Uncertainties' }),
   ).toContainText('The room number is covered by glare.');
   await expect(page.locator('.location-card')).toHaveCount(0);
-  await expect(page.locator('[data-question="how"]')).toContainText(
-    'No instructions found',
+  await expect(
+    page.getByRole('region', { name: 'Can be skipped', exact: true }),
+  ).not.toContainText('The room number is covered by glare.');
+});
+
+test('an uncertain background claim cannot enter the green level even with a confirmed model signal', async ({
+  page,
+}) => {
+  const analysis = structuredClone(demos[2].analysis);
+  const background = {
+    ...fact('The programme founding year could not be read.', '창립 19??년'),
+    certainty: 'uncertain' as const,
+    reason: 'The founding year is unreadable.',
+  };
+  analysis.additional_information = [background];
+  analysis.priority_signals = [
+    {
+      kind: 'background',
+      fact_ids: [background.id],
+      action_ids: [],
+      source_quote: background.source_quote,
+      certainty: 'confirmed',
+      reason: null,
+    },
+  ];
+  await page.route('**/api/demo/event', (route) =>
+    route.fulfill({
+      json: {
+        analysis: normalizeAnalysis(analysis),
+        debug: null,
+        synthetic: true,
+      },
+    }),
   );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Welcome event/ }).click();
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
+  );
+  const green = page.getByRole('region', {
+    name: 'Can be skipped',
+    exact: true,
+  });
+  await expect(green.locator('.priority-empty')).toBeVisible();
+  await expect(green).not.toContainText(background.text);
+  await expect(
+    page.getByRole('complementary', { name: 'Uncertainties' }),
+  ).toContainText(background.reason);
+});
+
+test('previously published saves without priority signals reopen conservatively with checklist progress', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await page
+    .getByRole('checkbox', { name: 'Research plan', exact: true })
+    .check();
+  await page
+    .getByRole('button', { name: 'Save instructions', exact: true })
+    .click();
+  await expect(
+    page.getByText('Saved on this device.', { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('notice-instructions-saved');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('instructions', 'readwrite');
+      const store = tx.objectStore('instructions');
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result!;
+        const record = cursor.value;
+        delete record.result.analysis.priority_signals;
+        cursor.update(record);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.reload();
+  await page
+    .getByRole('button', { name: 'Saved instructions', exact: true })
+    .click();
+  await page
+    .getByRole('button', {
+      name: `Open instructions: ${demos[0].analysis.document.title_english}`,
+      exact: true,
+    })
+    .click();
+  await expect(page.locator('section[data-priority]')).toHaveCount(3);
+  await expect(page.locator('[data-question]')).toHaveCount(0);
+  await expect(
+    page.getByRole('checkbox', { name: 'Research plan', exact: true }),
+  ).toBeChecked();
+  await expect(
+    page
+      .getByRole('region', { name: 'Can be skipped', exact: true })
+      .locator('.priority-empty'),
+  ).toBeVisible();
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Your eligibility has not been checked.',
+  );
+  await page.locator('.original-details > summary').click();
+  await expect(page.locator('.original-image-view img')).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator('.original-image-view img')
+        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
 });

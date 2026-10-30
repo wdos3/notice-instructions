@@ -75,6 +75,7 @@ function emptyAnalysis() {
     'action_flow',
     'action_groups',
     'action_links',
+    'priority_signals',
     'deadlines',
     'locations',
     'eligibility',

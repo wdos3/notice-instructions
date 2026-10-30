@@ -2,6 +2,14 @@
 
 This protocol supports the next study. No participant results are claimed here.
 
+## Importance policy study
+
+The current implementation has no user profile. Its three levels describe source-stated obligations, critical details, opportunities, and supported nonessential background; they must not be reported as personalized relevance predictions. Record the exact `notice-evidence-v1` policy, model, prompt/schema versions, and source certainty independently.
+
+Have Korean-proficient reviewers adjudicate the extracted facts and source-stated obligations. Evaluate important items placed in green, unnecessary red labels, uncertain/review frequency, explanation comprehension, and time to find a next action. Preserve disagreements. Use separate development and held-out notices, including mixed independent activities, optional application requirements, mandatory notices, missing audience information, unreadable dates, and purely informational background. No validated threshold, participant result, or accuracy score is claimed here.
+
+When profiles are added later, collect student judgments for notice/profile pairs and compare generic classification, profile-conditioned model classification, and explicit criteria. Test targeted clarification separately. Interest judgments belong to users; source interpretation belongs to qualified source review. Do not treat these as one universal ground truth.
+
 ## Source review
 
 Before opening model outputs, two proficient Korean readers independently annotate readable facts in a varied set of notices. Retain disagreements and unreadable regions for adjudication rather than forcing a guessed answer. Include dense tables, phone glare/perspective, independent activities, alternative dates, later-stage documents, notices without application instructions, and ambiguous printed counts.

@@ -2,6 +2,22 @@
 
 The current improvement implementation is dated 2026-10-13 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
 
+## October 30: importance levels and appearance settings
+
+The current presentation replaces the former What/When/Who/Where/How template with three ordered levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green). Labels and icons accompany color. A deterministic source-based policy supplies an overall explanation and item-specific **Why?** disclosures. No user profile, inferred eligibility, or personal-interest judgment is implemented. Unreadable or unresolved information never becomes safely skippable; confirmed critical facts remain important for participants/the stated audience while uncertainty stays separate.
+
+The strict live output adds source-backed `priority_signals`. Invalid optional references are withheld with visible review notes. Four exact older saved formats remain readable, including the immediately preceding deployed shape without signals; adapters preserve original photos, facts, and checklist progress without inventing new evidence. Source inspection now includes the priority evidence itself. Related processes retain their complete order/attachments in their highest priority group; unrelated activities can have different priority groups. Action/fact anchors are namespaced independently to prevent collisions.
+
+The header Settings button opens appearance controls only: Light/Dark and Standard/Large/Extra large font sizes (16/18/20-pixel root). Validated preferences persist in local storage, with usable session changes when storage is blocked. Opening Settings keeps the current photo, result, checklist, and library mounted. Text uses relative sizing throughout the app. Obsolete question components/styles and the former theme-toggle component were removed; the existing layout measurement script now measures importance groups.
+
+All 462 automated tests across 22 files and 66 Chromium desktop/mobile browser checks passed, as did ESLint, Prettier, TypeScript, instruction validation, and the production build. Regressions cover action/fact identifier collisions, independent-process placement, source-evidence visibility, explanation disclosure, and review-link targets. Browser checks include all font sizes at 320 pixels, settings persistence and state restoration, four saved-result formats, camera capture with simulated media devices, source zoom, checklist/backup recovery, and offline reopening.
+
+A retained recruitment-photo result was replayed through the strict saved adapter without another model call at 390 pixels/Standard/light, 320 pixels/Extra large/dark, and 1280 pixels/Large/light. All three layouts had no horizontal overflow, clipped title, or browser errors; explanation disclosures and Settings worked. Screenshots were visually inspected, and private artifacts remain under ignored `.evaluation/importance-oct30`. This verifies rendering of previously extracted facts, not new model extraction, personalized relevance, or factual completeness.
+
+The new rules remain initial research criteria, not validated relevance thresholds. Previously observed model-reading errors and the need for physical Android/iOS testing remain limitations. No paid model calls were made for this change.
+
+The following earlier release records describe historical behavior; question-template descriptions do not describe the current interface.
+
 ## October 13 improvement implementation
 
 - Each fact/action needs nonblank evidence to remain confirmed. Unsupported facts become visible uncertainty while independently usable facts remain. Stable fact/action IDs replace positional links; invalid optional links and stage attachments are withheld with review notices, while duplicates and ambiguous identities remain errors.
@@ -34,7 +50,7 @@ The fixes were pushed to the private GitHub repository as `9b1a72e` and deployed
 
 All 54 applicable hosted Chromium desktop/mobile browser checks passed, including camera capture/denial/cleanup with simulated devices, photo adjustment with original-byte preservation, typed date and stage diagrams, source zoom, saved-record migration, atomic backup restoration, checklist persistence, and offline reopening. The four local-only checks for an intentionally unconfigured server were excluded. Browser analysis/comparison responses were intercepted with fixtures; no paid model calls or physical-device claims are part of this release verification. Shared Redis remains optional and unconfigured, as requested. The real-photo reading errors documented above remain limitations.
 
-## What works
+## Established capabilities before the importance layout
 
 - React/TypeScript/Vite frontend, Express server, shared strict Zod schema, and server-only configurable OpenAI Responses API calls.
 - Root `Instruction.md` is the editable source of all live natural-language model rules and the per-image request. The existing rules moved intact into topic sections. The server reads the two marked blocks once for each analysis, including on warm instances, and substitutes configured language codes. Documentation outside the blocks stays out of the API request.

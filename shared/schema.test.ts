@@ -72,6 +72,7 @@ function oldResult(version: 'published' | 'template' | 'legacy' = 'published') {
         .map(([key, item]) => [key, item ? removeFactFields(item) : null]),
     ),
   };
+  Reflect.deleteProperty(old, 'priority_signals');
   if (version !== 'published') Reflect.deleteProperty(old, 'action_links');
   if (version === 'legacy') {
     Reflect.deleteProperty(old, 'locations');
@@ -88,6 +89,7 @@ function emptyAnalysis(): Analysis {
   result.action_flow = [];
   result.action_links = [];
   result.action_groups = [];
+  result.priority_signals = [];
   result.deadlines = [];
   result.locations = [];
   result.eligibility = [];
@@ -107,6 +109,79 @@ function emptyAnalysis(): Analysis {
 }
 
 describe('strict live document output', () => {
+  it('requires importance signals in live output but adapts the exact previously deployed saved shape conservatively', () => {
+    const old = {
+      analysis: structuredClone(demos[0].analysis),
+      debug: null,
+      synthetic: false,
+    };
+    Reflect.deleteProperty(old.analysis, 'priority_signals');
+    expect(analysisSchema.safeParse(old.analysis).success).toBe(false);
+    expect(parseSavedResult(old).analysis.priority_signals).toEqual([]);
+    expect(parseSavedResult(old).analysis.action_flow).toEqual(
+      demos[0].analysis.action_flow,
+    );
+    expect(() =>
+      parseSavedResult({
+        ...old,
+        analysis: { ...old.analysis, priority_signals: null },
+      }),
+    ).toThrow();
+  });
+
+  it.each(['missing', 'duplicate', 'empty'] as const)(
+    'withholds %s importance references and preserves independent facts',
+    (kind) => {
+      const input = structuredClone(demos[0].analysis);
+      input.priority_signals = [
+        {
+          kind: 'background',
+          fact_ids:
+            kind === 'missing'
+              ? ['missing']
+              : kind === 'duplicate'
+                ? [input.eligibility[0].id, input.eligibility[0].id]
+                : [],
+          action_ids: [],
+          source_quote: '참고 사항',
+          certainty: 'confirmed',
+          reason: null,
+        },
+      ];
+      const output = normalizeAnalysis(input);
+      expect(output.priority_signals).toEqual([]);
+      expect(output.eligibility).toEqual(input.eligibility);
+      expect(
+        output.uncertainties.some(
+          (item) => item.field === 'Importance evidence: background',
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it('downgrades blank importance evidence and evidence referencing uncertain facts', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.eligibility[0].certainty = 'uncertain';
+    input.priority_signals = [
+      {
+        kind: 'obligation',
+        fact_ids: [input.eligibility[0].id],
+        action_ids: [],
+        source_quote: '  ',
+        certainty: 'confirmed',
+        reason: null,
+      },
+    ];
+    const output = normalizeAnalysis(input);
+    expect(output.priority_signals[0]).toMatchObject({
+      certainty: 'uncertain',
+    });
+    expect(
+      output.uncertainties.some(
+        (item) => item.field === 'Importance evidence: obligation',
+      ),
+    ).toBe(true);
+  });
   it('represents a support method without requiring invented office, phone, or URL details', () => {
     const input = emptyAnalysis();
     input.contact.method = fact(
@@ -150,6 +225,7 @@ describe('strict live document output', () => {
     'locations',
     'action_groups',
     'action_links',
+    'priority_signals',
     'id',
     'participation',
     'calendar',

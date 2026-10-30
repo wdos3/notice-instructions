@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { demos } from '../../shared/fixtures';
+import { chooseTheme } from './appearance-helpers';
 
 async function savedImages(page: Page) {
   return page.evaluate(async () => {
@@ -145,7 +146,7 @@ test('explicit save keeps the original photo and uncertain instructions through 
     path: testInfo.outputPath('saved-library-dark.png'),
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await chooseTheme(page, 'Light');
   await page.screenshot({
     path: testInfo.outputPath('saved-library-light.png'),
     fullPage: true,
@@ -158,15 +159,10 @@ test('explicit save keeps the original photo and uncertain instructions through 
   ).toBeVisible();
   await expect(page.locator('.deadline-card')).toHaveCount(0);
   await expect(
-    page
-      .getByRole('region', { name: 'How', exact: true })
-      .getByRole('heading', { name: 'Contact', exact: true }),
+    page.getByRole('heading', { name: 'Contact', exact: true }),
   ).toBeVisible();
-  await expect(
-    page
-      .getByRole('region', { name: 'Extra', exact: true })
-      .getByRole('heading', { name: 'Contact', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator('.contact-list')).toHaveCount(1);
+  await expect(page.locator('[data-question]')).toHaveCount(0);
   await page
     .locator('summary')
     .filter({ hasText: 'View original image' })
@@ -514,6 +510,7 @@ test('version-one originals migrate without rewriting and the library pages meta
   // Reconstruct the exact previously published schema, not a partial hybrid
   // of old metadata with current action/fact/contact fields.
   const previous = structuredClone(demos[0].analysis);
+  Reflect.deleteProperty(previous, 'priority_signals');
   previous.action_links = previous.action_links.flatMap((link) => {
     if (link.section === 'contact') return [];
     const value = {

@@ -159,6 +159,21 @@ export const uncertaintySchema = z.strictObject({
 });
 const facts = z.array(factSchema).max(60);
 
+export const prioritySignalSchema = z.strictObject({
+  kind: z.enum([
+    'obligation',
+    'consequential_change',
+    'opportunity',
+    'background',
+  ]),
+  fact_ids: z.array(stableId).max(120),
+  action_ids: z.array(stableId).max(30),
+  source_quote: evidence,
+  certainty,
+  reason: text.nullable(),
+});
+export type PrioritySignal = z.infer<typeof prioritySignalSchema>;
+
 // All keys are required for strict Structured Outputs; absent sections use [] or null.
 export const analysisSchema = z.strictObject({
   status: z.enum([
@@ -186,6 +201,7 @@ export const analysisSchema = z.strictObject({
   action_flow: z.array(actionSchema).max(30),
   action_groups: z.array(actionGroupSchema).max(30),
   action_links: z.array(actionLinkSchema).max(90),
+  priority_signals: z.array(prioritySignalSchema).max(120),
   deadlines: z.array(deadlineSchema).max(30),
   locations: z.array(locationSchema).max(60),
   eligibility: facts,
@@ -262,7 +278,13 @@ const publishedActionLinkSchema = actionLinkSchema
     index: z.number().int().nonnegative(),
   });
 const publishedFacts = z.array(publishedFactSchema).max(60);
-const publishedAnalysisSchema = analysisSchema.extend({
+const prePriorityAnalysisSchema = analysisSchema.omit({
+  priority_signals: true,
+});
+const prePriorityResultSchema = resultSchema.extend({
+  analysis: prePriorityAnalysisSchema,
+});
+const publishedAnalysisSchema = prePriorityAnalysisSchema.extend({
   action_flow: z.array(publishedActionSchema).max(30),
   action_groups: z
     .array(
@@ -341,6 +363,15 @@ export function parseSavedResult(input: unknown): AnalysisResult {
       analysis: normalizeAnalysis(current.data.analysis),
     };
   }
+  const prePriority = prePriorityResultSchema.safeParse(input);
+  if (prePriority.success)
+    return {
+      ...prePriority.data,
+      analysis: normalizeAnalysis({
+        ...prePriority.data.analysis,
+        priority_signals: [],
+      }),
+    };
   const saved = readPublishedResult(input);
   const old = saved.analysis;
   const identified = <T extends z.infer<typeof publishedFactSchema>>(
@@ -396,6 +427,7 @@ export function parseSavedResult(input: unknown): AnalysisResult {
       : null,
     analysis: normalizeAnalysis({
       ...old,
+      priority_signals: [],
       deadlines,
       ...Object.fromEntries(
         factSections.map((section) => [
@@ -856,6 +888,47 @@ export function normalizeAnalysis(input: unknown): Analysis {
         'A linked action or fact needs source review; this connection is not shown as confirmed.';
     }
     note(`Action context: ${item.action_id}, ${item.fact_id}`, item);
+  });
+  result.priority_signals = result.priority_signals.filter((signal) => {
+    const validTargets =
+      signal.fact_ids.length + signal.action_ids.length > 0 &&
+      signal.fact_ids.every((id) => factIds.has(id)) &&
+      signal.action_ids.every((id) => actionIds.has(id)) &&
+      new Set(signal.fact_ids).size === signal.fact_ids.length &&
+      new Set(signal.action_ids).size === signal.action_ids.length;
+    if (!validTargets) {
+      const field = `Importance evidence: ${signal.kind}`;
+      const reason =
+        'An importance explanation referenced missing or repeated information and was withheld. The notice facts remain available.';
+      if (
+        !uncertainties.some(
+          (item) => item.field === field && item.reason === reason,
+        )
+      )
+        uncertainties.push({
+          field,
+          reason,
+          source_quote: signal.source_quote.trim() || null,
+        });
+      return false;
+    }
+    if (
+      signal.fact_ids.some(
+        (id) =>
+          allFacts.find((item) => item.id === id)?.certainty !== 'confirmed',
+      ) ||
+      signal.action_ids.some(
+        (id) =>
+          result.action_flow.find((item) => item.id === id)?.certainty !==
+          'confirmed',
+      )
+    ) {
+      signal.certainty = 'uncertain';
+      signal.reason ||=
+        'The information supporting this importance judgment needs source review.';
+    }
+    note(`Importance evidence: ${signal.kind}`, signal);
+    return true;
   });
   for (const issue of result.quality.issues) {
     if (!uncertainties.some((entry) => entry.reason === issue))

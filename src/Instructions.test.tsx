@@ -38,10 +38,12 @@ describe('source-backed visual instructions', () => {
     expect(
       screen.queryByRole('heading', { name: 'Requirements' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Where' })).toHaveTextContent(
-      'Student Hall, Room 201',
-    );
-    expect(screen.getByText('유학생 환영 행사 참가 신청')).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Potentially important' }),
+    ).toHaveTextContent('Student Hall, Room 201');
+    expect(
+      screen.getByText('유학생 환영 행사 참가 신청', { selector: 'dd' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/온라인 신청서 작성/)).toBeInTheDocument();
     expect(screen.queryByText('Developer details')).not.toBeInTheDocument();
   });
@@ -57,22 +59,22 @@ describe('source-backed visual instructions', () => {
       screen.getByRole('complementary', { name: 'Uncertainties' }),
     ).toHaveTextContent('The deadline day is covered by glare');
     expect(
-      within(screen.getByRole('region', { name: 'When' })).queryByRole(
+      within(screen.getByRole('region', { name: 'Important' })).queryByRole(
         'heading',
         { name: 'Deadlines & dates' },
       ),
     ).not.toBeInTheDocument();
     expect(screen.getAllByText('October · day unreadable')).toHaveLength(2);
     expect(
-      within(screen.getByRole('region', { name: 'Where' })).getByText(
-        'Student Affairs Office',
-      ),
-    ).toBeInTheDocument();
+      within(screen.getByRole('region', { name: 'Potentially important' }))
+        .getByRole('heading', { name: 'Locations' })
+        .closest('section'),
+    ).toHaveTextContent('Student Affairs Office');
     expect(
-      within(screen.getByRole('region', { name: 'When' })).getByText(
-        'No details found',
+      within(screen.getByRole('region', { name: 'Important' })).queryByText(
+        'October · day unreadable',
       ),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText('Needs review').length).toBeGreaterThan(0);
   });
 
@@ -99,9 +101,9 @@ describe('source-backed visual instructions', () => {
       (item) => ({ ...item, certainty: 'uncertain' as const }),
     );
     const { rerender } = render(<InstructionFlow actions={actions} />);
-    expect(screen.getByText('No details found')).toBeInTheDocument();
+    expect(screen.getByText('No confirmed actions found.')).toBeInTheDocument();
     rerender(<InstructionFlow actions={[]} />);
-    expect(screen.getByText('No details found')).toBeInTheDocument();
+    expect(screen.getByText('No confirmed actions found.')).toBeInTheDocument();
   });
 
   it('renders long instruction strings as text and keeps them inside a wrapping card', () => {
@@ -161,12 +163,100 @@ describe('source-backed visual instructions', () => {
   });
 });
 
-describe('consistent question template', () => {
-  it('places a questions-only channel in How without inventing an application procedure or URL', () => {
+describe('importance classification and complete supporting information', () => {
+  it('replaces question sections with three labeled importance levels and a source-based explanation', () => {
+    const { container } = render(
+      <InstructionResult
+        result={{ analysis: demos[2].analysis, debug: null, synthetic: true }}
+        debugEnabled={false}
+      />,
+    );
+    expect(
+      [...container.querySelectorAll('[data-priority]')].map((node) =>
+        node.getAttribute('data-priority'),
+      ),
+    ).toEqual(['important', 'potential', 'skippable']);
+    for (const label of [
+      'Important',
+      'Potentially important',
+      'Can be skipped',
+    ]) {
+      const section = screen.getByRole('region', { name: label });
+      expect(
+        within(section).getByRole('heading', { name: label }),
+      ).toBeInTheDocument();
+      expect(
+        section.querySelector('.priority-section-heading svg'),
+      ).not.toBeNull();
+    }
+    expect(container.querySelector('[data-question]')).toBeNull();
+    expect(
+      screen.getByRole('heading', {
+        name: demos[2].analysis.document.title_english,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Potentially important' }),
+    ).toHaveTextContent('Student Hall, Room 201');
+    const explanation = screen.getByRole('note', { name: 'Notice importance' });
+    expect(explanation).toHaveTextContent(
+      'Your eligibility has not been checked.',
+    );
+    expect(explanation.querySelector('p')).toHaveTextContent(
+      /stated requirement|consequential change|critical date/,
+    );
+  });
+
+  it('keeps all three empty levels without inventing facts or declaring an empty notice safe to skip', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.summary = '';
+    analysis.deadlines = [];
+    analysis.eligibility = [];
+    analysis.locations = [];
+    analysis.action_flow = [];
+    analysis.action_groups = [];
+    analysis.action_links = [];
+    analysis.requirements = [];
+    analysis.documents_required = [];
+    analysis.benefits = [];
+    analysis.warnings = [];
+    analysis.additional_information = [];
+    analysis.extracted_information = [];
+    analysis.priority_signals = [];
+    analysis.uncertainties = [];
+    analysis.contact = {
+      method: null,
+      department: null,
+      email: null,
+      phone: null,
+      website: null,
+    };
+    const { container } = render(
+      <InstructionResult
+        result={{ analysis, debug: null, synthetic: false }}
+        debugEnabled={false}
+      />,
+    );
+    expect(container.querySelectorAll('[data-priority]')).toHaveLength(3);
+    expect(
+      screen.getAllByText('No information classified at this level.'),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText('Nothing confidently identified as skippable.'),
+    ).toBeVisible();
+    expect(screen.getByRole('note', { name: 'Notice importance' })).toHaveClass(
+      'importance-potential',
+    );
+    expect(container.querySelector('.instruction-step')).toBeNull();
+    expect(container.querySelector('.contact-card')).toBeNull();
+  });
+
+  it('preserves a questions-only channel and source image without inventing an application method or URL', () => {
     const analysis = structuredClone(demos[2].analysis);
     analysis.action_flow = [];
     analysis.action_groups = [];
     analysis.action_links = [];
+    analysis.priority_signals = [];
     analysis.requirements = [];
     analysis.documents_required = [];
     analysis.contact = {
@@ -186,18 +276,19 @@ describe('consistent question template', () => {
         originalUrl="/original-notice.png"
       />,
     );
-    const how = screen.getByRole('region', { name: 'How' });
-    expect(within(how).getByText('Questions / support')).toBeVisible();
+    const potential = screen.getByRole('region', {
+      name: 'Potentially important',
+    });
+    expect(within(potential).getByText('Questions / support')).toBeVisible();
     expect(
-      within(how).getByText(
+      within(potential).getByText(
         'Use the recruitment-site Q&A board for questions.',
       ),
     ).toBeVisible();
-    expect(within(how).getByText('No instructions found')).toBeVisible();
-    expect(within(how).queryByRole('link')).toBeNull();
+    expect(within(potential).queryByRole('link')).toBeNull();
     expect(container.querySelector('.instruction-step')).toBeNull();
     fireEvent.click(
-      within(how).getByRole('button', {
+      within(potential).getByRole('button', {
         name: 'Check source: Questions / support',
       }),
     );
@@ -212,7 +303,7 @@ describe('consistent question template', () => {
     );
   });
 
-  it('links a supported questions channel to its stable contact fact in How', () => {
+  it('links source-supported questions to their stable contact fact across importance levels', () => {
     const analysis = structuredClone(demos[2].analysis);
     const method = fact(
       'Questions: use the recruitment-site Q&A board.',
@@ -243,40 +334,44 @@ describe('consistent question template', () => {
       '.action-context a[data-context-section="contact"]',
     )!;
     expect(link).not.toBeNull();
-    expect(document.getElementById(link.hash.slice(1))).toHaveTextContent(
-      method.text,
+    const target = document.getElementById(link.hash.slice(1))!;
+    expect(target).toHaveTextContent(method.text);
+    expect(target.closest('[data-priority]')).toHaveAttribute(
+      'data-priority',
+      'potential',
     );
-    expect(
-      document.getElementById(link.hash.slice(1))!.closest('[data-question]'),
-    ).toHaveAttribute('data-question', 'how');
   });
-  it('places confirmed contact details in How alongside the application instructions', () => {
-    render(
+
+  it('preserves confirmed contacts and safe links without duplicating them between importance levels', () => {
+    const { container } = render(
       <InstructionResult
         result={{ analysis: demos[2].analysis, debug: null, synthetic: true }}
         debugEnabled={false}
       />,
     );
-    const how = screen.getByRole('region', { name: 'How' });
+    const potential = screen.getByRole('region', {
+      name: 'Potentially important',
+    });
     expect(
-      within(how).getByRole('heading', { name: 'Contact' }),
+      within(potential).getByRole('heading', { name: 'Contact' }),
     ).toBeInTheDocument();
-    expect(within(how).getByText('International Office')).toBeInTheDocument();
     expect(
-      within(how).getByRole('link', { name: 'international@example.edu' }),
+      within(potential).getByText('International Office'),
+    ).toBeInTheDocument();
+    expect(
+      within(potential).getByRole('link', {
+        name: 'international@example.edu',
+      }),
     ).toHaveAttribute('href', 'mailto:international@example.edu');
     expect(
-      within(how).getByRole('link', { name: 'https://example.edu/welcome' }),
+      within(potential).getByRole('link', {
+        name: 'https://example.edu/welcome',
+      }),
     ).toHaveAttribute('href', 'https://example.edu/welcome');
-    expect(
-      within(screen.getByRole('region', { name: 'Extra' })).queryByRole(
-        'heading',
-        { name: 'Contact' },
-      ),
-    ).not.toBeInTheDocument();
+    expect(container.querySelectorAll('.contact-list')).toHaveLength(1);
   });
 
-  it('keeps unreadable contact details beside How without making them actionable links', () => {
+  it('keeps unreadable contacts visible for review without actionable email links or green labels', () => {
     const analysis = structuredClone(demos[2].analysis);
     analysis.contact.email!.certainty = 'uncertain';
     analysis.contact.email!.reason =
@@ -291,9 +386,11 @@ describe('consistent question template', () => {
         debugEnabled={false}
       />,
     );
-    const how = screen.getByRole('region', { name: 'How' });
-    const review = within(how).getByRole('complementary', {
-      name: 'Contacts to check',
+    const potential = screen.getByRole('region', {
+      name: 'Potentially important',
+    });
+    const review = within(potential).getByRole('complementary', {
+      name: 'Details to check',
     });
     expect(review).toHaveTextContent('international@example.edu');
     expect(review).toHaveTextContent(
@@ -301,114 +398,19 @@ describe('consistent question template', () => {
     );
     expect(within(review).getByText('Unconfirmed')).toBeInTheDocument();
     expect(
-      within(how).queryByRole('link', { name: 'international@example.edu' }),
+      within(potential).queryByRole('link', {
+        name: 'international@example.edu',
+      }),
     ).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: 'Extra' })).queryByRole(
-        'complementary',
-        { name: 'Contacts to check' },
-      ),
-    ).not.toBeInTheDocument();
+      screen.getByRole('region', { name: 'Can be skipped' }),
+    ).not.toHaveTextContent('international@example.edu');
+    expect(
+      screen.getByRole('note', { name: 'Notice importance' }),
+    ).toHaveTextContent('Needs check');
   });
 
-  it('shows contacts in How without creating Extra or treating a contact as an application procedure', () => {
-    const analysis = structuredClone(demos[2].analysis);
-    analysis.action_flow = [];
-    analysis.action_groups = [];
-    analysis.benefits = [];
-    analysis.warnings = [];
-    analysis.additional_information = [];
-    render(
-      <InstructionResult
-        result={{ analysis, debug: null, synthetic: false }}
-        debugEnabled={false}
-      />,
-    );
-    const how = screen.getByRole('region', { name: 'How' });
-    expect(
-      within(how).getByRole('heading', { name: 'Contact' }),
-    ).toBeInTheDocument();
-    expect(within(how).getByText('No instructions found')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('region', { name: 'Extra' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps What, When, Who, Where, How, and conditional Extra in the actual reading order', () => {
-    const { container } = render(
-      <InstructionResult
-        result={{ analysis: demos[2].analysis, debug: null, synthetic: true }}
-        debugEnabled={false}
-      />,
-    );
-    expect(
-      [...container.querySelectorAll('[data-question]')].map((node) =>
-        node.getAttribute('data-question'),
-      ),
-    ).toEqual(['what', 'when', 'who', 'where', 'how', 'extra']);
-    for (const question of ['What', 'When', 'Who', 'Where', 'How', 'Extra'])
-      expect(
-        screen.getByRole('region', { name: question }),
-      ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'What' })).getByRole(
-        'heading',
-        { name: demos[2].analysis.document.title_english },
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'When' })).getByText(
-        'October 12, 2026 · 14:00',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: 'Who' })).getByText(
-        'International students',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Where' })).toHaveTextContent(
-      'Student Hall, Room 201',
-    );
-  });
-
-  it('preserves five questions with neutral missing-answer placeholders and omits empty Extra', () => {
-    const analysis = structuredClone(demos[0].analysis);
-    analysis.summary = '';
-    analysis.deadlines = [];
-    analysis.eligibility = [];
-    analysis.locations = [];
-    analysis.action_flow = [];
-    analysis.action_groups = [];
-    analysis.requirements = [];
-    analysis.documents_required = [];
-    analysis.benefits = [];
-    analysis.warnings = [];
-    analysis.additional_information = [];
-    analysis.contact = {
-      method: null,
-      department: null,
-      email: null,
-      phone: null,
-      website: null,
-    };
-    const { container } = render(
-      <InstructionResult
-        result={{ analysis, debug: null, synthetic: false }}
-        debugEnabled={false}
-      />,
-    );
-    expect(
-      [...container.querySelectorAll('[data-question]')].map((node) =>
-        node.getAttribute('data-question'),
-      ),
-    ).toEqual(['what', 'when', 'who', 'where', 'how']);
-    expect(screen.getAllByText('No details found')).toHaveLength(5);
-    expect(
-      screen.queryByRole('region', { name: 'Extra' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps uncertain locations in review areas and places the detailed global review after the template', () => {
+  it('withholds uncertain venues from confident cards and links to the full review after the levels', () => {
     const analysis = structuredClone(demos[2].analysis);
     analysis.locations[0].certainty = 'uncertain';
     analysis.locations[0].reason = 'The room number is covered by glare.';
@@ -422,40 +424,47 @@ describe('consistent question template', () => {
         debugEnabled={false}
       />,
     );
-    const where = screen.getByRole('region', { name: 'Where' });
-    expect(where.querySelector('.location-card')).toBeNull();
-    expect(within(where).getByText('No details found')).toBeInTheDocument();
+    const potential = screen.getByRole('region', {
+      name: 'Potentially important',
+    });
+    expect(potential.querySelector('.location-card')).toBeNull();
     expect(
-      within(where).getByRole('complementary', { name: 'Locations to check' }),
+      within(potential).getByRole('complementary', {
+        name: 'Details to check',
+      }),
     ).toHaveTextContent('The room number is covered by glare.');
-    expect(within(where).getByText('Unconfirmed')).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Can be skipped' }),
+    ).not.toHaveTextContent('Student Hall, Room 201');
     const fullReview = screen.getByRole('complementary', {
       name: 'Uncertainties',
     });
-    const compactLink = within(
-      screen.getByRole('region', { name: 'What' }),
-    ).getByRole('link', { name: /details? needs? review/ });
-    expect(compactLink).toHaveAttribute('href', `#${fullReview.id}`);
+    expect(
+      screen.getByRole('link', {
+        name: 'Some details need checking. View uncertainties.',
+      }),
+    ).toHaveAttribute('href', '#' + fullReview.id);
     expect(
       Boolean(
         screen
-          .getByRole('region', { name: 'How' })
+          .getByRole('region', { name: 'Can be skipped' })
           .compareDocumentPosition(fullReview) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
     expect(
-      container.querySelector('[data-question="what"] .uncertainty-notice'),
+      container.querySelector('.notice-classification .uncertainty-notice'),
     ).toBeNull();
     expect(screen.getAllByText('장소: 학생회관 201호').length).toBeGreaterThan(
       0,
     );
   });
 
-  it('preserves legacy location-like additional information in Extra without inventing a Where answer', () => {
+  it('preserves historical location-like text without inventing venue associations or an action sequence', () => {
     const analysis = structuredClone(demos[2].analysis);
     analysis.locations = [];
     analysis.action_groups = [];
+    analysis.priority_signals = [];
     analysis.action_flow = analysis.action_flow.map((action) => ({
       ...action,
       group_id: null,
@@ -469,17 +478,59 @@ describe('consistent question template', () => {
         debugEnabled={false}
       />,
     );
+    expect(container.querySelector('.location-card')).toBeNull();
     expect(
-      within(screen.getByRole('region', { name: 'Where' })).getByText(
-        'No details found',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Extra' })).toHaveTextContent(
-      'Student Hall, Room 201',
-    );
+      screen.getByRole('region', { name: 'Potentially important' }),
+    ).toHaveTextContent('Student Hall, Room 201');
     expect(container.querySelectorAll('.step-arrow')).toHaveLength(0);
     expect(container.querySelectorAll('.step-number')).toHaveLength(0);
-    expect(screen.getByText('Order unconfirmed.')).toBeInTheDocument();
+    expect(screen.getAllByText('Order unconfirmed.').length).toBeGreaterThan(0);
+  });
+
+  it('labels only supported nonessential background as skippable and explains that decision', () => {
+    const analysis = structuredClone(demos[2].analysis);
+    const background = fact(
+      'This is the third annual welcome session.',
+      '제3회 환영 행사',
+    );
+    const uncertain = {
+      ...fact('An unreadable note.', '일부 가림'),
+      certainty: 'uncertain' as const,
+      reason: 'The rest of this note is covered.',
+    };
+    analysis.additional_information = [background, uncertain];
+    analysis.priority_signals = [
+      {
+        kind: 'background',
+        fact_ids: [background.id],
+        action_ids: [],
+        source_quote: '제3회 환영 행사',
+        certainty: 'confirmed',
+        reason: null,
+      },
+    ];
+    render(
+      <InstructionResult
+        result={{
+          analysis: normalizeAnalysis(analysis),
+          debug: null,
+          synthetic: false,
+        }}
+        debugEnabled={false}
+      />,
+    );
+    const skippable = screen.getByRole('region', { name: 'Can be skipped' });
+    expect(skippable).toHaveTextContent(background.text);
+    expect(skippable).toHaveTextContent(
+      'The source presents this as nonessential background. It can be skipped when deciding what action to take.',
+    );
+    expect(skippable).not.toHaveTextContent(uncertain.text);
+    expect(
+      screen.getByRole('region', { name: 'Potentially important' }),
+    ).toHaveTextContent(uncertain.text);
+    expect(
+      screen.getByRole('note', { name: 'Notice importance' }),
+    ).toHaveTextContent('Needs check');
   });
 
   it('gives dates marked critical priority while keeping the order within each priority', () => {
@@ -603,7 +654,7 @@ describe('source-supported action groups', () => {
     expect(container.querySelectorAll('.instruction-step')).toHaveLength(2);
   });
 
-  it('uses distinct group hues beyond four activities while retaining titles and boundaries', () => {
+  it('keeps unrelated activities in distinct titled containers without suggesting a sequence', () => {
     const groups = Array.from({ length: 5 }, (_, index) => ({
       id: `activity-${index}`,
       title: `Activity ${index + 1}`,
@@ -611,6 +662,7 @@ describe('source-supported action groups', () => {
     }));
     const actions = groups.map((group, index) => ({
       ...demos[0].analysis.action_flow[0],
+      id: `independent-action-${index}`,
       step: index + 1,
       group_id: group.id,
     }));
@@ -618,10 +670,7 @@ describe('source-supported action groups', () => {
       <InstructionFlow actions={actions} groups={groups} />,
     );
     const nodes = [...container.querySelectorAll<HTMLElement>('.action-group')];
-    expect(
-      new Set(nodes.map((node) => node.style.getPropertyValue('--group-hue')))
-        .size,
-    ).toBe(5);
+    expect(nodes).toHaveLength(5);
     for (const group of groups)
       expect(
         screen.getByRole('region', { name: group.title }),
@@ -947,13 +996,13 @@ describe('concise visual reading', () => {
     );
     expect(screen.getByText('Any one')).toBeVisible();
     expect(
-      within(screen.getByRole('region', { name: 'Who' })).getByText(
-        analysis.eligibility[0].text,
-      ),
+      within(
+        screen.getByRole('region', { name: 'Potentially important' }),
+      ).getByText(analysis.eligibility[0].text),
     ).toBeVisible();
     expect(
       screen
-        .getByRole('region', { name: 'Extra' })
+        .getByRole('region', { name: 'Potentially important' })
         .querySelector('.benefit-card .fact-text'),
     ).toHaveTextContent(analysis.benefits[0].text);
   });
@@ -1014,9 +1063,12 @@ describe('concise visual reading', () => {
       />,
     );
     fireEvent.click(
-      within(screen.getByRole('region', { name: 'When' })).getByRole('button', {
-        name: `Check source: ${analysis.deadlines[0].label}`,
-      }),
+      within(screen.getByRole('region', { name: 'Important' })).getByRole(
+        'button',
+        {
+          name: `Check source: ${analysis.deadlines[0].label}`,
+        },
+      ),
     );
     const dialog = screen.getByRole('dialog');
     expect(
@@ -1036,35 +1088,27 @@ describe('concise visual reading', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('gives a compact direct route to the first action and all question sections', () => {
+  it('provides working navigation to each importance level instead of question shortcuts', () => {
     const { container } = render(
       <InstructionResult
         result={{ analysis: demos[0].analysis, debug: null, synthetic: false }}
         debugEnabled={false}
       />,
     );
-    const overview = container.querySelector('.notice-overview')!;
-    const actionLink =
-      overview.querySelector<HTMLAnchorElement>('.overview-action')!;
-    expect(document.getElementById(actionLink.hash.slice(1))).toHaveAttribute(
-      'data-action-id',
-      demos[0].analysis.action_flow[0].id,
-    );
     const shortcuts = within(
-      screen.getByRole('navigation', { name: 'Notice sections' }),
+      screen.getByRole('navigation', { name: 'Importance levels' }),
     ).getAllByRole('link');
     expect(shortcuts.map((link) => link.textContent)).toEqual([
-      'What',
-      'When',
-      'How',
-      'Who',
-      'Where',
-      'Extra',
+      'Important',
+      'Potentially important',
+      'Can be skipped',
     ]);
     for (const link of shortcuts)
       expect(
         document.getElementById((link as HTMLAnchorElement).hash.slice(1)),
       ).not.toBeNull();
+    expect(container.querySelector('.notice-overview')).toBeNull();
+    expect(container.querySelector('[data-question]')).toBeNull();
   });
   it('removes an exact repeated action sentence but keeps distinct conditions and its complete source view', () => {
     const action = {
@@ -1095,9 +1139,7 @@ describe('concise visual reading', () => {
     analysis.action_flow = [action];
     analysis.action_links = [];
     rerender(<ExtractedInformation analysis={analysis} />);
-    expect(container.querySelector('.extracted-fact')).toHaveTextContent(
-      'submit THE form.',
-    );
+    expect(screen.getByText(/submit THE form\./)).toBeInTheDocument();
   });
 
   it('shows exact date endpoints and the complete time and early-ending conditions alongside the calendar', () => {
@@ -1185,11 +1227,11 @@ describe('concise visual reading', () => {
         debugEnabled={false}
       />,
     );
-    const extra = screen.getByRole('region', { name: 'Extra' });
+    const extra = screen.getByRole('region', { name: 'Potentially important' });
     expect(extra).toHaveTextContent(analysis.benefits[0].text);
     expect(extra).toHaveTextContent(analysis.benefits[1].text);
     expect(
-      [...extra.querySelectorAll('mark[data-numeric-value]')].map(
+      [...extra.querySelectorAll('.benefit-card mark[data-numeric-value]')].map(
         (node) => node.textContent,
       ),
     ).toEqual(['₩300,000', '5%', '₩50,000', '₩5,000']);
@@ -1248,7 +1290,7 @@ describe('concise visual reading', () => {
     for (const chip of chips) {
       const target = document.getElementById(chip.hash.slice(1));
       expect(target).not.toBeNull();
-      expect(target!.closest('[data-question]')).not.toBeNull();
+      expect(target!.closest('[data-priority]')).not.toBeNull();
       expect(chip.closest('.instruction-step')).not.toBeNull();
     }
     expect(chips[0]).toHaveAttribute('data-context-section', 'eligibility');
@@ -1355,5 +1397,151 @@ describe('concise visual reading', () => {
     expect(
       container.querySelectorAll('.transparency-details blockquote').length,
     ).toBeGreaterThan(analysis.documents_required.length);
+  });
+});
+
+describe('importance navigation and evidence boundaries', () => {
+  it('keeps action and fact anchors distinct when their source IDs are identical', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    const oldId = analysis.action_flow[0].id;
+    const sharedId = analysis.eligibility[0].id;
+    analysis.action_flow[0].id = sharedId;
+    analysis.action_links = analysis.action_links.map((link) => ({
+      ...link,
+      action_id: link.action_id === oldId ? sharedId : link.action_id,
+    }));
+    analysis.priority_signals = analysis.priority_signals.map((signal) => ({
+      ...signal,
+      action_ids: signal.action_ids.map((id) => (id === oldId ? sharedId : id)),
+    }));
+    analysis.action_links.push({
+      action_id: sharedId,
+      fact_id: sharedId,
+      section: 'eligibility',
+      source_quote: analysis.eligibility[0].source_quote,
+      certainty: 'confirmed',
+      reason: null,
+    });
+    const uniqueLinks = new Map(
+      analysis.action_links.map((link) => [
+        `${link.action_id}:${link.fact_id}`,
+        link,
+      ]),
+    );
+    analysis.action_links = [...uniqueLinks.values()];
+    const { container } = render(
+      <InstructionResult
+        result={{
+          analysis: normalizeAnalysis(analysis),
+          synthetic: false,
+          debug: null,
+        }}
+        debugEnabled={false}
+      />,
+    );
+    const ids = [...container.querySelectorAll('[id]')].map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const link = container.querySelector<HTMLAnchorElement>(
+      `.action-context a[data-context-id="${sharedId}"]`,
+    )!;
+    const target = document.getElementById(link.hash.slice(1))!;
+    expect(target).toHaveClass('fact-tile');
+    expect(target).toHaveTextContent(analysis.eligibility[0].text);
+    expect(
+      container.querySelector(`[data-action-id="${sharedId}"]`)!.id,
+    ).not.toBe(target.id);
+  });
+
+  it('places independent activities in their own priority while preserving each whole process', () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.action_flow = analysis.action_flow
+      .slice(0, 2)
+      .map((action, index) => ({
+        ...action,
+        group_id: index === 0 ? 'optional-process' : 'critical-process',
+        importance: index === 0 ? 'normal' : 'critical',
+      }));
+    analysis.action_groups = [
+      {
+        id: 'optional-process',
+        title: 'Optional programme',
+        relationship: 'independent',
+      },
+      {
+        id: 'critical-process',
+        title: 'Required deadline action',
+        relationship: 'sequence',
+      },
+    ];
+    analysis.action_links = [];
+    analysis.priority_signals = [];
+    render(
+      <InstructionResult
+        result={{ analysis, synthetic: false, debug: null }}
+        debugEnabled={false}
+      />,
+    );
+    expect(
+      screen
+        .getByRole('region', { name: 'Optional programme' })
+        .closest('[data-priority]'),
+    ).toHaveAttribute('data-priority', 'potential');
+    expect(
+      screen
+        .getByRole('region', { name: 'Required deadline action' })
+        .closest('[data-priority]'),
+    ).toHaveAttribute('data-priority', 'important');
+  });
+
+  it('exposes each item explanation on demand without folding the notice facts', () => {
+    const { container } = render(
+      <InstructionResult
+        result={{ analysis: demos[2].analysis, synthetic: true, debug: null }}
+        debugEnabled={false}
+      />,
+    );
+    const explanation = container.querySelector<HTMLDetailsElement>(
+      'details.classification-reason',
+    )!;
+    const reason = explanation.querySelector('p')!;
+    expect(reason).not.toBeVisible();
+    fireEvent.click(explanation.querySelector('summary')!);
+    expect(reason).toBeVisible();
+    expect(reason.textContent!.length).toBeGreaterThan(20);
+    expect(
+      screen.getByRole('region', { name: 'Potentially important' }),
+    ).toHaveTextContent('Student Hall, Room 201');
+  });
+
+  it('keeps importance evidence inspectable with its original source quotation', () => {
+    const analysis = structuredClone(demos[2].analysis);
+    render(<ExtractedInformation analysis={analysis} />);
+    fireEvent.click(screen.getByText('View extracted information'));
+    expect(
+      screen.getByRole('heading', { name: 'Evidence used for importance' }),
+    ).toBeVisible();
+    expect(
+      screen.getAllByText(analysis.priority_signals[0].source_quote, {
+        selector: 'blockquote',
+      }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('gives the uncertainty link a visible review target when only the overall reading is limited', () => {
+    const analysis = structuredClone(demos[2].analysis);
+    analysis.quality = { assessment: 'limited', issues: [] };
+    analysis.uncertainties = [];
+    render(
+      <InstructionResult
+        result={{ analysis, synthetic: false, debug: null }}
+        debugEnabled={false}
+      />,
+    );
+    const link = screen.getByRole('link', {
+      name: 'Some details need checking. View uncertainties.',
+    });
+    const review = screen.getByRole('complementary', { name: 'Uncertainties' });
+    expect(link).toHaveAttribute('href', `#${review.id}`);
+    expect(review).toBeVisible();
   });
 });

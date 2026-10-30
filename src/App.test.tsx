@@ -104,6 +104,7 @@ beforeEach(() => {
   vi.mocked(deleteSavedInstruction).mockReset().mockResolvedValue(undefined);
   localStorage.clear();
   delete document.documentElement.dataset.theme;
+  document.documentElement.style.removeProperty('font-size');
   vi.stubGlobal('fetch', fetchMock);
   vi.stubGlobal(
     'URL',
@@ -133,6 +134,67 @@ afterEach(() => {
 });
 
 describe('notice upload and processing', () => {
+  it('opens appearance settings and returns to the selected photo without processing it', async () => {
+    render(<App />);
+    await upload();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('heading', { name: 'Settings' })).toHaveFocus();
+    expect(
+      screen.queryByRole('button', { name: 'Generate Instructions' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/profile/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Extra large' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    expect(
+      screen.getByAltText('Preview of the selected notice'),
+    ).toHaveAttribute('src', 'blob:local-notice');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement.style.fontSize).toBe('20px');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+      false,
+    );
+  });
+
+  it('keeps the current result and checklist when visiting settings', async () => {
+    render(<App />);
+    await upload();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    await screen.findByRole('heading', {
+      name: demos[0].analysis.document.title_english,
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Application form' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(
+      screen.getByRole('checkbox', { name: 'Application form' }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole('heading', {
+        name: demos[0].analysis.document.title_english,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/analyze'),
+    ).toHaveLength(1);
+  });
+
+  it('returns to the existing saved library without reloading its entries', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Saved instructions' }));
+    await screen.findByRole('heading', { name: 'No saved instructions yet.' });
+    expect(listSavedInstructionPage).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(
+      screen.getByRole('heading', { name: 'No saved instructions yet.' }),
+    ).toBeInTheDocument();
+    expect(listSavedInstructionPage).toHaveBeenCalledOnce();
+  });
+
   it('shows an immediate offline installation failure after mounting', async () => {
     vi.stubEnv('PROD', true);
     const previous = Object.getOwnPropertyDescriptor(

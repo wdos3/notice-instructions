@@ -49,6 +49,7 @@ const storedRecord = (overrides: Record<string, unknown> = {}) => ({
 
 function publishedResult(): AnalysisResult {
   const old = result();
+  Reflect.deleteProperty(old.analysis, 'priority_signals');
   const sections = [
     'eligibility',
     'requirements',

@@ -65,12 +65,12 @@ try {
       await page
         .getByRole('button', { name: 'Generate Instructions', exact: true })
         .click();
-      await page.locator('.question-template').waitFor({ timeout: 15000 });
+      await page.locator('.priority-groups').waitFor({ timeout: 15000 });
       const metrics = await page
         .locator('.instruction-result')
         .evaluate((resultNode) => {
           const template =
-            resultNode.querySelector<HTMLElement>('.question-template')!;
+            resultNode.querySelector<HTMLElement>('.priority-groups')!;
           return {
             templateWords: template.innerText
               .trim()
@@ -80,9 +80,9 @@ try {
             horizontalOverflow:
               document.documentElement.scrollWidth > innerWidth,
             sections: [
-              ...template.querySelectorAll<HTMLElement>('[data-question]'),
+              ...template.querySelectorAll<HTMLElement>('[data-priority]'),
             ].map((section) => ({
-              question: section.dataset.question,
+              priority: section.dataset.priority,
               words: section.innerText.trim().split(/\s+/u).filter(Boolean)
                 .length,
             })),

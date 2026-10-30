@@ -5,7 +5,6 @@ import {
   useId,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from 'react';
 import {
@@ -47,6 +46,11 @@ import {
   type Fact,
   type Location,
 } from '../../shared/schema';
+import {
+  classifyNotice,
+  type PriorityLevel,
+  type PriorityDecision,
+} from '../../shared/priority';
 import { safeContactLink } from '../contact';
 import { samePresentationText } from '../visualText';
 import { CalendarVisual, NumericText, StructuredFact } from './VisualFacts';
@@ -66,8 +70,57 @@ const sectionLabels: Record<FactSection, { label: string; icon: LucideIcon }> =
     contact: { label: 'Contact', icon: Mail },
   };
 
+const priorityLabels: Record<PriorityLevel, string> = {
+  important: 'Important',
+  potential: 'Potentially important',
+  skippable: 'Can be skipped',
+};
+const priorityIcons: Record<PriorityLevel, LucideIcon> = {
+  important: CircleAlert,
+  potential: Info,
+  skippable: Check,
+};
+const priorityLevels: PriorityLevel[] = ['important', 'potential', 'skippable'];
+const PriorityContext = createContext<Record<string, PriorityDecision> | null>(
+  null,
+);
+
+function ImportanceBadge({ level }: { level: PriorityLevel }) {
+  const Icon = priorityIcons[level];
+  return (
+    <span className={`importance-badge importance-${level}`}>
+      <Icon size={16} aria-hidden="true" />
+      {priorityLabels[level]}
+    </span>
+  );
+}
+
+function ClassificationReason({
+  id,
+  kind = 'fact',
+}: {
+  id: string;
+  kind?: 'fact' | 'action';
+}) {
+  const decisions = useContext(PriorityContext);
+  if (!decisions) return null;
+  const decision = decisions[`${kind}:${id}`];
+  return (
+    <details className="classification-reason" data-rule={decision.rule}>
+      <summary>
+        <ImportanceBadge level={decision.level} />
+        {decision.needsCheck && (
+          <span className="uncertain-tag">Needs check</span>
+        )}
+        <span>Why?</span>
+      </summary>
+      <p>{decision.explanation}</p>
+    </details>
+  );
+}
+
 function factId(prefix: string | undefined, id: string) {
-  return prefix ? `${prefix}-${id}` : undefined;
+  return prefix ? `${prefix}-fact-${id}` : undefined;
 }
 
 type SourceSelection = { label: string; text: string; quotes: string[] };
@@ -278,7 +331,7 @@ export function InstructionStep({
   return (
     <div
       className={`instruction-step ${action.importance === 'critical' ? 'step-critical' : ''} ${branch ? 'step-branch' : ''}`}
-      id={context ? factId(context.factIdPrefix, action.id) : undefined}
+      id={context ? `${context.factIdPrefix}-action-${action.id}` : undefined}
       data-action-id={action.id}
       data-participation={action.participation}
       aria-describedby={conditionShownAt}
@@ -338,6 +391,7 @@ export function InstructionStep({
             <NumericText text={action.instruction} />
           </p>
         ))}
+      <ClassificationReason id={action.id} kind="action" />
       {context && <ActionContext action={action} context={context} />}
       {action.importance === 'critical' && (
         <span className="critical-label">
@@ -360,7 +414,7 @@ export function InstructionFlow({
   context?: InstructionContext;
 }) {
   const flowId = useId();
-  if (!actions.length) return <MissingAnswer />;
+  if (!actions.length) return <EmptyInstructions />;
   const actionById = new Map(actions.map((action) => [action.id, action]));
   const attachmentParents = new Map<string, string>();
   for (const action of actions) {
@@ -497,11 +551,6 @@ export function InstructionFlow({
             key={group ? `group:${group.id}` : 'ungrouped'}
             data-group-id={group?.id || ''}
             data-relationship={group?.relationship || 'unspecified'}
-            style={
-              {
-                '--group-hue': String((groupIndex * 137.508) % 360),
-              } as CSSProperties
-            }
             aria-label={group?.title || 'Actions'}
           >
             <div className="action-group-heading">
@@ -536,7 +585,7 @@ export function InstructionFlow({
             )}
             {!group && <p className="group-caption">Order unconfirmed.</p>}
             {!safeActions.length ? (
-              <MissingAnswer />
+              <EmptyInstructions />
             ) : (
               <List
                 className={`instruction-flow ${sequential ? 'sequence-flow' : 'unconnected-flow'}`}
@@ -593,44 +642,8 @@ export function InstructionFlow({
   );
 }
 
-function MissingAnswer({ text = 'No details found' }: { text?: string }) {
-  return (
-    <p className="question-placeholder">
-      <Info size={18} aria-hidden="true" />
-      {text}
-    </p>
-  );
-}
-
-function QuestionSection({
-  question,
-  icon: Icon,
-  children,
-  id,
-}: {
-  question: 'what' | 'when' | 'who' | 'where' | 'how' | 'extra';
-  icon: LucideIcon;
-  children: ReactNode;
-  id?: string;
-}) {
-  const headingId = useId();
-  const label = question[0].toUpperCase() + question.slice(1);
-  return (
-    <section
-      className={`question-section question-${question}`}
-      data-question={question}
-      id={id}
-      aria-labelledby={headingId}
-    >
-      <header className="question-heading">
-        <span className="question-icon">
-          <Icon size={24} aria-hidden="true" />
-        </span>
-        <h2 id={headingId}>{label}</h2>
-      </header>
-      <div className="question-content">{children}</div>
-    </section>
-  );
+function EmptyInstructions() {
+  return <p className="empty-instructions">No confirmed actions found.</p>;
 }
 
 function ReviewFacts({
@@ -638,7 +651,7 @@ function ReviewFacts({
   title,
 }: {
   items: Array<
-    Pick<Fact, 'text' | 'source_quote' | 'certainty' | 'reason'> & {
+    Pick<Fact, 'id' | 'text' | 'source_quote' | 'certainty' | 'reason'> & {
       label?: string;
     }
   >;
@@ -647,7 +660,7 @@ function ReviewFacts({
   const uncertainItems = items.filter((item) => item.certainty === 'uncertain');
   if (!uncertainItems.length) return null;
   return (
-    <aside className="question-review" aria-label={title}>
+    <aside className="fact-review" aria-label={title}>
       <h3>
         <CircleAlert size={19} aria-hidden="true" />
         {title}
@@ -664,6 +677,12 @@ function ReviewFacts({
               {item.reason ||
                 'This information could not be read confidently. Check the original.'}
             </p>
+            <ClassificationReason id={item.id} />
+            <SourceCheck
+              label={item.label || item.text}
+              text={item.text}
+              quotes={[item.source_quote]}
+            />
           </li>
         ))}
       </ul>
@@ -724,6 +743,7 @@ function Facts({
                   </>
                 )}
                 <StructuredFact fact={item} />
+                <ClassificationReason id={item.id} />
                 <SourceCheck
                   label={item.text}
                   text={item.text}
@@ -773,6 +793,7 @@ export function DeadlineCard({
               Important
             </span>
           )}
+          <ClassificationReason id={item.id} />
           <SourceCheck
             label={item.label}
             text={item.display_text}
@@ -828,6 +849,7 @@ export function LocationCard({
             </dt>
             <dd>
               <NumericText text={item.text} />
+              <ClassificationReason id={item.id} />
               <SourceCheck
                 label={item.label}
                 text={item.text}
@@ -907,6 +929,7 @@ export function DocumentChecklist({
               )}
               <NumericText text={item.text} />
             </label>
+            <ClassificationReason id={item.id} />
             <SourceCheck
               label={item.text}
               text={item.text}
@@ -1017,6 +1040,7 @@ export function ContactCard({
                 ) : (
                   fact.text
                 )}
+                <ClassificationReason id={fact.id} />
               </dd>
             </div>
           );
@@ -1029,18 +1053,29 @@ export function ContactCard({
 export function UncertaintyNotice({
   analysis,
   id,
+  needsCheck = false,
 }: {
   analysis: Analysis;
   id?: string;
+  needsCheck?: boolean;
 }) {
-  if (!analysis.uncertainties.length) return null;
+  if (!analysis.uncertainties.length && !needsCheck) return null;
   return (
     <aside className="uncertainty-notice" aria-label="Uncertainties" id={id}>
       <CircleAlert size={24} aria-hidden="true" />
       <div>
         <h3>Check these details</h3>
-        <p>Some text is unclear. Check these details in the original notice.</p>
+        <p>
+          Check uncertain readings and importance judgments against the original
+          notice.
+        </p>
         <ul>
+          {analysis.uncertainties.length === 0 && (
+            <li>
+              Some readings or their importance need review. Use the source
+              controls to check the original.
+            </li>
+          )}
           {analysis.uncertainties.map((item, index) => (
             <li key={index}>
               <strong>{item.field}: </strong>
@@ -1091,6 +1126,15 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
     ['Warnings', analysis.warnings],
     ['Additional information', analysis.additional_information],
   ];
+  const factsById = new Map(
+    [
+      ...factGroups.flatMap(([, items]) => items),
+      ...analysis.deadlines,
+      ...analysis.locations,
+      ...analysis.extracted_information,
+      ...Object.values(analysis.contact).filter((item) => item !== null),
+    ].map((item) => [item.id, item]),
+  );
   return (
     <details className="transparency-details">
       <summary>
@@ -1138,6 +1182,37 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
             <h3>Overview</h3>
             <p>{analysis.summary}</p>
           </>
+        )}
+        {analysis.priority_signals.length > 0 && (
+          <section>
+            <h3>Evidence used for importance</h3>
+            {analysis.priority_signals.map((signal, index) => (
+              <ExtractedFact
+                key={index}
+                label={signal.kind.replaceAll('_', ' ')}
+                fact={{
+                  text: [
+                    ...signal.action_ids.map(
+                      (id) =>
+                        analysis.action_flow.find((action) => action.id === id)
+                          ?.title || 'Unavailable action',
+                    ),
+                    ...signal.fact_ids.map((id) => {
+                      const target = factsById.get(id);
+                      return target
+                        ? 'display_text' in target
+                          ? target.display_text
+                          : target.text
+                        : 'Unavailable detail';
+                    }),
+                  ].join('; '),
+                  source_quote: signal.source_quote,
+                  certainty: signal.certainty,
+                  reason: signal.reason,
+                }}
+              />
+            ))}
+          </section>
         )}
         {!!analysis.action_flow.length && (
           <>
@@ -1304,6 +1379,12 @@ export function ExtractedInformation({ analysis }: { analysis: Analysis }) {
         {!!analysis.uncertainties.length && (
           <section>
             <h3>Uncertainties</h3>
+            {analysis.uncertainties.length === 0 && (
+              <li>
+                Some readings or their importance need review. Use the source
+                controls to check the original.
+              </li>
+            )}
             {analysis.uncertainties.map((item, index) => (
               <div className="extracted-fact uncertain-fact" key={index}>
                 <p>
@@ -1427,288 +1508,262 @@ export function InstructionResult({
   const reviewId = useId();
   const factIdPrefix = useId();
   const [source, setSource] = useState<SourceSelection | null>(null);
-  const questionId = (question: string) =>
-    `${factIdPrefix}-question-${question}`;
-  const hasExtra = [
-    analysis.benefits,
-    analysis.warnings,
-    analysis.additional_information,
-  ].some((items) => items.length > 0);
-  const hasConfirmedHow =
-    confirmed(analysis.action_flow).length > 0 ||
-    confirmed(analysis.requirements).length > 0 ||
-    confirmed(analysis.documents_required).length > 0;
-  const contactFacts = Object.entries(analysis.contact).flatMap(
-    ([label, fact]) => (fact ? [{ ...fact, label }] : []),
+  const assessment = classifyNotice(analysis);
+  const levelFor = (id: string, kind: 'fact' | 'action' = 'fact') =>
+    assessment.items[`${kind}:${id}`].level;
+  const inLevel = <T extends { id: string }>(
+    items: T[],
+    level: PriorityLevel,
+  ) => items.filter((item) => levelFor(item.id) === level);
+  // Keep each supported process intact, without moving unrelated activities into
+  // its priority group or connecting nonadjacent stages after filtering.
+  const processes = analysis.action_groups.flatMap((group) => {
+    const actions = analysis.action_flow.filter(
+      (action) => action.group_id === group.id,
+    );
+    const level = priorityLevels.find((level) =>
+      actions.some((action) => levelFor(action.id, 'action') === level),
+    );
+    return level ? [{ actions, groups: [group], level }] : [];
+  });
+  const ungrouped = analysis.action_flow.filter(
+    (action) =>
+      !action.group_id ||
+      !analysis.action_groups.some((group) => group.id === action.group_id),
   );
-  const firstDate =
-    confirmed(analysis.deadlines).find(
-      (date) => date.importance === 'critical',
-    ) ?? confirmed(analysis.deadlines)[0];
-  const firstAction = confirmed(analysis.action_flow).find(
-    (action) => action.attach_to_action_id === null,
-  );
+  for (const level of priorityLevels) {
+    const actions = ungrouped.filter(
+      (action) => levelFor(action.id, 'action') === level,
+    );
+    if (actions.length) processes.push({ actions, groups: [], level });
+  }
+  const reviewFacts = [
+    ...analysis.deadlines.map((item) => ({ ...item, text: item.display_text })),
+    ...analysis.locations,
+    ...analysis.eligibility,
+    ...analysis.requirements,
+    ...analysis.documents_required,
+    ...analysis.benefits,
+    ...analysis.warnings,
+    ...analysis.additional_information,
+    ...analysis.extracted_information,
+    ...Object.entries(analysis.contact).flatMap(([label, item]) =>
+      item ? [{ ...item, label }] : [],
+    ),
+  ];
   return (
     <SourceContext.Provider value={setSource}>
-      <div className="instruction-result">
-        {result.synthetic && (
-          <div className="synthetic-notice">
-            <Info size={16} aria-hidden="true" />
-            Sample notice · Made for this demo.
-          </div>
-        )}
-        <div className="question-template">
-          <QuestionSection
-            question="what"
-            icon={FileText}
-            id={questionId('what')}
-          >
-            <div className="result-heading">
-              <h3>{analysis.document.title_english}</h3>
-              {analysis.document.organization && (
-                <p className="result-organization">
-                  {analysis.document.organization}
-                </p>
-              )}
-              {analysis.summary ? (
-                !samePresentationText(
-                  analysis.summary,
-                  analysis.document.title_english,
-                ) && <p className="result-summary">{analysis.summary}</p>
-              ) : (
-                <MissingAnswer />
-              )}
+      <PriorityContext.Provider value={assessment.items}>
+        <div className="instruction-result">
+          {result.synthetic && (
+            <div className="synthetic-notice">
+              <Info size={16} aria-hidden="true" />
+              Sample notice · Made for this demo.
             </div>
-            {analysis.uncertainties.length > 0 && (
-              <p className="review-summary">
-                <CircleAlert size={18} aria-hidden="true" />
-                <a href={`#${reviewId}`}>
-                  {analysis.uncertainties.length}{' '}
-                  {analysis.uncertainties.length === 1
-                    ? 'detail needs'
-                    : 'details need'}{' '}
-                  review
-                </a>
+          )}
+          <header className="result-heading">
+            <h2>{analysis.document.title_english}</h2>
+            {analysis.document.organization && (
+              <p className="result-organization">
+                {analysis.document.organization}
               </p>
             )}
-          </QuestionSection>
-          <div className="notice-overview" aria-label="Notice overview">
-            {firstDate && (
-              <a
-                className="overview-date"
-                href={`#${factId(factIdPrefix, firstDate.id)}`}
-              >
-                <CalendarDays size={21} aria-hidden="true" />
-                <span>
-                  <small>{firstDate.label}</small>
-                  <strong>{firstDate.display_text}</strong>
-                </span>
-              </a>
+            {analysis.summary &&
+              !samePresentationText(
+                analysis.summary,
+                analysis.document.title_english,
+              ) && <p className="result-summary">{analysis.summary}</p>}
+          </header>
+          <div
+            className={`notice-classification importance-${assessment.level}`}
+            role="note"
+            aria-label="Notice importance"
+          >
+            <ImportanceBadge level={assessment.level} />
+            {assessment.needsCheck && (
+              <span className="uncertain-tag">Needs check</span>
             )}
-            {firstAction && (
-              <a
-                className="overview-action"
-                href={`#${factId(factIdPrefix, firstAction.id)}`}
-              >
-                <ListChecks size={21} aria-hidden="true" />
-                <span>
-                  <small>
-                    {firstAction.participation === 'optional'
-                      ? 'Optional action'
-                      : firstAction.participation === 'conditional'
-                        ? 'Conditional action'
-                        : 'First listed action'}
-                  </small>
-                  <strong>{firstAction.title}</strong>
-                  {firstAction.condition && (
-                    <span>{firstAction.condition}</span>
-                  )}
-                </span>
-                <ArrowDown size={18} aria-hidden="true" />
-              </a>
-            )}
-            <nav className="section-shortcuts" aria-label="Notice sections">
-              {[
-                'what',
-                'when',
-                'how',
-                'who',
-                'where',
-                ...(hasExtra ? ['extra'] : []),
-              ].map((question) => (
-                <a href={`#${questionId(question)}`} key={question}>
-                  {question[0].toUpperCase() + question.slice(1)}
-                </a>
-              ))}
-            </nav>
-            {!!analysis.warnings.length && (
-              <a className="overview-warning" href={`#${questionId('extra')}`}>
-                <CircleAlert size={17} aria-hidden="true" />{' '}
-                {analysis.warnings.length}{' '}
-                {analysis.warnings.length === 1 ? 'warning' : 'warnings'} to
-                check
-              </a>
-            )}
+            <p className="classification-reason">{assessment.explanation}</p>
+            <p className="classification-scope">
+              Based on the notice. Your eligibility has not been checked.
+            </p>
           </div>
-
-          <QuestionSection
-            question="when"
-            icon={CalendarDays}
-            id={questionId('when')}
-          >
-            {confirmed(analysis.deadlines).length ? (
-              <DeadlineCard
-                items={analysis.deadlines}
-                factIdPrefix={factIdPrefix}
-              />
-            ) : (
-              <MissingAnswer />
-            )}
-            <ReviewFacts
-              title="Dates to check"
-              items={analysis.deadlines.map((item) => ({
-                ...item,
-                text: item.display_text,
-              }))}
-            />
-          </QuestionSection>
-          <QuestionSection question="who" icon={Users} id={questionId('who')}>
-            {confirmed(analysis.eligibility).length ? (
-              <EligibilityCard
-                items={analysis.eligibility}
-                factIdPrefix={factIdPrefix}
-              />
-            ) : (
-              <MissingAnswer />
-            )}
-            <ReviewFacts
-              title="Eligibility to check"
-              items={analysis.eligibility}
-            />
-          </QuestionSection>
-          <QuestionSection
-            question="where"
-            icon={MapPin}
-            id={questionId('where')}
-          >
-            {confirmed(analysis.locations).length ? (
-              <LocationCard
-                items={analysis.locations}
-                factIdPrefix={factIdPrefix}
-              />
-            ) : (
-              <MissingAnswer />
-            )}
-            <ReviewFacts
-              title="Locations to check"
-              items={analysis.locations}
-            />
-          </QuestionSection>
-          <QuestionSection
-            question="how"
-            icon={ListChecks}
-            id={questionId('how')}
-          >
-            {analysis.action_flow.length > 0 && (
-              <InstructionFlow
-                actions={analysis.action_flow}
-                groups={analysis.action_groups}
-                context={{ analysis, factIdPrefix }}
-              />
-            )}
-            {!hasConfirmedHow && analysis.action_flow.length === 0 && (
-              <MissingAnswer
-                text={contactFacts.length ? 'No instructions found' : undefined}
-              />
-            )}
-            <div className="how-information">
-              <RequirementCard
-                items={analysis.requirements}
-                factIdPrefix={factIdPrefix}
-              />
-              <DocumentChecklist
-                key={JSON.stringify(analysis.documents_required)}
-                items={analysis.documents_required}
-                factIdPrefix={factIdPrefix}
-                checkedIds={checkedDocumentIds}
-                onCheckedIdsChange={onDocumentProgressChange}
-                progressDisabled={documentProgressDisabled}
-              />
-              <ContactCard
-                contact={analysis.contact}
-                factIdPrefix={factIdPrefix}
-              />
-            </div>
-            <ReviewFacts
-              title="Requirements to check"
-              items={analysis.requirements}
-            />
-            <ReviewFacts
-              title="Documents to check"
-              items={analysis.documents_required}
-            />
-            <ReviewFacts title="Contacts to check" items={contactFacts} />
-          </QuestionSection>
-          {hasExtra && (
-            <QuestionSection
-              question="extra"
-              icon={Info}
-              id={questionId('extra')}
-            >
-              <div
-                className="information-grid"
-                role="region"
-                aria-label="Supporting information"
+          {(assessment.needsCheck || analysis.uncertainties.length > 0) && (
+            <p className="review-summary">
+              <CircleAlert size={18} aria-hidden="true" />
+              <a href={`#${reviewId}`}>
+                Some details need checking. View uncertainties.
+              </a>
+            </p>
+          )}
+          <nav className="priority-navigation" aria-label="Importance levels">
+            {priorityLevels.map((level) => (
+              <a
+                href={`#${factIdPrefix}-${level}`}
+                key={level}
+                className={`importance-${level}`}
               >
-                <BenefitCard
-                  items={analysis.benefits}
-                  factIdPrefix={factIdPrefix}
-                />
-                <WarningCard
-                  items={analysis.warnings}
-                  factIdPrefix={factIdPrefix}
-                />
-                {confirmed(analysis.additional_information).length > 0 && (
-                  <details className="additional-details">
-                    <summary>
-                      <Info size={21} aria-hidden="true" />
-                      Other details
-                      <span className="expand-symbol" aria-hidden="true">
-                        +
-                      </span>
-                    </summary>
-                    <Facts items={analysis.additional_information} />
-                  </details>
-                )}
-              </div>
-              <ReviewFacts
-                title="Benefits to check"
-                items={analysis.benefits}
-              />
-              <ReviewFacts
-                title="Warnings to check"
-                items={analysis.warnings}
-              />
-              <ReviewFacts
-                title="Other information to check"
-                items={analysis.additional_information}
-              />
-            </QuestionSection>
+                <ImportanceBadge level={level} />
+              </a>
+            ))}
+          </nav>
+          <div className="priority-groups">
+            {priorityLevels.map((level) => {
+              const Icon = priorityIcons[level];
+              const levelProcesses = processes.filter(
+                (process) => process.level === level,
+              );
+              const hasContent =
+                reviewFacts.some((item) => levelFor(item.id) === level) ||
+                levelProcesses.length > 0;
+              const actionsElsewhere =
+                levelProcesses.length === 0 &&
+                analysis.action_flow.some(
+                  (action) => levelFor(action.id, 'action') === level,
+                );
+              const headingId = `${factIdPrefix}-${level}-heading`;
+              const supporting = [
+                ...inLevel(analysis.additional_information, level),
+                ...inLevel(analysis.extracted_information, level),
+              ];
+              return (
+                <section
+                  key={level}
+                  className={`priority-section importance-${level}`}
+                  data-priority={level}
+                  id={`${factIdPrefix}-${level}`}
+                  aria-labelledby={headingId}
+                >
+                  <header className="priority-section-heading">
+                    <Icon size={26} aria-hidden="true" />
+                    <h2 id={headingId}>{priorityLabels[level]}</h2>
+                  </header>
+                  <p className="priority-section-description">
+                    {level === 'important'
+                      ? 'Obligations, critical dates, and conditions stated in the notice.'
+                      : level === 'potential'
+                        ? 'Opportunities and details to consider or check.'
+                        : 'Nonessential background. No action is identified in these details.'}
+                  </p>
+                  {!hasContent ? (
+                    <p className="priority-empty">
+                      {actionsElsewhere
+                        ? 'Actions at this level are shown with their related process above.'
+                        : level === 'skippable'
+                          ? 'Nothing confidently identified as skippable.'
+                          : 'No information classified at this level.'}
+                    </p>
+                  ) : (
+                    <div className="priority-section-content">
+                      <DeadlineCard
+                        items={inLevel(analysis.deadlines, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      <WarningCard
+                        items={inLevel(analysis.warnings, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      {levelProcesses.length > 0 && (
+                        <div className="priority-actions">
+                          {levelProcesses.some((process) =>
+                            process.actions.some(
+                              (action) =>
+                                levelFor(action.id, 'action') !== level,
+                            ),
+                          ) && (
+                            <p className="process-note">
+                              Related actions stay together to preserve their
+                              order. Each action has its own importance label.
+                            </p>
+                          )}
+                          {levelProcesses.map((process, index) => (
+                            <InstructionFlow
+                              key={
+                                process.groups[0]?.id || `ungrouped-${index}`
+                              }
+                              actions={process.actions}
+                              groups={process.groups}
+                              context={{ analysis, factIdPrefix }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      <EligibilityCard
+                        items={inLevel(analysis.eligibility, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      <RequirementCard
+                        items={inLevel(analysis.requirements, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      <DocumentChecklist
+                        key={`${level}-${JSON.stringify(analysis.documents_required)}`}
+                        items={inLevel(analysis.documents_required, level)}
+                        factIdPrefix={factIdPrefix}
+                        checkedIds={checkedDocumentIds}
+                        onCheckedIdsChange={onDocumentProgressChange}
+                        progressDisabled={documentProgressDisabled}
+                      />
+                      <LocationCard
+                        items={inLevel(analysis.locations, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      <BenefitCard
+                        items={inLevel(analysis.benefits, level)}
+                        factIdPrefix={factIdPrefix}
+                      />
+                      <ContactCard
+                        contact={
+                          Object.fromEntries(
+                            Object.entries(analysis.contact).map(
+                              ([key, item]) => [
+                                key,
+                                item && levelFor(item.id) === level
+                                  ? item
+                                  : null,
+                              ],
+                            ),
+                          ) as Analysis['contact']
+                        }
+                        factIdPrefix={factIdPrefix}
+                      />
+                      {confirmed(supporting).length > 0 && (
+                        <InformationCard title="Other details" icon={Info}>
+                          <Facts
+                            items={supporting}
+                            section="additional_information"
+                            factIdPrefix={factIdPrefix}
+                          />
+                        </InformationCard>
+                      )}
+                      <ReviewFacts
+                        title="Details to check"
+                        items={inLevel(reviewFacts, level)}
+                      />
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+          <UncertaintyNotice
+            analysis={analysis}
+            id={reviewId}
+            needsCheck={assessment.needsCheck}
+          />
+          <ExtractedInformation analysis={analysis} />
+          {debugEnabled && <DebugPanel result={result} />}
+          {source && (
+            <SourceDialog
+              key={`${source.label}-${source.text}`}
+              selection={source}
+              originalUrl={originalUrl}
+              language={analysis.language.detected}
+              onClose={() => setSource(null)}
+            />
           )}
         </div>
-        <UncertaintyNotice analysis={analysis} id={reviewId} />
-        <ExtractedInformation analysis={analysis} />
-        {debugEnabled && <DebugPanel result={result} />}
-        {source && (
-          <SourceDialog
-            key={`${source.label}-${source.text}`}
-            selection={source}
-            originalUrl={originalUrl}
-            language={analysis.language.detected}
-            onClose={() => setSource(null)}
-          />
-        )}
-      </div>
+      </PriorityContext.Provider>
     </SourceContext.Provider>
   );
 }

@@ -6,6 +6,7 @@ test('typed alternatives, conditional stages and source zoom work at phone width
   page,
 }, testInfo) => {
   const analysis = structuredClone(demos[0].analysis);
+  analysis.priority_signals = [];
   analysis.deadlines = [
     {
       ...analysis.deadlines[0],
@@ -78,17 +79,15 @@ test('typed alternatives, conditional stages and source zoom work at phone width
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
-  const overview = page.locator('.notice-overview');
+  const overview = page.locator('.notice-classification');
   expect((await overview.boundingBox())!.height).toBeLessThan(500);
-  await expect(overview.locator('.overview-action')).toContainText(
-    analysis.action_flow[0].title,
-  );
+  await expect(overview.locator('.classification-reason')).not.toBeEmpty();
   await page
-    .getByRole('navigation', { name: 'Notice sections' })
-    .getByRole('link', { name: 'How', exact: true })
+    .getByRole('navigation', { name: 'Importance levels' })
+    .getByRole('link', { name: /Important/, exact: true })
     .click();
   expect(
-    (await page.locator('[data-question="how"]').boundingBox())!.y,
+    (await page.locator('section[data-priority="important"]').boundingBox())!.y,
   ).toBeLessThan(40);
   await expect(page.locator('.step-branch .step-arrow')).toHaveCount(0);
   await expect(page.locator('.step-arrow')).toHaveCount(0);
@@ -100,7 +99,7 @@ test('typed alternatives, conditional stages and source zoom work at phone width
   ).toContainText('If selected after application review');
   await expect(page.locator('.threshold-visual')).toContainText('Any one');
   await expect(page.locator('.document-checklist')).toContainText('Interview');
-  const when = page.getByRole('region', { name: 'When', exact: true });
+  const when = page.locator('.deadline-card');
   await expect(when.locator('.calendar-or')).toHaveText('OR');
   await expect(when.locator('.calendar-range-line')).toHaveCount(0);
   await expect(when.locator('.calendar-year')).toHaveCount(0);
@@ -142,6 +141,7 @@ test('blank-evidence dates cannot enter the confirmed cards or overview', async 
   page,
 }) => {
   const analysis = structuredClone(demos[0].analysis);
+  analysis.priority_signals = [];
   analysis.deadlines[0].source_quote = '   ';
   const normalized = normalizeAnalysis(analysis);
   await page.route('**/api/demo/research', (route) =>
@@ -152,16 +152,19 @@ test('blank-evidence dates cannot enter the confirmed cards or overview', async 
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
   await expect(page.locator('.deadline-card')).toHaveCount(0);
-  await expect(page.locator('.overview-date')).toHaveCount(0);
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
+  );
   await expect(
-    page.getByRole('complementary', { name: 'Dates to check' }),
+    page.getByRole('complementary', { name: 'Details to check' }),
   ).toContainText('No readable source text');
 });
 
-test('literal grades stay in Who and interview documents attach before the later health stage', async ({
+test('literal grades and interview documents remain intact beside their correct stage', async ({
   page,
 }, testInfo) => {
   const analysis = structuredClone(demos[0].analysis);
+  analysis.priority_signals = [];
   analysis.eligibility = [
     {
       ...fact(
@@ -243,7 +246,7 @@ test('literal grades stay in Who and interview documents attach before the later
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
-  const who = page.getByRole('region', { name: 'Who', exact: true });
+  const who = page.locator('.instruction-result');
   await expect(who.getByRole('row', { name: /FLEX/ })).toContainText(
     'At least 2B grade',
   );
@@ -293,10 +296,11 @@ test('literal grades stay in Who and interview documents attach before the later
   });
 });
 
-test('empty questions are quiet while unreadable information stays visible', async ({
+test('empty importance levels stay quiet while unreadable information stays visible', async ({
   page,
 }) => {
   const analysis = structuredClone(demos[2].analysis);
+  analysis.priority_signals = [];
   analysis.deadlines = [];
   analysis.locations = [];
   analysis.eligibility = [];
@@ -324,14 +328,21 @@ test('empty questions are quiet while unreadable information stays visible', asy
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Welcome event/ }).click();
-  for (const question of ['When', 'Who', 'Where', 'How']) {
-    await expect(
-      page.getByRole('region', { name: question, exact: true }),
-    ).toContainText('No details found');
-  }
+  await expect(page.locator('[data-question]')).toHaveCount(0);
+  await expect(page.locator('section[data-priority]')).toHaveCount(3);
   await expect(
-    page.getByRole('region', { name: 'Extra', exact: true }),
-  ).toHaveCount(0);
+    page
+      .getByRole('region', { name: 'Important', exact: true })
+      .locator('.priority-empty'),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Can be skipped', exact: true })
+      .locator('.priority-empty'),
+  ).toBeVisible();
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
+  );
   await expect(
     page.getByRole('complementary', { name: 'Uncertainties' }),
   ).toContainText('The room number is unreadable.');
@@ -342,6 +353,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
   page,
 }, testInfo) => {
   const analysis = structuredClone(demos[0].analysis);
+  analysis.priority_signals = [];
   analysis.document.title_english = 'Research support';
   analysis.summary = 'Apply for research funding.';
   analysis.action_groups = [
@@ -440,7 +452,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
-  const when = page.getByRole('region', { name: 'When', exact: true });
+  const when = page.locator('.deadline-card');
   await expect(when).toContainText(analysis.deadlines[0].display_text);
   await expect(when.locator('.calendar-visual')).toBeVisible();
   await expect(
@@ -449,7 +461,7 @@ test('visual dates and linked context preserve amounts, conditions and documents
   await expect(
     when.locator('time[data-calendar-date="2026-10-05"]'),
   ).toBeVisible();
-  const how = page.getByRole('region', { name: 'How', exact: true });
+  const how = page.locator('.instruction-result');
   await expect(
     how.locator('.action-context a[data-context-section="documents_required"]'),
   ).toHaveCount(1);
@@ -462,24 +474,25 @@ test('visual dates and linked context preserve amounts, conditions and documents
   await expect(
     how.getByRole('checkbox', { name: 'Research plan', exact: true }),
   ).toBeVisible();
+  await expect(page.locator('.instruction-result')).toContainText(
+    analysis.benefits[0].text,
+  );
   await expect(
-    page.getByRole('region', { name: 'Extra', exact: true }),
-  ).toContainText(analysis.benefits[0].text);
+    page.locator('.instruction-result mark[data-numeric-value]').first(),
+  ).toBeVisible();
+  await expect(page.locator('.instruction-result')).toContainText(
+    analysis.warnings[0].text,
+  );
+  await expect(page.locator('.step-arrow')).toHaveCount(1);
   await expect(
-    page.locator('[data-question="extra"] mark[data-numeric-value]').first(),
+    page
+      .locator('.instruction-result')
+      .getByText(analysis.additional_information[0].text, { exact: true })
+      .first(),
   ).toBeVisible();
   await expect(
-    page.getByRole('region', { name: 'Extra', exact: true }),
-  ).toContainText(analysis.warnings[0].text);
-  await expect(page.locator('.step-arrow')).toHaveCount(1);
-  const additional = page.locator('.additional-details');
-  await expect(additional.locator('.fact-list')).not.toBeVisible();
-  await additional.locator('summary').click();
-  await expect(additional.locator('.fact-list')).toBeVisible();
-  await expect(additional).toContainText(
-    analysis.additional_information[0].text,
-  );
-  await additional.locator('summary').click();
+    page.getByRole('region', { name: 'Can be skipped', exact: true }),
+  ).not.toContainText(analysis.warnings[0].text);
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
