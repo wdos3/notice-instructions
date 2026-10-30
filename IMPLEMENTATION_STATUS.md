@@ -1,6 +1,6 @@
 # Implementation status
 
-The current improvement implementation is dated 2026-10-13 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
+The current release was verified on 2026-10-30 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
 
 ## October 30: importance levels and appearance settings
 
@@ -15,6 +15,10 @@ All 462 automated tests across 22 files and 66 Chromium desktop/mobile browser c
 A retained recruitment-photo result was replayed through the strict saved adapter without another model call at 390 pixels/Standard/light, 320 pixels/Extra large/dark, and 1280 pixels/Large/light. All three layouts had no horizontal overflow, clipped title, or browser errors; explanation disclosures and Settings worked. Screenshots were visually inspected, and private artifacts remain under ignored `.evaluation/importance-oct30`. This verifies rendering of previously extracted facts, not new model extraction, personalized relevance, or factual completeness.
 
 The new rules remain initial research criteria, not validated relevance thresholds. Previously observed model-reading errors and the need for physical Android/iOS testing remain limitations. No paid model calls were made for this change.
+
+The release was pushed to GitHub as `8c8171e` and deployed to [notice-instructions.vercel.app](https://notice-instructions.vercel.app/). Vercel deployment `dpl_7HzRP5h9F2JkGDyWP5oya1wpEKvZ` is Ready with its API function in `icn1`. Public JavaScript, CSS, and offline-worker contents matched the tested local build byte for byte. Health/config, all three strict-schema demo responses, missing-image rejection, and cross-site upload rejection passed; live analysis remains configured and ordinary-user debug/comparison controls remain disabled. Hosted credentials/model settings were preserved.
+
+All 62 applicable hosted Chromium desktop/mobile checks passed, including the three levels and source-based explanations, uncertainty protections, exact saved-format migration, font-size/theme persistence, 320-pixel large-text layouts, source zoom, camera permission/capture/cleanup using simulated devices, saved checklists/backups, and offline reopening. Four checks that require an intentionally unconfigured local server were excluded. Hosted browser analysis/comparison responses used intercepted fixtures; no new real-provider extraction or classification-accuracy claim is made. A scan of 99 nonignored release files found no configured API key; private environment files and photo/replay artifacts remain excluded.
 
 The following earlier release records describe historical behavior; question-template descriptions do not describe the current interface.
 
