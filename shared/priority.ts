@@ -5,6 +5,8 @@ import type {
   Fact,
   PrioritySignal,
 } from './schema.js';
+import { personalizeNotice } from './relevance.js';
+import type { UserProfile, RelevanceFeedback } from './profile.js';
 
 export type PriorityLevel = 'important' | 'potential' | 'skippable';
 export interface PriorityDecision {
@@ -16,6 +18,7 @@ export interface PriorityDecision {
 export interface NoticePriority extends PriorityDecision {
   items: Record<string, PriorityDecision>;
   ruleVersion: string;
+  personalized?: boolean;
 }
 
 export const priorityRuleVersion = 'notice-evidence-v1';
@@ -144,8 +147,12 @@ function classifyItem(
   };
 }
 
-/** Source-based priority only: no user profile, inferred eligibility, or date guessing. */
-export function classifyNotice(analysis: Analysis): NoticePriority {
+/** Source priority remains available independently of optional personal relevance. */
+export function classifyNotice(
+  analysis: Analysis,
+  profile?: UserProfile,
+  feedback?: RelevanceFeedback,
+): NoticePriority {
   const itemEntries = entries(analysis);
   const supportedEntries = new Map(
     itemEntries.map((entry) => [entry.key, supported(entry.item)]),
@@ -196,12 +203,17 @@ export function classifyNotice(analysis: Analysis): NoticePriority {
         : needsCheck
           ? 'Some information or its importance needs checking. The notice is not classified as safe to skip.'
           : 'This notice may be useful or relevant. Your interests and eligibility have not been checked.';
-  return {
-    level,
-    explanation,
-    needsCheck,
-    rule: 'highest-supported-priority',
-    items,
-    ruleVersion: priorityRuleVersion,
-  };
+  return personalizeNotice(
+    analysis,
+    {
+      level,
+      explanation,
+      needsCheck,
+      rule: 'highest-supported-priority',
+      items,
+      ruleVersion: priorityRuleVersion,
+    },
+    profile,
+    feedback,
+  );
 }

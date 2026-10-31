@@ -1,6 +1,10 @@
 import { type ZodType } from 'zod';
 import { prepareImageUpload } from './imageUpload';
 import {
+  interpretationSchema,
+  validateInterpretation,
+} from '../shared/profile';
+import {
   configSchema,
   demoSummarySchema,
   resultSchema,
@@ -89,6 +93,17 @@ export const loadConfig = (signal: AbortSignal) =>
   request('/api/config', configSchema, { signal });
 export const loadDemos = (signal: AbortSignal) =>
   request('/api/demos', demoSummarySchema.array(), { signal });
+export async function interpretPreferences(text: string, signal: AbortSignal) {
+  return validateInterpretation(
+    text,
+    await request('/api/profile/interpret', interpretationSchema, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    }),
+  );
+}
 export async function loadDemo(id: string, signal: AbortSignal) {
   return normalizedResult(
     await request(`/api/demo/${encodeURIComponent(id)}`, resultSchema, {

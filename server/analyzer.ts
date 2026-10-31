@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { createHash } from 'node:crypto';
 import { zodTextFormat } from 'openai/helpers/zod';
 import {
-  analysisSchema,
+  modelAnalysisSchema,
   normalizeAnalysis,
   resultSchema,
   type Analysis,
@@ -179,7 +179,7 @@ export function createDocumentAnalyzer(
     const instructions = await loadInstructions(config.supportedLanguages);
     const detailViews = await createDetailViews(image);
     if (options.signal?.aborted) throw cancelled();
-    const format = zodTextFormat(analysisSchema, 'notice_instructions');
+    const format = zodTextFormat(modelAnalysisSchema, 'notice_instructions');
     let response: ProviderResponse;
     try {
       response = await provider.parse(

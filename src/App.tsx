@@ -29,6 +29,8 @@ import {
 import { InstructionResult, PrivacyNote } from './components/Instructions';
 import { Settings } from './components/Settings';
 import { useAppearance } from './theme';
+import { useUserProfile } from './profile';
+import type { Category } from '../shared/profile';
 import { CameraCapture } from './components/CameraCapture';
 import { PhotoEditor } from './components/PhotoEditor';
 import { MAX_UPLOAD_BYTES } from './imageUpload';
@@ -78,6 +80,21 @@ function ErrorNotice({
 
 export default function App() {
   const appearance = useAppearance();
+  const personal = useUserProfile();
+  const [openProfile, setOpenProfile] = useState(false);
+  const editProfile = () => {
+    setOpenProfile(true);
+    setSettingsVisible(true);
+  };
+  const updateSimilar = (
+    category: Category,
+    preference: 'priority' | 'avoid',
+  ) => {
+    personal.updateProfile({
+      ...personal.profile,
+      categories: { ...personal.profile.categories, [category]: preference },
+    });
+  };
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [demos, setDemos] = useState<DemoSummary[]>([]);
@@ -448,6 +465,7 @@ export default function App() {
             title="Settings"
             aria-expanded={settingsVisible}
             onClick={() => {
+              setOpenProfile(false);
               if (settingsVisible) restoreSettingsFocus.current = true;
               setSettingsVisible((value) => !value);
             }}
@@ -855,6 +873,12 @@ export default function App() {
                   {result && (
                     <InstructionResult
                       result={result}
+                      profile={personal.profile}
+                      profileError={personal.error}
+                      feedbackEntries={personal.feedback}
+                      onFeedback={personal.setFeedback}
+                      onSimilarFeedback={updateSimilar}
+                      onEditProfile={editProfile}
                       debugEnabled={Boolean(config?.debug_enabled)}
                       originalUrl={originalUrl ?? undefined}
                       checkedDocumentIds={checkedDocumentIds}
@@ -881,6 +905,12 @@ export default function App() {
                           {entry.result && (
                             <InstructionResult
                               result={entry.result}
+                              profile={personal.profile}
+                              profileError={personal.error}
+                              feedbackEntries={personal.feedback}
+                              onFeedback={personal.setFeedback}
+                              onSimilarFeedback={updateSimilar}
+                              onEditProfile={editProfile}
                               debugEnabled={Boolean(config?.debug_enabled)}
                               originalUrl={originalUrl ?? undefined}
                             />
@@ -936,6 +966,12 @@ export default function App() {
         </div>
         {settingsVisible && (
           <Settings
+            profile={personal.profile}
+            onProfileChange={personal.updateProfile}
+            onClearProfile={personal.clear}
+            profileError={personal.error}
+            interpretAvailable={Boolean(config?.live_available) && !offline}
+            openProfile={openProfile}
             theme={appearance.theme}
             fontSize={appearance.fontSize}
             onThemeChange={appearance.setTheme}

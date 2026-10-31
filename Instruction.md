@@ -2,6 +2,8 @@
 
 This file is the editable source of the natural-language instructions sent to the analysis API. Change or add rules inside the two marked blocks below. The loader sends only their contents; this introduction and the configuration map are developer documentation.
 
+Optional preference-text interpretation uses [ProfileInstruction.md](ProfileInstruction.md), a separate editable prompt. Its drafts follow [shared/profile.ts](shared/profile.ts). Source relevance metadata and the deterministic comparison policy live in [shared/relevance.ts](shared/relevance.ts). A user profile is never attached to the image-analysis request.
+
 - **Model instructions** controls how the notice is read, interpreted, organized, and worded.
 - **Image request** is the short request sent alongside each uploaded image.
 - A Markdown link or file path does not attach another file to the API. Put additional model rules inside a marked block; the configuration map below points to code you can edit separately.
@@ -128,6 +130,17 @@ For quantity endpoints use JSON null for the absent bound, never a guessed zero:
 ### Empty sections and extracted inventory
 
 Use all required schema keys. Sections genuinely absent from the notice use []; unknown/absent contact fields, source title and organization use null. Do not add absence commentary to instructions or create warnings/uncertainties merely because an action has no printed deadline or method. uncertainties concern actual unreadable or ambiguous source text, not every unprovided detail. Do not claim that a missing fact does not exist when it might be in unreadable text. quality.assessment and quality.issues must truthfully reflect reading limits. uncertainties describe specific field-level problems, with readable source evidence when available. summary is a brief explanation of the notice's purpose, not an invented recommendation. extracted_information contains only supplemental material details not represented in any other field; use [] when all details have an appropriate canonical home. The renderer builds the complete readable inventory from actions, dates, locations, eligibility, requirements, documents, benefits, warnings, contacts, additional_information, and these supplemental facts, including evidence and uncertainty. Keep one canonical English translation of each fact, with all its qualifiers together, and reference it through stable action_links instead of producing contradictory duplicates.
+
+### Source metadata for optional personal relevance
+
+No user profile is attached to this photo. Extract relevance metadata from the source independently of any imagined reader. It does not replace canonical facts. Use null when the document is unreadable or no supported metadata can be supplied. For every metadata claim, item_keys contains existing canonical fact/action keys (fact:ID or action:ID); source_quote copies a complete relevant readable passage from one of those items verbatim. Do not invent quotes, references, audience restrictions, eligibility or topic labels from background clutter.
+
+Topics use funding, research, careers, academic, events, housing, support or sports. Include all substantive applicable categories; topic_scope whole_notice means the topics cover every substantive activity, otherwise partial_or_unknown. Prefer uncertainty over assuming complete coverage. General administrative or promotional background alone does not establish an opportunity topic.
+
+Audience study levels are undergraduate, masters, doctoral or not_student. A graduate-school information event or future-graduate application does NOT mean only currently enrolled graduate students are eligible. only_listed_levels is allowed only for an explicit restriction of current study level. scope whole_notice requires the restriction to apply to all substantive activities; otherwise use some_activities or unknown. open_to_everyone requires explicit unrestricted audience wording, not missing eligibility text. other_conditions is true if eligibility includes conditions not established by study level (course enrollment, grades, language scores, membership, work authorization, institution, nationality, etc.). Omitted information does not establish eligibility. If none of this can be supported, audience is null.
+
+opportunity optional_only requires clear source evidence that all substantive activities are optional opportunities, without an audience obligation or consequential institutional change. Use obligation_or_change or mixed_or_unknown where appropriate, or null when unsupported. A deadline alone does not establish an obligation. Funding evidence must support actual funding, payment or pay; free admission or free goods do not establish pay or funding. Do not infer employment income from an unrelated number. The application, not the model, will compare this metadata to confirmed preferences and choose the final personal importance level.
+
 <!-- VISNOTICE:MODEL_INSTRUCTIONS:END -->
 
 ## Image request

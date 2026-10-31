@@ -1,12 +1,22 @@
 # VisNotice
 
-A research prototype that helps international students judge the importance of photographed Korean notices. Results use three levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green), with explanations, visible uncertainty, and source evidence. The six-question layout has been removed. Classification currently describes the notice itself; editable profiles and personal eligibility checks are deferred.
+A research prototype that helps international students judge the importance of photographed Korean notices. Results use three levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green), with explanations, visible uncertainty, and source evidence. An optional, initially blank profile personalizes the overall level using confirmed preferences and limited source-supported audience checks.
 
 [Open the website](https://notice-instructions.vercel.app) · [GitHub repository](https://github.com/wdos3/notice-instructions) (private)
 
 The product prioritizes attention and preserves supported next actions. For example, an application deadline can be important if participating, an optional programme can be potentially useful, and explicitly nonessential promotional background can be skippable. A requirement within an optional application does not establish an obligation for every reader.
 
 ## Architecture
+
+The optional profile is under **Settings → Your priorities**, initially blank. Category choices and current study level are explicit inputs. Free text is saved locally as a note; it affects classifications only after editable goals are applied. **Interpret text** sends only that note to the server for structured suggestions. It uses the configured model and shared call/rate/budget limits; categories and manual goals work offline without API calls. Suggestions can be edited, removed, discarded or applied. Unrepresented constraints remain visible until explicitly removed. Clearing the profile also clears relevance feedback, while retaining appearance preferences and saved notices.
+
+Profiles and at most 100 notice-feedback entries are kept in this browser's local storage, not synchronized between devices or included in saved-notice backups. Storage failures are shown and session changes remain usable. The profile is not sent with photographs. Image analysis independently extracts optional source-backed relevance metadata; older results without it remain valid and conservative. Changing preferences reclassifies current or saved results locally when this metadata exists.
+
+The overall personal level and source-detail badges have different scopes, explained under **Why these levels?** A confirmed current priority plus source-supported audience criteria can make an optional opportunity important. A possible match or unknown eligibility stays potential. Green requires a supported whole-notice study-level exclusion, or complete explicitly avoided optional topics with no unresolved important information or relevant obligation. Keyword mentions alone cannot justify green. Audience restrictions are checked against canonical eligibility prose; graduate-school interest does not establish current graduate status. Funding must cite a benefit with positive funding/pay evidence; free admission and unpaid positions do not qualify. Existing source facts and warnings remain inspectable even when overall relevance is low.
+
+**More relevant / Less relevant / Not sure** applies to the current source-content digest only. **Update similar notices** requires a category selection and an explicit Apply action. Viewing or dismissing a notice does not train preferences. Explicit uncertainty is not classified as safe to skip; disinterest does not override an applicable source requirement. The versioned rules are in `shared/relevance.ts` (`personal-relevance-v1`); `shared/priority.ts` preserves the original source-only policy for blank profiles.
+
+This first version supports study-level comparisons, categories, literal matching words and source-stated funding/pay. It is not a comprehensive eligibility engine or semantic recommender: institutions, locations, schedules and nuanced personal conditions may remain unresolved. The text interpreter uses `ProfileInstruction.md` and never activates its own proposals. Source metadata and quotations remain model readings, not proof of factual accuracy. Validate classification quality separately with user-labelled examples, especially false green decisions.
 
 ```text
 JPG / PNG / WEBP image from upload or camera
@@ -21,7 +31,8 @@ Strict structured JSON
     ↓
 Shared Zod validation and conservative normalization
     ↓
-Deterministic importance policy (shared/priority.ts)
+Deterministic importance policy + optional profile comparison
+(shared/priority.ts and shared/relevance.ts)
     ↓
 Compact display plan (existing fact/action IDs)
     ↓
@@ -127,7 +138,7 @@ The configuration checker prints the current Model instructions character count;
 6. Select **Save instructions** if you want to keep this result and its original image in this browser.
 7. Open the bookmark button beside Settings to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
 
-The processing view shows an indeterminate activity state, not invented percentages. Open **Settings** for **Light/Dark** and **Standard/Large/Extra large** font sizes (16/18/20-pixel root text). The initial theme follows the system; explicit appearance choices persist locally when storage is available and remain usable for the session if storage is blocked. Returning from Settings preserves the current photo, instructions, checklist, and library. No profile fields are collected.
+The processing view shows an indeterminate activity state, not invented percentages. Open **Settings** for **Your priorities**, **Light/Dark** and **Standard/Large/Extra large** font sizes (16/18/20-pixel root text). The initial theme follows the system; explicit appearance choices persist locally when storage is available and remain usable for the session if storage is blocked. Returning from Settings preserves the current photo, instructions, checklist, and library. Profile fields are optional and blank by default.
 
 **Take Photo** opens an in-page camera view through `getUserMedia`, with the rear camera preferred and no microphone request. Allow camera access when the browser asks. Capture, inspect the photo, then choose **Use photo** or **Retake photo**. The camera stops when the view closes, capture enters review, or the component is removed; late permission results are also cleaned up. Camera access needs HTTPS (or a trusted local development origin). A blocked/unavailable camera shows an error with an explicit upload alternative.
 
@@ -181,22 +192,23 @@ Inconsistent optional quantity endpoints withhold that numeric graphic and add v
 
 Top-level fields include:
 
-| Field                                               | Purpose                                                                                                                   |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                                               |
-| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                                                   |
-| `quality`                                           | Assessment and readable-image limitations.                                                                                |
-| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts.                          |
-| `action_groups`                                     | Labeled activities with stable IDs and `sequence`, `independent`, or `alternatives` relationships.                        |
-| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.                              |
-| `priority_signals`                                  | Source-backed obligation, consequential-change, opportunity, or background signals referencing canonical fact/action IDs. |
-| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                                         |
-| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                                                   |
-| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                                              |
-| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                                           |
-| `contact`                                           | Nullable department, phone, email, website, and questions/support method facts.                                           |
-| `extracted_information`                             | Supplemental material details not represented in another canonical section, with source evidence.                         |
-| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                                              |
+| Field                                               | Purpose                                                                                                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`                                            | Readable, unreadable, low quality, unsupported language, or not a document.                                                                              |
+| `document`, `summary`, `language`                   | Document identity, short English context, and detected/output language.                                                                                  |
+| `quality`                                           | Assessment and readable-image limitations.                                                                                                               |
+| `action_flow`                                       | Numbered actions, short titles, instructions, icon identifiers, importance, and source excerpts.                                                         |
+| `action_groups`                                     | Labeled activities with stable IDs and `sequence`, `independent`, or `alternatives` relationships.                                                       |
+| `action_links`                                      | Evidence-backed references from an action to a supporting fact, with relationship certainty.                                                             |
+| `priority_signals`                                  | Source-backed obligation, consequential-change, opportunity, or background signals referencing canonical fact/action IDs.                                |
+| `relevance`                                         | Source-linked topics, audience scope, optional-opportunity scope and funding; required but nullable in fresh model output, optional in historical saves. |
+| `deadlines`                                         | Supported date values, display wording, importance, and evidence.                                                                                        |
+| `eligibility`, `requirements`, `documents_required` | Constraints and preparation checklists.                                                                                                                  |
+| `locations`                                         | Labeled places with English text, original-language evidence, and certainty.                                                                             |
+| `benefits`, `warnings`, `additional_information`    | Other relevant supported facts.                                                                                                                          |
+| `contact`                                           | Nullable department, phone, email, website, and questions/support method facts.                                                                          |
+| `extracted_information`                             | Supplemental material details not represented in another canonical section, with source evidence.                                                        |
+| `uncertainties`                                     | Explicit field names, reasons, and optional source excerpts.                                                                                             |
 
 All schema keys are required for strict Structured Outputs. Unpopulated sections use empty arrays; an absent contact or scalar value uses `null` where the schema permits it. Unreadable or ambiguous source details belong in `uncertainties`. All three importance sections remain visible. Empty sections say no information was confidently classified there; an empty extraction does not prove that a notice is safe to skip.
 
@@ -238,7 +250,7 @@ Named disclosures contain requirements/documents, procedures/contact, remaining 
 
 **Why these levels?** groups identical policy explanations and lists every fact/action under its decision. Each item remains individually inspectable without repeating an importance badge and the same explanation throughout the main reading view. Colors distinguish importance; ordinary benefit/warning cards use neutral backgrounds. Source checks preserve exact quotations and photo zoom. The extraction schema, model instructions, importance thresholds, saved formats, and configured model are unchanged by this display change.
 
-`shared/priority.ts` is the deterministic policy (`notice-evidence-v1`). It assigns source-based importance, not personal relevance:
+`shared/priority.ts` defines the deterministic source-detail policy (`notice-evidence-v1`). Its item badges describe source-based importance. With a confirmed profile or notice feedback, `shared/relevance.ts` adds the overall personal level described above (`personal-relevance-v1`); it does not rewrite those source-detail badges. Without either input, the overall result follows the source policy:
 
 | Level                 | Rule                                                                                                                                                                                                                                                                                               |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -303,6 +315,7 @@ A USD budget requires `ANALYSIS_BUDGET_RESERVATION_USD`: reserve a configured es
 - Uploads and generated results stay transient unless you explicitly select **Save instructions**. That action stores the result and original source image in this browser's IndexedDB.
 - The server does not permanently save uploaded images or model outputs. Saving or reopening a local entry does not upload the entry to a server or call OpenAI again.
 - The application does not log image contents, extracted text, prompts, or API keys.
+- Optional profile notes and feedback are saved locally. **Interpret text** explicitly sends the note to OpenAI; image requests never include the profile. Clear the profile separately from saved notices. Browser storage is not encrypted account storage.
 - OpenAI requests use `store: false`. This controls response storage; it does **not** guarantee zero provider retention. Review the official [API data controls](https://developers.openai.com/api/docs/guides/your-data) for your account and use case.
 - Live analysis sends the original image or its prepared copy to OpenAI, including visible personal information. Original bytes may contain image metadata. Obtain permission when needed and avoid uploading sensitive documents unnecessarily.
 - The frontend renders text safely, and contact links are restricted to supported safe formats.

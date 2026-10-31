@@ -1,5 +1,15 @@
 # VisNotice implementation plan
 
+## November 1: optional personal relevance
+
+Add an initially blank profile in Settings: optional category preferences, study level, free text and editable goal rules. Save preferences on this device, with explicit storage errors and a clear action. Interpret text sends only the submitted note through a bounded server-side structured-output call; suggestions remain editable drafts until Apply. Manual goals and categories work without API access. Preserve the existing model, appearance preferences and saved notices.
+
+Keep extraction independent of the profile. Add optional source-supported relevance metadata (topics, audience study levels/scope, other eligibility conditions, optional-opportunity scope and funding). The model request requires it; older results without it remain valid and conservative. Validate references and quotations against confirmed canonical evidence. Extend the existing classifier with a versioned, inspectable policy: confirmed priority matches can raise eligible opportunities; partial/unknown matches remain potential; green requires a reliable whole-notice exclusion or explicitly avoided topics on a fully supported optional notice. Uncertainty, incomplete coverage, obligations and consequential changes block preference-based green.
+
+Provide More relevant / Less relevant / Not sure feedback scoped to the current notice using a digest of its source content. Updating similar notices requires a separate explicit category choice. Profile edits reclassify retained results locally when metadata exists; no profile is added to the image request. Never infer financial eligibility, student status or interests from omissions or viewing behavior.
+
+Test defaults, persistence/corruption/blocked storage, editable and unapplied interpretations, source-span checks, category/keyword rules, unknown/ineligible audiences, mixed notices, unsafe-green prevention, feedback scope, saved compatibility, phone layouts and API guards/errors/cancellation. Run formatting/lint/types/unit/browser/build checks, bounded live smoke calls, review the diff, push to GitHub and deploy to the existing Vercel project. Record blocked host bot-verification separately from passes.
+
 Started: 2026-10-04 · Updated: 2026-10-05
 
 ## Scope and repository inspection

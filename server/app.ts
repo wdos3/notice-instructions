@@ -19,6 +19,14 @@ import {
   type AnalysisResult,
 } from '../shared/schema.js';
 import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer.js';
+import {
+  createProfileInterpreter,
+  type ProfileInterpreter,
+} from './profile.js';
+import {
+  interpretationRequestSchema,
+  interpretationSchema,
+} from '../shared/profile.js';
 import type { AppConfig } from './config.js';
 import { AppError, providerError } from './errors.js';
 import { validateImage } from './image.js';
@@ -36,6 +44,7 @@ import {
 export interface AppOptions {
   config: AppConfig;
   analyzer?: DocumentAnalyzer;
+  profileInterpreter?: ProfileInterpreter;
   productionDirectory?: string;
   trustedProxyHops?: number;
   operations?: OperationsConfig;
@@ -66,6 +75,7 @@ function visibleResult(
 export function createApp({
   config,
   analyzer = createDocumentAnalyzer(config),
+  profileInterpreter = createProfileInterpreter(config),
   productionDirectory,
   trustedProxyHops = 0,
   operations = loadOperationsConfig(),
@@ -290,10 +300,9 @@ export function createApp({
     next();
   };
 
-  const limitedAnalyze = async (
-    image: ValidatedImage,
-    model: string,
+  const limitedWork = async <T>(
     request: Request,
+    work: (signal: AbortSignal) => Promise<{ result: T; cost: number | null }>,
   ) => {
     const controller = new AbortController();
     const disconnected = () => {
@@ -320,11 +329,9 @@ export function createApp({
           499,
         );
       }
-      const result = await analyzer(image, model, {
-        signal: controller.signal,
-      });
-      cost = result.debug?.estimated_cost_usd ?? null;
-      return result;
+      const completed = await work(controller.signal);
+      cost = completed.cost;
+      return completed.result;
     } finally {
       request.off('aborted', disconnected);
       request.res?.off('close', disconnected);
@@ -339,6 +346,60 @@ export function createApp({
       }
     }
   };
+
+  const limitedAnalyze = (
+    image: ValidatedImage,
+    model: string,
+    request: Request,
+  ) =>
+    limitedWork(request, async (signal) => {
+      const result = await analyzer(image, model, { signal });
+      return { result, cost: result.debug?.estimated_cost_usd ?? null };
+    });
+  const profileJson = express.json({ limit: '16kb' });
+  app.post(
+    '/api/profile/interpret',
+    ensureSameOrigin,
+    limiter,
+    ensureLive,
+    (request, response, next) => {
+      profileJson(request, response, (error) =>
+        next(
+          error
+            ? new AppError(
+                'INVALID_PROFILE_REQUEST',
+                'Submit up to 2,000 characters of preference text as JSON.',
+                (error as { status?: number }).status === 413 ? 413 : 400,
+              )
+            : undefined,
+        ),
+      );
+    },
+    (request, response, next) => {
+      const parsed = interpretationRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        next(
+          new AppError(
+            'INVALID_PROFILE_REQUEST',
+            'Enter between 1 and 2,000 characters. Only preference text can be submitted.',
+            400,
+          ),
+        );
+        return;
+      }
+      void limitedWork(request, async (signal) => {
+        const interpreted = await profileInterpreter(parsed.data.text, signal);
+        return {
+          result: interpretationSchema.parse(interpreted.interpretation),
+          cost: interpreted.cost,
+        };
+      })
+        .then((result) => {
+          if (!response.destroyed) response.json(result);
+        })
+        .catch(next);
+    },
+  );
 
   app.post(
     '/api/analyze',

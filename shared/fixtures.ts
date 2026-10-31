@@ -518,6 +518,76 @@ for (const analysis of [research, scholarship, event]) {
   ];
 }
 
+// These are authored metadata for the explicitly synthetic notices, not API results.
+const demoEvidence = (item: Pick<Fact, 'id' | 'source_quote'>) => ({
+  item_keys: [`fact:${item.id}`],
+  source_quote: item.source_quote,
+  certainty: 'confirmed' as const,
+  reason: null,
+});
+research.relevance = {
+  topic_scope: 'whole_notice',
+  topics: [
+    { category: 'research', ...demoEvidence(research.benefits[0]) },
+    { category: 'funding', ...demoEvidence(research.benefits[0]) },
+  ],
+  audience: {
+    levels: ['undergraduate'],
+    scope: 'whole_notice',
+    restriction: 'only_listed_levels',
+    other_conditions: true,
+    ...demoEvidence(research.eligibility[0]),
+  },
+  opportunity: {
+    kind: 'optional_only',
+    item_keys: [`action:${research.action_flow[3].id}`],
+    source_quote: research.action_flow[3].source_quotes[0],
+    certainty: 'confirmed',
+    reason: null,
+  },
+  funding: demoEvidence(research.benefits[0]),
+};
+scholarship.relevance = {
+  topic_scope: 'whole_notice',
+  topics: [
+    { category: 'funding', ...demoEvidence(scholarship.eligibility[0]) },
+  ],
+  audience: {
+    levels: [],
+    scope: 'whole_notice',
+    restriction: 'unknown',
+    other_conditions: true,
+    ...demoEvidence(scholarship.eligibility[0]),
+  },
+  opportunity: {
+    kind: 'optional_only',
+    item_keys: [`action:${scholarship.action_flow[0].id}`],
+    source_quote: scholarship.action_flow[0].source_quotes[0],
+    certainty: 'confirmed',
+    reason: null,
+  },
+  funding: demoEvidence(scholarship.benefits[0]),
+};
+event.relevance = {
+  topic_scope: 'whole_notice',
+  topics: [{ category: 'events', ...demoEvidence(event.deadlines[1]) }],
+  audience: {
+    levels: [],
+    scope: 'whole_notice',
+    restriction: 'unknown',
+    other_conditions: true,
+    ...demoEvidence(event.eligibility[0]),
+  },
+  opportunity: {
+    kind: 'optional_only',
+    item_keys: [`action:${event.action_flow[0].id}`],
+    source_quote: event.action_flow[0].source_quotes[0],
+    certainty: 'confirmed',
+    reason: null,
+  },
+  funding: null,
+};
+
 export const demos = [
   {
     id: 'research',

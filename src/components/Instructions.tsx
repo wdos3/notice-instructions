@@ -51,6 +51,16 @@ import {
   type PriorityLevel,
   type NoticePriority,
 } from '../../shared/priority';
+import {
+  hasPreferences,
+  type UserProfile,
+  type Category,
+  type RelevanceFeedback as Feedback,
+  type ProfileStore,
+} from '../../shared/profile';
+import { supportedRelevance } from '../../shared/relevance';
+import { useNoticeFeedbackKey } from '../profile';
+import { RelevanceFeedback } from './RelevanceFeedback';
 import { createDisplayPlan } from '../../shared/displayPlan';
 import { safeContactLink } from '../contact';
 import { samePresentationText } from '../visualText';
@@ -1569,7 +1579,9 @@ function ClassificationDetails({
       <div className="notice-details-content">
         <p>{assessment.explanation}</p>
         <p className="classification-scope">
-          Based on the notice. Your eligibility has not been checked.
+          {assessment.personalized
+            ? 'The overall level uses your confirmed preferences. Detail badges describe importance stated in the source.'
+            : 'Based on the notice. Your eligibility has not been checked.'}
         </p>
         {priorityLevels.map((level) => {
           const matches = [...groups.values()].filter(
@@ -1628,6 +1640,12 @@ export function InstructionResult({
   checkedDocumentIds,
   onDocumentProgressChange,
   documentProgressDisabled = false,
+  profile,
+  feedbackEntries = [],
+  onFeedback,
+  onSimilarFeedback,
+  onEditProfile,
+  profileError = null,
 }: {
   result: AnalysisResult;
   debugEnabled: boolean;
@@ -1635,13 +1653,28 @@ export function InstructionResult({
   checkedDocumentIds?: string[];
   onDocumentProgressChange?: (ids: string[]) => void;
   documentProgressDisabled?: boolean;
+  profile?: UserProfile;
+  feedbackEntries?: ProfileStore['feedback'];
+  onFeedback?: (key: string, value: Feedback | null) => void;
+  onSimilarFeedback?: (
+    category: Category,
+    preference: 'priority' | 'avoid',
+  ) => void;
+  onEditProfile?: () => void;
+  profileError?: string | null;
 }) {
   const { analysis } = result;
   const factIdPrefix = useId();
   const reviewId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<SourceSelection | null>(null);
-  const assessment = classifyNotice(analysis);
+  const identity = useNoticeFeedbackKey(analysis, Boolean(onFeedback));
+  const feedback = identity.key
+    ? feedbackEntries.find((entry) => entry.key === identity.key)?.value
+    : undefined;
+  const assessment = classifyNotice(analysis, profile, feedback);
+  const showHighlights =
+    !assessment.personalized || assessment.level !== 'skippable';
   const plan = createDisplayPlan(analysis);
   const primaryDate = analysis.deadlines.find(
     (item) => item.id === plan.primaryDateId,
@@ -1652,9 +1685,11 @@ export function InstructionResult({
   const nextAction = analysis.action_flow.find(
     (item) => item.id === plan.nextActionId,
   );
-  const otherDates = analysis.deadlines.filter((item) => item !== primaryDate);
+  const otherDates = analysis.deadlines.filter(
+    (item) => !showHighlights || item !== primaryDate,
+  );
   const otherBenefits = analysis.benefits.filter(
-    (item) => item !== primaryBenefit,
+    (item) => !showHighlights || item !== primaryBenefit,
   );
   const isBackground = (item: Fact) =>
     assessment.items[`fact:${item.id}`].level === 'skippable';
@@ -1734,36 +1769,61 @@ export function InstructionResult({
           {assessment.needsCheck && (
             <span className="uncertain-tag">Needs check</span>
           )}
-          <p className="classification-reason">{compactReason}</p>
+          <p className="classification-reason">
+            {assessment.personalized ? assessment.explanation : compactReason}
+          </p>
         </div>
-        <div className="decision-highlights" aria-label="At a glance">
-          {primaryDate && (
-            <DeadlineCard items={[primaryDate]} factIdPrefix={factIdPrefix} />
-          )}
-          {primaryBenefit && (
-            <BenefitCard items={[primaryBenefit]} factIdPrefix={factIdPrefix} />
-          )}
-          {nextAction && (
-            <a
-              className="next-action"
-              href={`#${factIdPrefix}-action-${nextAction.id}`}
+        {onEditProfile && (
+          <div className="profile-result-status">
+            <span>
+              {profile && hasPreferences(profile)
+                ? 'Profile priorities set'
+                : 'Profile priorities not set'}
+            </span>
+            <button
+              className="text-button"
+              type="button"
+              onClick={onEditProfile}
             >
-              <ArrowRight size={22} aria-hidden="true" />
-              <span>
-                <small>
-                  Next action
-                  {nextAction.participation === 'conditional'
-                    ? ' · conditional'
-                    : nextAction.participation === 'optional'
-                      ? ' · optional'
-                      : ''}
-                </small>
-                <strong>{nextAction.title}</strong>
-                {nextAction.condition && <span>{nextAction.condition}</span>}
-              </span>
-            </a>
-          )}
-        </div>
+              {profile && hasPreferences(profile)
+                ? 'Edit priorities'
+                : 'Add priorities'}
+            </button>
+          </div>
+        )}
+        {showHighlights && (
+          <div className="decision-highlights" aria-label="At a glance">
+            {primaryDate && (
+              <DeadlineCard items={[primaryDate]} factIdPrefix={factIdPrefix} />
+            )}
+            {primaryBenefit && (
+              <BenefitCard
+                items={[primaryBenefit]}
+                factIdPrefix={factIdPrefix}
+              />
+            )}
+            {nextAction && (
+              <a
+                className="next-action"
+                href={`#${factIdPrefix}-action-${nextAction.id}`}
+              >
+                <ArrowRight size={22} aria-hidden="true" />
+                <span>
+                  <small>
+                    Next action
+                    {nextAction.participation === 'conditional'
+                      ? ' · conditional'
+                      : nextAction.participation === 'optional'
+                        ? ' · optional'
+                        : ''}
+                  </small>
+                  <strong>{nextAction.title}</strong>
+                  {nextAction.condition && <span>{nextAction.condition}</span>}
+                </span>
+              </a>
+            )}
+          </div>
+        )}
         {analysis.warnings.length > 0 && (
           <DetailSection
             title="Before you proceed"
@@ -1901,6 +1961,26 @@ export function InstructionResult({
           onSelect={openTarget}
         />
         <ExtractedInformation analysis={analysis} factIdPrefix={factIdPrefix} />
+        {onFeedback && onSimilarFeedback && onEditProfile && (
+          <RelevanceFeedback
+            key={identity.key ?? factIdPrefix}
+            value={feedback}
+            disabled={!identity.key}
+            error={identity.error ?? profileError}
+            onChange={(value) => {
+              if (identity.key) onFeedback(identity.key, value);
+            }}
+            onSimilar={onSimilarFeedback}
+            onSettings={onEditProfile}
+            topics={[
+              ...new Set(
+                supportedRelevance(analysis)?.topics.map(
+                  (topic) => topic.category,
+                ) ?? [],
+              ),
+            ]}
+          />
+        )}
         {debugEnabled && <DebugPanel result={result} />}
         {source && (
           <SourceDialog

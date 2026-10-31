@@ -142,7 +142,13 @@ describe('notice upload and processing', () => {
     expect(
       screen.queryByRole('button', { name: 'Generate Instructions' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/profile/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Your priorities')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Anything else we should consider?'),
+    ).toHaveValue('');
+    expect(document.querySelector('.settings-profile')).not.toHaveAttribute(
+      'open',
+    );
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Extra large' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));

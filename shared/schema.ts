@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { quotationIssue, removeUnquotedYears } from './evidence.js';
+import { relevanceSchema } from './relevance.js';
 
 const text = z.string().min(1).max(1600).regex(/\S/, 'Text cannot be blank.');
 const shortText = z
@@ -223,8 +224,8 @@ export const prioritySignalSchema = z.strictObject({
 export type PrioritySignal = z.infer<typeof prioritySignalSchema>;
 
 // Schema order requests evidence and canonical facts before derived actions.
-// The field set is unchanged; older saved objects need no ordering migration.
-// All keys are required for strict Structured Outputs; absent sections use [] or null.
+// Relevance metadata is optional on older results; the model schema requires it.
+// Source facts remain independent of personal preferences.
 export const analysisSchema = z.strictObject({
   status: z.enum([
     'readable',
@@ -275,8 +276,12 @@ export const analysisSchema = z.strictObject({
   action_links: z.array(actionLinkSchema).max(90),
   priority_signals: z.array(prioritySignalSchema).max(120),
   summary: z.string().max(1000),
+  relevance: relevanceSchema.nullable().optional(),
 });
 export type Analysis = z.infer<typeof analysisSchema>;
+export const modelAnalysisSchema = analysisSchema.extend({
+  relevance: relevanceSchema.nullable(),
+});
 
 const publishedDebugSchema = z.strictObject({
   model: z.string(),
