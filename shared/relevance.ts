@@ -16,8 +16,17 @@ const evidence = {
   item_keys: z
     .array(z.string().regex(/^(fact|action):[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/))
     .min(1)
-    .max(20),
-  source_quote: z.string().min(1).max(1600),
+    .max(20)
+    .describe(
+      'Existing canonical fact:ID or action:ID keys. The following quote must occur verbatim in at least one of these referenced items.',
+    ),
+  source_quote: z
+    .string()
+    .min(1)
+    .max(1600)
+    .describe(
+      'Copy one complete passage from a referenced canonical item exactly. Do not concatenate separate facts or use a headline absent from the referenced quotations.',
+    ),
   certainty: z.enum(['confirmed', 'uncertain']),
   reason: z.string().min(1).max(1600).nullable(),
 };
@@ -49,7 +58,12 @@ export const relevanceSchema = z.strictObject({
       ...evidence,
     })
     .nullable(),
-  funding: z.strictObject(evidence).nullable(),
+  funding: z
+    .strictObject(evidence)
+    .nullable()
+    .describe(
+      'Evidence from canonical benefits for scholarship, grant, research budget, stipend or pay. Null for cashback, discounts, contest prizes, free goods or absent pay information.',
+    ),
 });
 export type SourceRelevance = z.infer<typeof relevanceSchema>;
 type Item = Fact | Deadline | ActionStep;
@@ -72,49 +86,90 @@ export function relevanceItems(analysis: Analysis): Map<string, Item> {
   ]);
 }
 const compact = (text: string) => text.replace(/\s+/gu, '');
+function isFundingBenefit(item: Fact): boolean {
+  return (
+    /\bfund(?:ing|ed|s)?\b|\bscholarships?\b|\bgrants?\b|\bstipends?\b|\bsalar(?:y|ies)\b|\bpaid\b|\bpay\b|\bfinancial (?:aid|support)\b|\bresearch (?:budget|support)\b|(?:\bKRW\b|\bUSD\b|₩|\$|€)\s*[\d,]|[\d,]+\s*(?:won|KRW|USD)\b/iu.test(
+      item.text,
+    ) &&
+    !/\bunpaid\b|\bno (?:funding|pay|salary|stipend)\b|\bnot (?:funded|paid)\b|\bwithout pay\b|\bfree admission\b|\bfree participation\b|\bcashback\b|\bcash back\b|\bpayback\b|\bdiscount\b|\bprizes?\b|\blottery\b|\bdraw(?:ing)?\b|\bgift (?:certificates?|cards?)\b|\bwinning entr(?:y|ies)\b|\b(?:best|excellence|grand) award\b/iu.test(
+      item.text,
+    ) &&
+    !/상금|페이백|캐시백|할인|추첨|상품권/u.test(item.source_quote)
+  );
+}
 export function supportedRelevance(analysis: Analysis) {
   const metadata = analysis.relevance;
   if (!metadata) return null;
   const items = relevanceItems(analysis);
-  function valid(
+  function evidenceIssue(
     claim: Pick<
       SourceRelevance['topics'][number],
       keyof typeof evidence
     > | null,
-  ): boolean {
+  ): string | null {
+    if (!claim) return null;
     if (
-      !claim ||
       !claim.source_quote.trim() ||
       claim.certainty !== 'confirmed' ||
       claim.reason !== null ||
       /\.{3}|…/u.test(claim.source_quote)
     )
-      return false;
+      return (
+        claim.reason ||
+        'The relevance claim is not supported by a confident, complete quotation.'
+      );
     const targets = claim.item_keys.map((key) => items.get(key));
-    return (
-      targets.every(
+    if (
+      !targets.length ||
+      !targets.every(
         (item) =>
           item && item.certainty === 'confirmed' && item.reason === null,
-      ) &&
-      targets.some((item) => {
-        const quotes =
-          item &&
-          ('source_quotes' in item ? item.source_quotes : [item.source_quote]);
-        return quotes?.some((quote) =>
-          compact(quote).includes(compact(claim.source_quote)),
-        );
-      })
-    );
+      )
+    )
+      return 'A referenced source fact or action is missing or uncertain.';
+    return targets.some((item) => {
+      const quotes =
+        item &&
+        ('source_quotes' in item ? item.source_quotes : [item.source_quote]);
+      return quotes?.some((quote) =>
+        compact(quote).includes(compact(claim.source_quote)),
+      );
+    })
+      ? null
+      : 'The quotation does not occur in any referenced source fact or action.';
   }
+  const issues: Array<{ field: string; reason: string }> = [];
+  function valid(claim: Parameters<typeof evidenceIssue>[0], field: string) {
+    const reason = evidenceIssue(claim);
+    if (reason) issues.push({ field, reason });
+    return Boolean(claim && !reason);
+  }
+  const topics = metadata.topics.filter((topic) =>
+    valid(
+      topic,
+      `Topic: ${categories.find((item) => item.id === topic.category)!.label}`,
+    ),
+  );
+  const opportunityValid = valid(metadata.opportunity, 'Participation');
   const audience = metadata.audience;
-  let audienceValid = valid(audience);
+  let audienceValid = valid(audience, 'Audience');
+  const audienceEvidenceValid = audienceValid;
   // A model tag alone cannot exclude a reader; check canonical eligibility too.
   const audienceText = analysis.eligibility
     .filter((item) => audience?.item_keys.includes(`fact:${item.id}`))
     .map((item) => item.text.toLocaleLowerCase('en'))
     .join(' ');
   if (audienceValid && audience?.restriction === 'only_listed_levels') {
-    const texts = audienceText;
+    // Ignore unrelated exclusions (for example duplicate funding), while keeping
+    // negations or prospective status in study-level statements conservative.
+    const texts = audienceText
+      .split(/(?<=[.;!?])\s+|\n+/u)
+      .filter((text) =>
+        /\bundergraduates?\b|\bmaster(?:s|’s|'s)?\b|\bdoctoral\b|\bph\.?d\b|\bgraduate students?\b|\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u.test(
+          text,
+        ),
+      )
+      .join(' ');
     const levels = new Set<string>();
     if (/\bundergraduates?\b/u.test(texts)) levels.add('undergraduate');
     if (/\bmaster(?:s|’s|'s)?\b/u.test(texts)) levels.add('masters');
@@ -128,7 +183,9 @@ export function supportedRelevance(analysis: Analysis) {
     )
       levels.add('not_student');
     audienceValid =
-      /\benrolled\b|\bcurrent(?:ly)?\b|\bonly\b|\brestricted\b/u.test(texts) &&
+      /\benrolled\b|\bcurrent(?:ly)?\b|\bonly\b|\brestricted\b|\bundergraduate students?\b/u.test(
+        texts,
+      ) &&
       levels.size > 0 &&
       levels.size === new Set(audience.levels).size &&
       audience.levels.every((level) => levels.has(level)) &&
@@ -147,21 +204,42 @@ export function supportedRelevance(analysis: Analysis) {
       /\banyone\b|\beveryone\b|\bopen to all\b|\bno eligibility restrictions\b/u.test(
         audienceText,
       ) && audience.levels.length === 0;
+  if (audienceEvidenceValid && !audienceValid)
+    issues.push({
+      field: 'Audience',
+      reason:
+        'The referenced eligibility wording does not confirm the stated study-level restriction.',
+    });
+  const fundingEvidenceValid = valid(metadata.funding, 'Funding or pay');
   const fundingValid =
-    valid(metadata.funding) &&
+    fundingEvidenceValid &&
     analysis.benefits.some(
       (item) =>
         metadata.funding?.item_keys.includes(`fact:${item.id}`) &&
-        /\bfund(?:ing|ed|s)?\b|\bscholarships?\b|\bgrants?\b|\bstipends?\b|\bsalar(?:y|ies)\b|\bpaid\b|\bpay\b|\bfinancial\b|(?:\bKRW\b|\bUSD\b|₩|\$|€)\s*[\d,]/iu.test(
-          item.text,
-        ) &&
-        !/\bunpaid\b|\bno (?:funding|pay|salary|stipend)\b|\bnot (?:funded|paid)\b|\bwithout pay\b|\bfree admission\b|\bfree participation\b/iu.test(
-          item.text,
-        ),
+        isFundingBenefit(item),
     );
+  if (fundingEvidenceValid && !fundingValid)
+    issues.push({
+      field: 'Funding or pay',
+      reason:
+        'The cited benefit does not establish funding or pay. Cashback, discounts and contest prizes do not qualify.',
+    });
+  // Reuse an already validated funding claim rather than trusting a separate
+  // topic list to repeat it. No new source content or audience claim is added.
+  if (fundingValid && !topics.some((topic) => topic.category === 'funding'))
+    topics.push({ category: 'funding', ...metadata.funding! });
+  if (
+    !topics.some((topic) => topic.category === 'funding') &&
+    analysis.benefits.some(isFundingBenefit)
+  )
+    issues.push({
+      field: 'Topic coverage',
+      reason:
+        'The source includes a funding benefit, but the verified topics do not cover funding. Topic coverage is incomplete.',
+    });
   return {
     topic_scope: metadata.topic_scope,
-    topics: metadata.topics.filter(valid),
+    topics,
     audience:
       audienceValid && audience
         ? {
@@ -173,13 +251,10 @@ export function supportedRelevance(analysis: Analysis) {
               ),
           }
         : null,
-    opportunity: valid(metadata.opportunity) ? metadata.opportunity : null,
+    opportunity: opportunityValid ? metadata.opportunity : null,
     funding: fundingValid ? metadata.funding : null,
-    incomplete:
-      metadata.topics.some((topic) => !valid(topic)) ||
-      Boolean(metadata.audience && !audienceValid) ||
-      Boolean(metadata.opportunity && !valid(metadata.opportunity)) ||
-      Boolean(metadata.funding && !fundingValid),
+    incomplete: issues.length > 0,
+    issues,
   };
 }
 
@@ -191,25 +266,44 @@ export function personalizeNotice(
 ): NoticePriority {
   if ((!profile || !hasPreferences(profile)) && !feedback) return base;
   const source = supportedRelevance(analysis);
-  const ruleVersion = 'personal-relevance-v1';
+  const ruleVersion = 'personal-relevance-v2';
+  const conditionalActions = analysis.action_flow.some(
+    (item) => item.participation === 'conditional',
+  );
+  const checks = [
+    ...new Set([
+      ...(profile?.unresolved ?? []),
+      ...(source?.issues.map((issue) => `${issue.field}: ${issue.reason}`) ??
+        []),
+      ...(conditionalActions
+        ? [
+            'Some steps apply after joining or selection. Your participation status has not been checked.',
+          ]
+        : []),
+    ]),
+  ];
   const decision = (
     level: PriorityDecision['level'],
     explanation: string,
     rule: string,
     needsCheck = base.needsCheck,
-  ): NoticePriority => ({
-    ...base,
-    level,
-    explanation,
-    rule,
-    needsCheck:
+  ): NoticePriority => {
+    const requiresCheck =
       needsCheck ||
       Boolean(source?.incomplete) ||
       source?.opportunity?.kind === 'mixed_or_unknown' ||
-      Boolean(profile?.unresolved.length),
-    ruleVersion,
-    personalized: true,
-  });
+      checks.length > 0;
+    return {
+      ...base,
+      level: level === 'skippable' && requiresCheck ? 'potential' : level,
+      explanation,
+      rule,
+      needsCheck: requiresCheck,
+      ruleVersion,
+      personalized: true,
+      checks,
+    };
+  };
   const obligation =
     Object.values(base.items).some((item) =>
       ['stated-obligation', 'stated-change'].includes(item.rule),
@@ -246,7 +340,8 @@ export function personalizeNotice(
     !source.incomplete &&
     source.topics.length > 0 &&
     source.topic_scope === 'whole_notice' &&
-    !profile?.unresolved.length,
+    !profile?.unresolved.length &&
+    !conditionalActions,
   );
   if (feedback === 'unsure')
     return decision(
@@ -261,14 +356,31 @@ export function personalizeNotice(
       `The notice is restricted to ${audience!.levels.map((level) => studyLevels.find((item) => item.id === level)!.label).join(' or ')}. Your study level is ${studyLevels.find((item) => item.id === profile!.study_level)!.label}; it does not match.`,
       'confirmed-audience-exclusion',
     );
-  if (feedback === 'less')
+  if (eligible === 'no')
     return decision(
       obligation ? base.level : 'potential',
+      'The stated study-level restriction does not match your profile. Other checks remain unresolved, so this is not classified as safe to skip.',
+      'audience-exclusion-needs-review',
+      true,
+    );
+  if (feedback === 'less') {
+    const withoutFeedback = personalizeNotice(analysis, base, profile);
+    if (withoutFeedback.level === 'skippable')
+      return {
+        ...withoutFeedback,
+        personalized: true,
+        ruleVersion,
+        explanation: `You marked this notice as less relevant. ${withoutFeedback.explanation}`,
+      };
+    return decision(
+      obligation ? withoutFeedback.level : 'potential',
       obligation
         ? 'Your feedback is saved. The source contains a requirement or consequential change, so it is not treated as safe to skip.'
         : 'You marked this notice as less relevant. It remains available; this does not change preferences for other notices.',
       'explicit-notice-feedback',
+      withoutFeedback.needsCheck,
     );
+  }
   if (!source)
     return decision(
       base.level,
@@ -279,7 +391,7 @@ export function personalizeNotice(
   const topics = new Set(source.topics.map((topic) => topic.category));
   let matched: Array<{
     preference: string;
-    label: string;
+    basis: string;
     category: Category | null;
     specific?: boolean;
   }> = [];
@@ -288,7 +400,7 @@ export function personalizeNotice(
     if (preference && preference !== 'unset')
       matched.push({
         preference,
-        label: categories.find((item) => item.id === category)!.label,
+        basis: `the category “${categories.find((item) => item.id === category)!.label}”`,
         category,
       });
   }
@@ -328,7 +440,23 @@ export function personalizeNotice(
       );
     matched.push({
       preference: goal.preference,
-      label: goal.label,
+      basis: [
+        ...(goal.category
+          ? [
+              `the category “${categories.find((item) => item.id === goal.category)!.label}”`,
+            ]
+          : []),
+        ...(goal.keywords.length
+          ? [
+              `source mentions of ${goal.keywords.map((word) => `“${word}”`).join(' and ')}`,
+            ]
+          : []),
+        ...(goal.requires_funding
+          ? [
+              'stated funding or pay (eligibility and payment conditions still apply)',
+            ]
+          : []),
+      ].join(', '),
       category: goal.category,
       specific: true,
     });
@@ -353,7 +481,7 @@ export function personalizeNotice(
     if (obligation)
       return decision(
         base.level,
-        `This matches “${positive.label}”. The notice also contains a source-stated requirement or change; check that it applies to you.`,
+        `Your preference checks matched ${positive.basis}. The source also states a requirement or change; check whether it applies to you.`,
         'profile-match-with-obligation',
         base.needsCheck || eligible === 'unknown',
       );
@@ -366,12 +494,12 @@ export function personalizeNotice(
     )
       return decision(
         'important',
-        `This matches your current priority “${positive.label}” and the source-supported audience criteria. It is an opportunity, not an obligation.`,
+        `Your priority checks matched ${positive.basis} and the stated audience criteria. It is an opportunity, not an obligation.`,
         'confirmed-priority-opportunity',
       );
     return decision(
       'potential',
-      `This matches “${positive.label}”. ${profile?.unresolved.length ? 'Some of your preferences are not automatically represented.' : eligible === 'unknown' ? 'Eligibility has not been fully established.' : 'You can review the details before deciding to participate.'}`,
+      `Your preference checks matched ${positive.basis}. ${profile?.unresolved.length ? 'Other preferences remain unchecked; this is a partial match.' : eligible === 'unknown' ? 'Eligibility has not been fully established.' : 'Other conditions in goal names have not been verified.'}`,
       'possible-profile-match',
       base.needsCheck ||
         eligible === 'unknown' ||
@@ -399,7 +527,7 @@ export function personalizeNotice(
   )
     return decision(
       'skippable',
-      `This optional notice covers ${[...topics].map((category) => categories.find((item) => item.id === category)!.label).join(' and ')}, which you marked as usually irrelevant. No stated obligation or unresolved important reading was found.`,
+      `This optional notice covers ${[...topics].map((category) => categories.find((item) => item.id === category)!.label).join(' and ')}, which you marked as usually irrelevant. The checked source contains no obligation, conditional follow-up action or unresolved reading.`,
       'explicitly-avoided-optional-topics',
     );
   if (matched.some((match) => match.preference === 'avoid') && !obligation)

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { demos } from '../../shared/fixtures';
+import { demos, fact } from '../../shared/fixtures';
 import { blankProfile } from '../../shared/profile';
 import { openNoticeDetails } from './noticeDetails';
 
@@ -7,6 +7,45 @@ async function openProfile(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('.settings-profile > summary').click();
 }
+
+test('preferred qualifications stay reviewable when the model calls them background', async ({
+  page,
+}) => {
+  const analysis = structuredClone(demos[0].analysis);
+  const qualification = fact(
+    'Preferred qualifications: Korean Certified Public Accountant license.',
+    '우대사항 한국공인회계사 자격증 소지자',
+  );
+  analysis.additional_information.push(qualification);
+  analysis.priority_signals.push({
+    kind: 'background',
+    fact_ids: [qualification.id],
+    action_ids: [],
+    source_quote: qualification.source_quote,
+    certainty: 'confirmed',
+    reason: null,
+  });
+  await page.route('**/api/demo/research', (route) =>
+    route.fulfill({ json: { analysis, debug: null, synthetic: true } }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await expect(page.locator('.notice-classification')).toContainText(
+    'Needs check',
+  );
+  await openNoticeDetails(page);
+  const decision = page.locator(
+    '[data-rule="substantive-background-conflict"]',
+  );
+  await expect(decision).toBeVisible();
+  await expect(decision).toContainText(qualification.text);
+  await expect(decision).toContainText('Check it before dismissing it');
+  await expect(
+    page
+      .locator('[data-priority="skippable"]')
+      .filter({ hasText: qualification.text }),
+  ).toHaveCount(0);
+});
 test('profile starts blank, manual drafts require Apply, and all fields wrap on phones', async ({
   page,
 }, info) => {
@@ -123,12 +162,93 @@ test('free text produces editable drafts and only confirmed goals reclassify the
     /importance-potential/,
   );
   await expect(page.locator('.classification-reason').first()).toContainText(
-    'Research funding',
+    'the category “Research opportunities”',
   );
   await expect(page.locator('.notice-classification')).toContainText(
     'Needs check',
   );
   expect(calls).toBe(1);
+});
+
+test('Less relevant preserves avoided-topic green through clearing and reload', async ({
+  page,
+}) => {
+  const profile = blankProfile();
+  profile.categories.research = 'avoid';
+  profile.categories.funding = 'avoid';
+  await page.addInitScript((value) => {
+    if (!localStorage.getItem('visnotice-profile-v1'))
+      localStorage.setItem(
+        'visnotice-profile-v1',
+        JSON.stringify({ version: 1, profile: value, feedback: [] }),
+      );
+  }, profile);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  const banner = page.locator('.notice-classification');
+  await expect(banner).toHaveClass(/importance-skippable/);
+  const less = page.getByRole('button', { name: 'Less relevant', exact: true });
+  await expect(less).toBeEnabled();
+  await less.click();
+  await expect(less).toHaveAttribute('aria-pressed', 'true');
+  await expect(banner).toHaveClass(/importance-skippable/);
+  await expect(banner).toContainText('less relevant');
+  await openNoticeDetails(page);
+  await expect(
+    page.getByRole('checkbox', { name: 'Research plan', exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await expect(less).toHaveAttribute('aria-pressed', 'true');
+  await expect(banner).toHaveClass(/importance-skippable/);
+  await page.getByRole('button', { name: 'Clear notice feedback' }).click();
+  await expect(banner).toHaveClass(/importance-skippable/);
+  expect(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem('visnotice-profile-v1')!).profile,
+    ),
+  ).toEqual(profile);
+});
+
+test('a partial preference match names checked parts and exposes unchecked city/time', async ({
+  page,
+}) => {
+  const profile = blankProfile();
+  profile.goals = [
+    {
+      label: 'Research in Daejeon after 6 pm',
+      category: 'research',
+      preference: 'priority',
+      keywords: [],
+      requires_funding: false,
+    },
+  ];
+  profile.unresolved = ['Daejeon and after 6 pm must be checked manually.'];
+  await page.addInitScript(
+    (value) =>
+      localStorage.setItem(
+        'visnotice-profile-v1',
+        JSON.stringify({ version: 1, profile: value, feedback: [] }),
+      ),
+    profile,
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  await expect(
+    page.locator('.classification-reason').first(),
+  ).not.toContainText('Daejeon');
+  await expect(page.locator('.notice-classification')).toContainText(
+    'partial match',
+  );
+  await page.locator('.classification-checks > summary').click();
+  await expect(page.locator('.classification-checks li')).toHaveText(
+    profile.unresolved,
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });
 test('confirmed audience exclusion changes overall relevance without losing source facts or checklist progress', async ({
   page,

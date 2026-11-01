@@ -1772,6 +1772,18 @@ export function InstructionResult({
           <p className="classification-reason">
             {assessment.personalized ? assessment.explanation : compactReason}
           </p>
+          {Boolean(assessment.checks?.length) && (
+            <details className="classification-checks">
+              <summary>
+                Checks still needed ({assessment.checks!.length})
+              </summary>
+              <ul>
+                {assessment.checks!.map((check) => (
+                  <li key={check}>{check}</li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
         {onEditProfile && (
           <div className="profile-result-status">

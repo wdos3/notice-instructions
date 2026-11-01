@@ -74,6 +74,16 @@ describe('source-based importance policy without a profile', () => {
     expect(result.explanation).toContain('No personal relevance judgment');
     expect(result.ruleVersion).toBe(priorityRuleVersion);
   });
+  it('keeps source-only background green while acknowledging Less relevant feedback', () => {
+    const { analysis } = backgroundNotice();
+    expect(classifyNotice(analysis, undefined, 'less')).toMatchObject({
+      level: 'skippable',
+      personalized: true,
+    });
+    expect(classifyNotice(analysis, undefined, 'less').explanation).toContain(
+      'less relevant',
+    );
+  });
 
   it('does not treat a step required only for applicants as a universal obligation', () => {
     const analysis = emptyNotice();
@@ -92,6 +102,34 @@ describe('source-based importance policy without a profile', () => {
       'eligibility have not been checked',
     );
   });
+  it.each([
+    [
+      'Preferred qualifications: Korean Certified Public Accountant license.',
+      '우대사항 한국공인회계사 자격증 소지자',
+    ],
+    [
+      'Additional credentials: CPA license.',
+      '우대사항 한국공인회계사 자격증 소지자',
+    ],
+    ['A transcript is required.', '성적증명서 필수'],
+    ['Contact the office by email.', '이메일 문의'],
+    ['Submit your form online.', '신청서 제출'],
+  ])(
+    'does not let a background tag hide a misplaced substantive fact: %s',
+    (text, quote) => {
+      const { analysis, item } = backgroundNotice();
+      Object.assign(item, { text, source_quote: quote });
+      analysis.priority_signals[0].source_quote = quote;
+      const result = classifyNotice(analysis);
+      expect(result.items[`fact:${item.id}`]).toMatchObject({
+        level: 'potential',
+        needsCheck: true,
+        rule: 'substantive-background-conflict',
+      });
+      expect(result.needsCheck).toBe(true);
+      expect(result.level).not.toBe('skippable');
+    },
+  );
 
   it.each(['obligation', 'consequential_change'] as const)(
     'promotes a supported %s and explains its audience scope',

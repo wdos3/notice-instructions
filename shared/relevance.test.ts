@@ -163,6 +163,41 @@ describe('confirmed profile rules', () => {
     expect(supportedRelevance(a)!.audience).toBeNull();
     expect(classifyNotice(a, profile).level).not.toBe('skippable');
   });
+  it('checks study-level propositions without unrelated duplicate-funding negations', () => {
+    const a = research();
+    a.eligibility[0].text =
+      'Currently enrolled undergraduate students; students on leave may participate but are excluded from funding. Duplicate participation is not allowed.';
+    const profile = blankProfile();
+    profile.study_level = 'masters';
+    expect(supportedRelevance(a)!.audience?.levels).toEqual(['undergraduate']);
+    expect(classifyNotice(a, profile).rule).toBe(
+      'confirmed-audience-exclusion',
+    );
+    profile.study_level = 'undergraduate';
+    profile.categories.research = 'priority';
+    expect(classifyNotice(a, profile).level).toBe('potential');
+    expect(classifyNotice(a, profile).explanation).toContain('Eligibility');
+  });
+  it('reports the exact metadata field withheld without relaxing quotation validation', () => {
+    const a = research();
+    a.relevance!.audience!.source_quote = 'An invented combined quote';
+    a.relevance!.topics[0].item_keys = ['fact:missing'];
+    const source = supportedRelevance(a)!;
+    expect(source.audience).toBeNull();
+    expect(source.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'Audience',
+          reason: expect.stringContaining('quotation does not occur'),
+        }),
+        expect.objectContaining({
+          field: 'Topic: Research opportunities',
+          reason: expect.stringContaining('missing or uncertain'),
+        }),
+      ]),
+    );
+    expect(source.incomplete).toBe(true);
+  });
   it('does not establish full eligibility when another eligibility fact was not represented', () => {
     const a = research();
     a.relevance!.audience!.other_conditions = false;
@@ -181,6 +216,81 @@ describe('confirmed profile rules', () => {
       level: 'skippable',
       rule: 'explicitly-avoided-optional-topics',
     });
+  });
+  it.each([true, false])(
+    'cannot dismiss unavoided funding omitted from topics (funding metadata %s)',
+    (metadataPresent) => {
+      const a = research(),
+        profile = blankProfile();
+      a.relevance!.topics = a.relevance!.topics.filter(
+        (topic) => topic.category !== 'funding',
+      );
+      if (!metadataPresent) a.relevance!.funding = null;
+      profile.categories.research = 'avoid';
+      expect(classifyNotice(a, profile)).toMatchObject({
+        level: 'potential',
+        needsCheck: true,
+      });
+      if (metadataPresent)
+        expect(
+          supportedRelevance(a)!.topics.map((topic) => topic.category),
+        ).toContain('funding');
+      else
+        expect(supportedRelevance(a)!.issues).toContainEqual(
+          expect.objectContaining({ field: 'Topic coverage' }),
+        );
+    },
+  );
+  it('Less relevant preserves an independently justified avoided-topic green', () => {
+    const a = research(),
+      profile = blankProfile();
+    profile.categories.research = 'avoid';
+    profile.categories.funding = 'avoid';
+    const before = structuredClone(a);
+    const green = classifyNotice(a, profile);
+    expect(green.level).toBe('skippable');
+    expect(classifyNotice(a, profile, 'less')).toMatchObject({
+      level: 'skippable',
+      rule: green.rule,
+      needsCheck: false,
+    });
+    expect(classifyNotice(a, profile, 'less').explanation).toContain(
+      green.explanation,
+    );
+    expect(classifyNotice(a, profile)).toEqual(green);
+    expect(a).toEqual(before);
+  });
+  it('does not describe optional participation as free of conditional follow-up duties', () => {
+    const a = research(),
+      profile = blankProfile();
+    profile.categories.research = 'avoid';
+    profile.categories.funding = 'avoid';
+    a.action_flow[0].participation = 'conditional';
+    a.action_flow[0].condition = 'To receive the second installment';
+    const result = classifyNotice(a, profile);
+    expect(result.level).toBe('potential');
+    expect(result.needsCheck).toBe(true);
+    expect(result.checks).toContain(
+      'Some steps apply after joining or selection. Your participation status has not been checked.',
+    );
+    expect(result.explanation).not.toContain('No stated obligation');
+    expect(classifyNotice(a, profile, 'less').level).toBe('potential');
+  });
+  it('acknowledges a known study-level mismatch even when conditional duties block green', () => {
+    const a = research(),
+      profile = blankProfile();
+    profile.study_level = 'masters';
+    a.action_flow[0].participation = 'conditional';
+    a.action_flow[0].condition = 'To receive a later installment';
+    expect(classifyNotice(a, profile)).toMatchObject({
+      level: 'potential',
+      needsCheck: true,
+      rule: 'audience-exclusion-needs-review',
+    });
+    expect(classifyNotice(a, profile).explanation).toContain(
+      'does not match your profile',
+    );
+    expect(classifyNotice(a, profile, 'less').level).toBe('potential');
   });
   it.each(['partial_or_unknown', 'whole_notice'] as const)(
     'uses source topic coverage %s without guessing omitted topics',
@@ -313,6 +423,90 @@ describe('confirmed profile rules', () => {
       level: 'potential',
       needsCheck: true,
     });
+  });
+  it('explains the checked parts without claiming an unchecked city or time matched', () => {
+    const a = research(),
+      profile = blankProfile();
+    profile.goals = [
+      {
+        label: 'Research in Daejeon after 6 pm',
+        category: 'research',
+        preference: 'priority',
+        keywords: [],
+        requires_funding: false,
+      },
+    ];
+    profile.unresolved = ['Daejeon and after 6 pm must be checked manually.'];
+    const result = classifyNotice(a, profile);
+    expect(result).toMatchObject({
+      level: 'potential',
+      needsCheck: true,
+      checks: profile.unresolved,
+    });
+    expect(result.explanation).toContain(
+      'the category “Research opportunities”',
+    );
+    expect(result.explanation).toContain('partial match');
+    expect(result.explanation).not.toMatch(/Daejeon|6 pm/);
+    profile.unresolved = [];
+    expect(classifyNotice(a, profile).explanation).not.toContain(
+      profile.goals[0].label,
+    );
+  });
+  it.each([
+    '5% cashback up to 50,000 won',
+    '5% cashback up to KRW 50,000',
+    'Contest prize: KRW 1,000,000',
+    'Cash prize of 1,000,000 won',
+    'Best Award: one winning entry receives KRW 1,000,000',
+    'A draw for a KRW 5,000 gift certificate.',
+  ])('does not match paid research from %s', (text) => {
+    const a = research(),
+      profile = blankProfile();
+    a.benefits[0].text = text;
+    profile.goals = [
+      {
+        label: 'Paid research',
+        category: 'research',
+        preference: 'priority',
+        keywords: [],
+        requires_funding: true,
+      },
+    ];
+    expect(supportedRelevance(a)!.funding).toBeNull();
+    expect(classifyNotice(a, profile).rule).not.toBe('possible-profile-match');
+  });
+  it.each(['Research grant: KRW 300,000', 'Research grant: 300,000 won'])(
+    'recognizes the same funding semantics regardless of currency wording: %s',
+    (text) => {
+      const a = research();
+      a.benefits[0].text = text;
+      expect(supportedRelevance(a)!.funding).not.toBeNull();
+    },
+  );
+  it('checks Korean prize evidence even when English wording only says a payment', () => {
+    const a = research();
+    a.benefits[0].source_quote = '상금 팀 100만원';
+    a.benefits[0].text = 'Team payment: KRW 1,000,000';
+    a.relevance!.funding!.source_quote = a.benefits[0].source_quote;
+    expect(supportedRelevance(a)!.funding).toBeNull();
+    expect(supportedRelevance(a)!.issues).toContainEqual(
+      expect.objectContaining({ field: 'Funding or pay' }),
+    );
+  });
+  it('does not flag topic coverage as missing funding for a gift-certificate draw', () => {
+    const a = research();
+    a.relevance!.topics = a.relevance!.topics.filter(
+      (topic) => topic.category !== 'funding',
+    );
+    a.relevance!.funding = null;
+    a.benefits[0].text =
+      'A KRW 5,000 Seoul Love Gift Certificate through a draw after completing a survey.';
+    a.benefits[0].source_quote = '추첨을 통해 서울사랑상품권 5천원 증정';
+    a.relevance!.topics[0].source_quote = a.benefits[0].source_quote;
+    expect(supportedRelevance(a)!.issues).not.toContainEqual(
+      expect.objectContaining({ field: 'Topic coverage' }),
+    );
   });
   it('does not use a keyword mention to establish that a whole topic can be skipped', () => {
     const a = research();

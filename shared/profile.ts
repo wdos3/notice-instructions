@@ -37,7 +37,17 @@ export const goalSchema = z.strictObject({
 export type Goal = z.infer<typeof goalSchema>;
 export const interpretationSchema = z.strictObject({
   suggestions: z
-    .array(goalSchema.extend({ source_text: z.string().min(1).max(1000) }))
+    .array(
+      goalSchema.extend({
+        source_text: z
+          .string()
+          .min(1)
+          .max(1000)
+          .describe(
+            'Exact contiguous substring copied from the user note, preserving original spelling and punctuation. Do not paraphrase or combine phrases.',
+          ),
+      }),
+    )
     .max(8),
   unresolved: z.array(z.string().min(1).max(240)).max(8),
 });

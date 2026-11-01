@@ -19,9 +19,10 @@ export interface NoticePriority extends PriorityDecision {
   items: Record<string, PriorityDecision>;
   ruleVersion: string;
   personalized?: boolean;
+  checks?: string[];
 }
 
-export const priorityRuleVersion = 'notice-evidence-v1';
+export const priorityRuleVersion = 'notice-evidence-v2';
 
 type PriorityItem = Fact | Deadline | ActionStep;
 type ItemEntry = {
@@ -124,6 +125,27 @@ function classifyItem(
       rule: 'critical-detail',
     };
   const needsCheck = matching.some((signal) => !valid.includes(signal));
+  const backgroundClaim = valid.some((signal) => signal.kind === 'background');
+  const wording = 'text' in entry.item ? entry.item.text : '';
+  if (
+    entry.backgroundAllowed &&
+    backgroundClaim &&
+    (('stage' in entry.item && entry.item.stage !== null) ||
+      /\beligibil\w*\b|\bqualifications?\b|\bpreferred\b|\brequire(?:d|ments?)\b|\bapplicants?\b|\bapply\b|\bdocuments?\b|\bsubmit\b|\battendance\b|\bfees?\b|\bfunding\b|\bscholarships?\b|\bdeadline\b|\bcontact\b|\bphone\b|\bemail\b|\bmust\b|\bprohibit\w*\b/iu.test(
+        wording,
+      ) ||
+      ('source_quote' in entry.item &&
+        /우대사항|지원자격|신청자격|응모자격|제출서류|필수|금지/u.test(
+          entry.item.source_quote,
+        )))
+  )
+    return {
+      level: 'potential',
+      explanation:
+        'This contains a qualification, condition or action detail despite its background label. Check it before dismissing it.',
+      needsCheck: true,
+      rule: 'substantive-background-conflict',
+    };
   if (
     entry.backgroundAllowed &&
     !needsCheck &&

@@ -255,7 +255,7 @@ export const analysisSchema = z.strictObject({
     'Read mandatory form-entry and small-print rules. Include every explicitly required application field, even when it is not a document. Also preserve source-listed assessment subjects and interview subtypes in stage-specific records; the main stage heading does not replace its subcaptions. Preserve source-stated alternatives.',
   ),
   documents_required: facts.describe(
-    'One record per distinct named document, including documents printed together on a single line. Each quotation copies the full printed document line with its stated stage; repeated identical quotations are correct. Preserve each literal name and stage; never merge a checklist into one paragraph.',
+    'One record per distinct named document, including documents printed together on a single line. Each text names ONLY that document and its stage/condition, not the whole list before repeating other documents. Each quotation copies the full printed document line with its stated stage; repeated identical quotations are correct. Submission methods are actions, not documents. Preserve each literal name and stage; never merge a checklist into one paragraph.',
   ),
   benefits: facts,
   warnings: facts,

@@ -22,6 +22,63 @@ import {
 } from './components/Instructions';
 import { safeContactLink } from './contact';
 import { classifyNotice } from '../shared/priority';
+import { blankProfile } from '../shared/profile';
+
+describe('personal relevance explanation checks', () => {
+  it('shows unresolved preference constraints separately from the matched category', () => {
+    const profile = blankProfile();
+    profile.goals = [
+      {
+        label: 'Research in Daejeon after 6 pm',
+        category: 'research',
+        preference: 'priority',
+        keywords: [],
+        requires_funding: false,
+      },
+    ];
+    profile.unresolved = ['Daejeon and after 6 pm need manual review.'];
+    render(
+      <InstructionResult
+        result={{ analysis: demos[0].analysis, debug: null, synthetic: true }}
+        profile={profile}
+        debugEnabled={false}
+      />,
+    );
+    const banner = screen.getByRole('note', { name: 'Notice importance' });
+    expect(banner).toHaveTextContent('partial match');
+    expect(
+      banner.querySelector('.classification-reason'),
+    ).not.toHaveTextContent('Daejeon');
+    expect(banner.querySelector('summary')).toHaveTextContent(
+      'Checks still needed (1)',
+    );
+    banner.querySelector('details')!.open = true;
+    expect(within(banner).getByText(profile.unresolved[0])).toBeVisible();
+  });
+  it('makes the specific failed source evidence check available beside the level', () => {
+    const result = {
+        analysis: structuredClone(demos[0].analysis),
+        debug: null,
+        synthetic: true,
+      },
+      profile = blankProfile();
+    profile.categories.research = 'priority';
+    result.analysis.relevance!.topics[0].source_quote =
+      'An unsupported headline';
+    render(
+      <InstructionResult
+        result={result}
+        profile={profile}
+        debugEnabled={false}
+      />,
+    );
+    const banner = screen.getByRole('note', { name: 'Notice importance' });
+    expect(banner).toHaveTextContent('Needs check');
+    expect(banner.querySelector('li')).toHaveTextContent(
+      'Topic: Research opportunities: The quotation does not occur',
+    );
+  });
+});
 
 function expandNoticeDetails() {
   document

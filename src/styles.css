@@ -2637,6 +2637,21 @@ mark[data-numeric-value] {
 .notice-classification > p {
   margin-top: 10px;
 }
+.classification-checks {
+  margin-top: 12px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.classification-checks > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.classification-checks ul {
+  padding-left: 20px;
+}
+.classification-checks li + li {
+  margin-top: 6px;
+}
 .classification-scope {
   font-size: 0.875rem;
   color: var(--muted);
