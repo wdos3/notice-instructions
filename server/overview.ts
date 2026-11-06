@@ -153,12 +153,21 @@ export function createOverviewReader(
         'This overview was cancelled.',
         499,
       );
-    if (response.status !== 'completed')
+    if (response.status !== 'completed') {
+      const details =
+        response.incomplete_details &&
+        typeof response.incomplete_details === 'object'
+          ? response.incomplete_details
+          : {};
+      const reason = 'reason' in details ? details.reason : undefined;
       throw new AppError(
-        'INCOMPLETE_RESPONSE',
-        'The short reading did not finish. Retry this notice when ready; full analysis was not started.',
+        reason === 'max_output_tokens' ? 'OUTPUT_LIMIT' : 'INCOMPLETE_RESPONSE',
+        reason === 'max_output_tokens'
+          ? 'The short reading exceeded its result limit. Ask the developer to check the overview model, effort and output settings.'
+          : 'The short reading did not finish. Retry this notice when ready; full analysis was not started.',
         502,
       );
+    }
     let overview;
     try {
       overview = normalizeOverview(response.output_parsed);

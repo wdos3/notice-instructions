@@ -87,6 +87,38 @@ afterEach(() => {
 });
 
 describe('multiple-notice inbox', () => {
+  it('keeps full reading an explicit cached option when a quick overview fails', async () => {
+    vi.mocked(readOverview).mockRejectedValue(
+      new Error('The short reading did not finish'),
+    );
+    const p = props();
+    render(<NoticeInbox {...p} />);
+    await add(['hard.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    const fallback = await screen.findByRole('button', {
+      name: 'Read full notice',
+    });
+    expect(analyzeImage).not.toHaveBeenCalled();
+    fireEvent.click(fallback);
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledOnce());
+    expect(analyzeImage).toHaveBeenCalledOnce();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open full instructions' }),
+    );
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledTimes(2));
+    expect(analyzeImage).toHaveBeenCalledOnce();
+  });
+  it('explains an early drop while settings are loading instead of silently losing it', () => {
+    const view = render(<NoticeInbox {...props()} config={null} />);
+    expect(screen.getByLabelText('Upload notice image')).toBeDisabled();
+    fireEvent.drop(view.container.querySelector('.drop-zone')!, {
+      dataTransfer: { files: [file('early.png')] },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Upload settings are still loading',
+    );
+    expect(readOverview).not.toHaveBeenCalled();
+  });
   it('uses an available slot for requested details without waiting for an unrelated overview', async () => {
     const pending: Array<(value: OverviewResult) => void> = [];
     vi.mocked(readOverview).mockImplementation(

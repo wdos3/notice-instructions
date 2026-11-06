@@ -320,6 +320,7 @@ export function NoticeInbox({
         ref={input}
         className="visually-hidden"
         type="file"
+        disabled={!config}
         multiple
         accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
         aria-label="Upload notice image"
@@ -414,19 +415,25 @@ export function NoticeInbox({
                     }
                   />
                   <div>
-                    <strong>{entry.file.name}</strong>
+                    <strong>
+                      {entry.result && !entry.overview
+                        ? entry.result.analysis.document.title_english
+                        : entry.file.name}
+                    </strong>
                     <span>
-                      {entry.state === 'ready'
-                        ? 'Overview ready'
-                        : entry.state === 'reading'
-                          ? 'Reading overview…'
-                          : entry.state === 'queued'
-                            ? 'Waiting'
-                            : entry.state === 'failed'
-                              ? 'Could not read'
-                              : entry.state === 'cancelled'
-                                ? 'Cancelled'
-                                : 'Image ready'}
+                      {entry.result && !entry.overview
+                        ? 'Full reading ready'
+                        : entry.state === 'ready'
+                          ? 'Overview ready'
+                          : entry.state === 'reading'
+                            ? 'Reading overview…'
+                            : entry.state === 'queued'
+                              ? 'Waiting'
+                              : entry.state === 'failed'
+                                ? 'Could not read'
+                                : entry.state === 'cancelled'
+                                  ? 'Cancelled'
+                                  : 'Image ready'}
                     </span>
                     {entry.error && !entry.overview && (
                       <p role="alert">{entry.error}</p>
@@ -444,7 +451,7 @@ export function NoticeInbox({
                           Adjust photo
                         </button>
                       )}
-                      {entry.state === 'failed' && (
+                      {entry.state === 'failed' && !entry.result && (
                         <button
                           type="button"
                           className="text-button"
@@ -452,6 +459,20 @@ export function NoticeInbox({
                           onClick={() => retry(entry.id)}
                         >
                           Retry overview
+                        </button>
+                      )}
+                      {entry.state === 'failed' && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={
+                            Boolean(detailId) || (!entry.result && disabled)
+                          }
+                          onClick={() => void open(entry)}
+                        >
+                          {entry.result
+                            ? 'Open full instructions'
+                            : 'Read full notice'}
                         </button>
                       )}
                       <button
@@ -464,6 +485,19 @@ export function NoticeInbox({
                         Remove
                       </button>
                     </div>
+                    {detailId === entry.id && !entry.overview && (
+                      <div className="processing-state" role="status">
+                        <LoaderCircle className="spin" size={20} />
+                        <span>Preparing full instructions…</span>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={cancelDetails}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                     {entry.adjusted && (
                       <p className="photo-tip">
                         Adjusted copy for analysis. Saving keeps the original

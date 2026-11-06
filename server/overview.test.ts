@@ -33,6 +33,24 @@ const response = () => ({
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
+  it('identifies a provider output limit without blaming the photograph or starting full analysis', async () => {
+    const parse = vi.fn().mockResolvedValue({
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+    });
+    await expect(
+      createOverviewReader(config, { parse })(
+        await image(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      code: 'OUTPUT_LIMIT',
+      message: expect.stringContaining(
+        'overview model, effort and output settings',
+      ),
+    });
+    expect(parse).toHaveBeenCalledOnce();
+  });
   it('keeps overview and detail minute limits separate while sharing guarded paid work', async () => {
     const settings = loadConfig({
       OPENAI_API_KEY: 'fake',

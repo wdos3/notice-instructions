@@ -81,6 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const reasoningEffort = effort
     ? reasoningEffortSchema.parse(effort)
     : undefined;
+  const overviewModel = env.OPENAI_OVERVIEW_MODEL?.trim() || model;
   const tier = env.OPENAI_SERVICE_TIER?.trim();
   const serviceTier = tier
     ? z.enum(['auto', 'default', 'fast', 'flex', 'priority']).parse(tier)
@@ -160,12 +161,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     model,
     reasoningEffort,
     overview: {
-      model: env.OPENAI_OVERVIEW_MODEL?.trim() || model,
+      model: overviewModel,
       reasoningEffort: env.OPENAI_OVERVIEW_REASONING_EFFORT?.trim()
         ? reasoningEffortSchema.parse(
             env.OPENAI_OVERVIEW_REASONING_EFFORT.trim(),
           )
-        : reasoningEffort,
+        : overviewModel === model
+          ? reasoningEffort
+          : undefined,
       timeoutMs: positiveInteger(
         env.OPENAI_OVERVIEW_TIMEOUT_MS,
         25000,

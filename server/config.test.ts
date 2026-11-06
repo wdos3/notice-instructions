@@ -17,6 +17,13 @@ describe('server configuration', () => {
     expect(
       loadConfig({
         OPENAI_MODEL: 'model-a',
+        OPENAI_REASONING_EFFORT: 'low',
+        OPENAI_OVERVIEW_MODEL: 'other-model',
+      }).overview.reasoningEffort,
+    ).toBeUndefined();
+    expect(
+      loadConfig({
+        OPENAI_MODEL: 'model-a',
         OPENAI_OVERVIEW_MODEL: 'model-b',
         OPENAI_OVERVIEW_REASONING_EFFORT: 'none',
         OPENAI_OVERVIEW_TIMEOUT_MS: '18000',

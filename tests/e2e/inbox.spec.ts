@@ -64,6 +64,9 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
   const names = ['event', 'scholarship', 'research', 'uncertain'];
   const files = await Promise.all(
     names.map(async (name, index) => ({
@@ -154,6 +157,9 @@ test('a broken image in a selection does not prevent a valid neighbor from being
   page,
 }) => {
   await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
   const good = await sharp({
     create: { width: 300, height: 450, channels: 3, background: 'white' },
   })

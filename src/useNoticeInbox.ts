@@ -153,7 +153,13 @@ export function useNoticeInbox({
   ]);
 
   const addFiles = (files: File[]) => {
-    if (!config) return;
+    if (!files.length) return;
+    if (!config) {
+      setError(
+        'Upload settings are still loading. Choose your photos once Upload Image is ready.',
+      );
+      return;
+    }
     addCount.current += 1;
     setAdding(true);
     addChain.current = addChain.current
