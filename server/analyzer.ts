@@ -13,6 +13,7 @@ import { calculateCost, readUsage } from './cost.js';
 import { AppError, providerError } from './errors.js';
 import { createDetailViews, type ValidatedImage } from './image.js';
 import { loadInstructions } from './instructions.js';
+import { isSupportedLanguage } from './languages.js';
 
 export interface ProviderRequest {
   model: string;
@@ -290,8 +291,10 @@ export function createDocumentAnalyzer(
       );
     }
     if (
-      analysis.language.detected !== null &&
-      !config.supportedLanguages.includes(analysis.language.detected)
+      !isSupportedLanguage(
+        analysis.language.detected,
+        config.supportedLanguages,
+      )
     ) {
       throw new AppError(
         'UNSUPPORTED_LANGUAGE',

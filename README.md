@@ -95,7 +95,7 @@ The implementation uses the current official JavaScript SDK, Responses API image
 | `OPENAI_IMAGE_DETAIL`                  | `auto`      | API image detail: `auto`, `low`, `high`, or `original`; use only settings supported by the selected model.                                     |
 | `OPENAI_TIMEOUT_MS`                    | `90000`     | Timeout per model request.                                                                                                                     |
 | `OPENAI_MAX_OUTPUT_TOKENS`             | `10000`     | Output-token limit; an incomplete response is rejected.                                                                                        |
-| `SUPPORTED_DOCUMENT_LANGUAGES`         | `ko,en`     | Comma-separated supported source-language codes. Output stays English.                                                                         |
+| `SUPPORTED_DOCUMENT_LANGUAGES`         | `ko,en`     | Comma-separated supported source-language codes. Korean/English mixtures are supported by default. Output stays English.                       |
 | `MAX_IMAGE_BYTES`                      | `26214400`  | Maximum source-file size accepted by the UI and server: 25 MiB. The browser prepares files above the separate 4,000,000-byte transport target. |
 | `MAX_IMAGE_PIXELS`                     | `60000000`  | Maximum decoded width × height: 60 megapixels.                                                                                                 |
 | `RATE_LIMIT_WINDOW_MS`                 | `60000`     | Analysis rate-limit window.                                                                                                                    |

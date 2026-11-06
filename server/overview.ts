@@ -13,6 +13,7 @@ import type { AnalysisProvider } from './analyzer.js';
 import type { ValidatedImage } from './image.js';
 import { AppError, providerError } from './errors.js';
 import { calculateCost, readUsage } from './cost.js';
+import { isSupportedLanguage } from './languages.js';
 
 export type OverviewReader = (
   image: ValidatedImage,
@@ -188,10 +189,7 @@ export function createOverviewReader(
           'We could not read a notice in this photo. Try another image.',
         422,
       );
-    if (
-      overview.language &&
-      !config.supportedLanguages.includes(overview.language)
-    )
+    if (!isSupportedLanguage(overview.language, config.supportedLanguages))
       throw new AppError(
         'UNSUPPORTED_LANGUAGE',
         'This notice uses a language that is not enabled.',

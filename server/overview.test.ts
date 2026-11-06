@@ -33,6 +33,32 @@ const response = () => ({
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
+  it.each(['ko,en', 'ko/en', ' KO '])(
+    'accepts readable supported-language labels %j without another API call',
+    async (language) => {
+      const value = response();
+      value.output_parsed.language = language;
+      const parse = vi.fn().mockResolvedValue(value);
+      const result = await createOverviewReader(config, { parse })(
+        await image(),
+        new AbortController().signal,
+      );
+      expect(result.result.overview.language).toBe(language);
+      expect(parse).toHaveBeenCalledOnce();
+    },
+  );
+  it('rejects a mixed label containing a disabled language', async () => {
+    const value = response();
+    value.output_parsed.language = 'ko,ja';
+    const parse = vi.fn().mockResolvedValue(value);
+    await expect(
+      createOverviewReader(config, { parse })(
+        await image(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE' });
+    expect(parse).toHaveBeenCalledOnce();
+  });
   it('identifies a provider output limit without blaming the photograph or starting full analysis', async () => {
     const parse = vi.fn().mockResolvedValue({
       status: 'incomplete',

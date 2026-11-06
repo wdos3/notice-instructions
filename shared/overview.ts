@@ -32,7 +32,13 @@ export const overviewSchema = z.strictObject({
     'unsupported_language',
     'unreadable',
   ]),
-  language: z.string().max(12).nullable(),
+  language: z
+    .string()
+    .max(12)
+    .nullable()
+    .describe(
+      'One dominant source-language code, e.g. ko for Korean with English terms. Never a combined label like ko,en or mixed. Null only if undetectable.',
+    ),
   title: z.string().trim().min(1).max(180),
   points: z
     .array(

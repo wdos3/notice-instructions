@@ -249,7 +249,11 @@ export const analysisSchema = z.strictObject({
     document_type: shortText,
   }),
   language: z.strictObject({
-    detected: shortText.nullable(),
+    detected: shortText
+      .nullable()
+      .describe(
+        'One dominant source-language code, e.g. ko for Korean with English terms. Never a combined label like ko,en or mixed. Null only if undetectable.',
+      ),
     output: z.literal('en'),
   }),
   quality: z.strictObject({

@@ -660,19 +660,38 @@ describe('server-side direct image analysis', () => {
       ).rejects.toMatchObject({ code, status: 422 });
     },
   );
-  it('rejects an unsupported detected language even if a model marks it readable', async () => {
-    await expect(
-      createDocumentAnalyzer(config, {
-        parse: async () => ({
-          ...validResponse(),
-          output_parsed: {
-            ...demos[0].analysis,
-            language: { detected: 'fr', output: 'en' },
-          },
-        }),
-      })(image, 'model-a'),
-    ).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE' });
-  });
+  it.each(['ko,en', 'ko/en', ' KO '])(
+    'accepts supported source-language labels %j in full readings',
+    async (detected) => {
+      const analysis = structuredClone(demos[0].analysis);
+      analysis.language.detected = detected;
+      const parse = vi
+        .fn()
+        .mockResolvedValue({ ...validResponse(), output_parsed: analysis });
+      const result = await createDocumentAnalyzer(config, { parse })(
+        image,
+        'model-a',
+      );
+      expect(result.analysis.language.detected).toBe(detected);
+      expect(parse).toHaveBeenCalledOnce();
+    },
+  );
+  it.each(['fr', 'ko,ja'])(
+    'rejects unsupported detected language %j even if a model marks it readable',
+    async (detected) => {
+      await expect(
+        createDocumentAnalyzer(config, {
+          parse: async () => ({
+            ...validResponse(),
+            output_parsed: {
+              ...demos[0].analysis,
+              language: { detected, output: 'en' },
+            },
+          }),
+        })(image, 'model-a'),
+      ).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE' });
+    },
+  );
   it.each(['readable', 'low_quality', 'unreadable'] as const)(
     'preserves reliable partial content with %s status despite a coarse unreadable score',
     async (status) => {
