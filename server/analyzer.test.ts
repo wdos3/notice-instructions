@@ -127,6 +127,30 @@ describe('server-side direct image analysis', () => {
     });
     expect(result.analysis.action_links).toEqual(analysis.action_links);
   });
+  it('accepts source-stated month ranges without changing their precision', async () => {
+    const response = validResponse();
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.deadlines[0].display_text = 'October–November';
+    analysis.deadlines[0].source_quote = '10월~11월 중';
+    analysis.deadlines[0].calendar = {
+      kind: 'range',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 11, day: null },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    response.output_parsed = analysis;
+    const parse = vi.fn().mockResolvedValue(response);
+    const result = await createDocumentAnalyzer(config, { parse })(
+      image,
+      'model-a',
+    );
+    expect(result.analysis.deadlines[0]).toEqual(analysis.deadlines[0]);
+    expect(result.debug?.schema_validation).toBe('valid');
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
   it('sends the unchanged full phone photo and four detail views in one configured-model request', async () => {
     const bytes = await sharp({
       create: { width: 2400, height: 1200, channels: 3, background: '#ddd' },

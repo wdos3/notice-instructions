@@ -606,10 +606,145 @@ describe('typed dates and numeric constraints', () => {
       const input = structuredClone(demos[0].analysis);
       input.deadlines[0].calendar = {
         kind,
-        dates: [
-          { year: null, month: 10, day: null },
-          { year: null, month: 11, day: null },
-        ],
+        dates:
+          kind === 'range' || kind === 'alternatives'
+            ? [{ year: null, month: 10, day: 15 }]
+            : [
+                { year: null, month: 10, day: null },
+                { year: null, month: 11, day: null },
+              ],
+        time_text: null,
+        tentative: false,
+      };
+      expect(() => normalizeAnalysis(input)).toThrow();
+    },
+  );
+  it.each([
+    {
+      kind: 'range',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 11, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: null, month: 12, day: null },
+        { year: null, month: 1, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 12, day: null },
+        { year: 2027, month: 1, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 10, day: 15 },
+        { year: 2026, month: 10, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 10, day: null },
+        { year: 2026, month: 10, day: 15 },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 10, day: 15 },
+        { year: 2026, month: 11, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: null, month: 12, day: 15 },
+        { year: 2027, month: 1, day: null },
+      ],
+    },
+    {
+      kind: 'alternatives',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 11, day: null },
+      ],
+    },
+    {
+      kind: 'alternatives',
+      dates: [
+        { year: null, month: 10, day: 15 },
+        { year: null, month: 11, day: null },
+      ],
+    },
+  ] as const)('preserves independent source date precision: %j', (calendar) => {
+    const input = structuredClone(demos[0].analysis);
+    const date = input.deadlines[0];
+    date.source_quote =
+      '2026년 10월 15일~10월, 10월~11월 또는 2026년 12월~2027년 1월';
+    date.display_text =
+      'Source-stated dates; no missing days or years supplied.';
+    date.calendar = {
+      ...calendar,
+      dates: calendar.dates.map((value) => ({ ...value })),
+      time_text: null,
+      tentative: true,
+    };
+    const before = structuredClone(input);
+    const result = normalizeAnalysis(input);
+    expect(result.deadlines[0]).toEqual(date);
+    expect(normalizeAnalysis(result)).toEqual(result);
+    expect(
+      parseSavedResult({ analysis: result, debug: null, synthetic: false })
+        .analysis,
+    ).toEqual(result);
+    expect(input).toEqual(before);
+  });
+  it.each([
+    { kind: 'single', dates: [{ year: null, month: 10, day: null }] },
+    { kind: 'month', dates: [{ year: null, month: 10, day: 15 }] },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2027, month: 1, day: null },
+        { year: 2026, month: 12, day: null },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 11, day: null },
+        { year: 2026, month: 10, day: 15 },
+      ],
+    },
+    {
+      kind: 'range',
+      dates: [
+        { year: 2026, month: 10, day: 20 },
+        { year: 2026, month: 10, day: 15 },
+      ],
+    },
+    {
+      kind: 'alternatives',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 10, day: null },
+      ],
+    },
+  ] as const)(
+    'still rejects genuinely incompatible or reversed dates: %j',
+    (calendar) => {
+      const input = structuredClone(demos[0].analysis);
+      input.deadlines[0].source_quote = '2026년 및 2027년 일정';
+      input.deadlines[0].calendar = {
+        ...calendar,
+        dates: calendar.dates.map((value) => ({ ...value })),
         time_text: null,
         tentative: false,
       };

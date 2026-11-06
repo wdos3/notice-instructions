@@ -43,6 +43,29 @@ const result = (): AnalysisResult => ({
 });
 
 describe('HTTP application', () => {
+  it('returns a useful month-range result through the upload endpoint', async () => {
+    const notice = result();
+    notice.analysis.deadlines[0].source_quote = '10월~11월 중';
+    notice.analysis.deadlines[0].display_text = 'During October–November';
+    notice.analysis.deadlines[0].calendar = {
+      kind: 'range',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 11, day: null },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    const analyzer = vi.fn().mockResolvedValue(notice);
+    const response = await request(createApp({ config, analyzer }))
+      .post('/api/analyze')
+      .attach('image', png, 'notice.png')
+      .expect(200);
+    expect(response.body.analysis.deadlines[0].calendar).toEqual(
+      notice.analysis.deadlines[0].calendar,
+    );
+    expect(analyzer).toHaveBeenCalledTimes(1);
+  });
   it('shares an injected call guard across app instances and records bounded diagnostics', async () => {
     const operations = loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '1' });
     const guard = createAnalysisGuard(config, operations);

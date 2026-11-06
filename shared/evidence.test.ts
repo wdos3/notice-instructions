@@ -4,6 +4,87 @@ import { normalizeAnalysis, type Deadline } from './schema';
 import { quotationIssue, removeUnquotedYears } from './evidence';
 
 describe('quoted date evidence', () => {
+  it('removes unquoted years before judging range order or leap-day validity', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.deadlines[0].source_quote = '10월~11월';
+    input.deadlines[0].display_text = 'October–November';
+    input.deadlines[0].calendar = {
+      kind: 'range',
+      dates: [
+        { year: 2027, month: 10, day: null },
+        { year: 2026, month: 11, day: null },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    const result = normalizeAnalysis(input);
+    expect(result.deadlines[0].calendar.dates.map((date) => date.year)).toEqual(
+      [null, null],
+    );
+    expect(result.uncertainties).toContainEqual(
+      expect.objectContaining({ field: `Date year: ${input.deadlines[0].id}` }),
+    );
+    expect(normalizeAnalysis(result)).toEqual(result);
+    input.deadlines[0].source_quote = '2월 29일';
+    input.deadlines[0].display_text = 'February 29';
+    input.deadlines[0].calendar = {
+      kind: 'single',
+      dates: [{ year: 2025, month: 2, day: 29 }],
+      time_text: null,
+      tentative: false,
+    };
+    expect(normalizeAnalysis(input).deadlines[0].calendar.dates[0]).toEqual({
+      year: null,
+      month: 2,
+      day: 29,
+    });
+    input.deadlines[0].source_quote = '2025년 2월 29일';
+    expect(() => normalizeAnalysis(input)).toThrow('calendar date');
+  });
+  it('withholds indistinguishable alternative graphics after stripping inferred centuries', () => {
+    const input = structuredClone(demos[0].analysis);
+    const date = input.deadlines[0];
+    date.source_quote = '26.10.15 또는 27.10.15';
+    date.display_text = 'October 15 in the printed years 26 or 27';
+    date.calendar = {
+      kind: 'alternatives',
+      dates: [
+        { year: 2026, month: 10, day: 15 },
+        { year: 2027, month: 10, day: 15 },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    const result = normalizeAnalysis(input);
+    expect(result.deadlines[0]).toMatchObject({
+      display_text: date.display_text,
+      source_quote: date.source_quote,
+      calendar: { kind: 'unknown', dates: [] },
+    });
+    expect(result.uncertainties).toContainEqual(
+      expect.objectContaining({
+        field: `Date visual: ${date.id}`,
+        reason: expect.stringContaining('could not be distinguished'),
+      }),
+    );
+    expect(normalizeAnalysis(result)).toEqual(result);
+  });
+  it('does not hide preexisting duplicate alternatives when an unquoted year is removed', () => {
+    const input = structuredClone(demos[0].analysis);
+    input.deadlines[0].source_quote = '10월 15일';
+    input.deadlines[0].calendar = {
+      kind: 'alternatives',
+      dates: [
+        { year: 2026, month: 10, day: 15 },
+        { year: 2026, month: 10, day: 15 },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    expect(() => normalizeAnalysis(input)).toThrow(
+      'duplicate date alternatives',
+    );
+  });
   it('retains a partially specified range without inventing or erasing either endpoint year', () => {
     const input = structuredClone(demos[0].analysis);
     input.deadlines = [

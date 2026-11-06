@@ -134,6 +134,38 @@ afterEach(() => {
 });
 
 describe('notice upload and processing', () => {
+  it('enables and processes uploads while optional examples are still pending', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === '/api/demos'
+        ? new Promise<Response>(() => {})
+        : respond(url, init),
+    );
+    render(<App />);
+    await upload();
+    expect(screen.getByAltText('Preview of the selected notice')).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Generate Instructions' }),
+    );
+    await screen.findByRole('heading', {
+      name: demos[0].analysis.document.title_english,
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/analyze'),
+    ).toHaveLength(1);
+  });
+  it('shows configuration failure without waiting for a stalled example request', async () => {
+    fetchMock.mockImplementation((url) =>
+      url === '/api/config'
+        ? Promise.reject(new Error('Connection failed'))
+        : new Promise<Response>(() => {}),
+    );
+    render(<App />);
+    expect(
+      await screen.findByText(/couldn’t load the application settings/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Upload Image' })).toBeDisabled();
+  });
   it('opens appearance settings and returns to the selected photo without processing it', async () => {
     render(<App />);
     await upload();

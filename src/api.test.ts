@@ -22,6 +22,23 @@ function response(analysis: unknown) {
 }
 
 describe('validated question-template responses', () => {
+  it('accepts month-only range metadata from the server without inventing days', async () => {
+    const analysis = structuredClone(demos[0].analysis);
+    analysis.deadlines[0].source_quote = '실무 면접 10월~11월 중';
+    analysis.deadlines[0].display_text =
+      'Practical interviews during October–November';
+    analysis.deadlines[0].calendar = {
+      kind: 'range',
+      dates: [
+        { year: null, month: 10, day: null },
+        { year: null, month: 11, day: null },
+      ],
+      time_text: null,
+      tentative: false,
+    };
+    const result = await response(analysis);
+    expect(result.analysis.deadlines[0]).toEqual(analysis.deadlines[0]);
+  });
   it('accepts explicit locations and grouped actions', async () => {
     const result = await response(demos[2].analysis);
     expect(result.analysis.locations).toEqual(demos[2].analysis.locations);

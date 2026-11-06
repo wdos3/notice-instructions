@@ -136,19 +136,27 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.allSettled([
-      loadConfig(controller.signal),
-      loadDemos(controller.signal),
-    ]).then(([configResult, demoResult]) => {
-      if (controller.signal.aborted) return;
-      if (configResult.status === 'fulfilled') setConfig(configResult.value);
-      else
-        setConfigError(
-          `We couldn’t load the application settings. ${describeError(configResult.reason)}`,
-        );
-      if (demoResult.status === 'fulfilled') setDemos(demoResult.value);
-      else setDemoError('The examples are unavailable right now.');
-    });
+    // Optional examples must not hold up the upload configuration.
+    void loadConfig(controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) setConfig(value);
+      },
+      (error) => {
+        if (!controller.signal.aborted)
+          setConfigError(
+            `We couldn’t load the application settings. ${describeError(error)}`,
+          );
+      },
+    );
+    void loadDemos(controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) setDemos(value);
+      },
+      () => {
+        if (!controller.signal.aborted)
+          setDemoError('The examples are unavailable right now.');
+      },
+    );
     return () => controller.abort();
   }, [configAttempt]);
 

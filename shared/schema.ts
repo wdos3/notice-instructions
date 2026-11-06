@@ -174,7 +174,15 @@ export const calendarSchema = z.strictObject({
             'Only a fully printed year present in this deadline source_quote. Otherwise null: never propagate the poster title/application year, infer a century from a two-digit year, or use the current year.',
           ),
         month: z.number().int().min(1).max(12),
-        day: z.number().int().min(1).max(31).nullable(),
+        day: z
+          .number()
+          .int()
+          .min(1)
+          .max(31)
+          .nullable()
+          .describe(
+            'Printed day number, or null when only the month is given. Range and alternative endpoints may independently have month or day precision. Never invent a first/last day.',
+          ),
       }),
     )
     .max(12),
@@ -642,6 +650,13 @@ function validatePublishedDates(
     throw new Error('The saved result has a reversed date range.');
 }
 
+function hasDuplicateDates(dates: Calendar['dates']): boolean {
+  return (
+    new Set(dates.map((date) => `${date.year}:${date.month}:${date.day}`))
+      .size !== dates.length
+  );
+}
+
 function validateCalendar(calendar: Calendar): void {
   const { kind, dates } = calendar;
   const countValid =
@@ -657,7 +672,10 @@ function validateCalendar(calendar: Calendar): void {
       'The model returned invalid date alternatives or endpoints.',
     );
   for (const date of dates) {
-    if (kind === 'month' ? date.day !== null : date.day === null)
+    if (
+      (kind === 'month' && date.day !== null) ||
+      (kind === 'single' && date.day === null)
+    )
       throw new Error('The model returned an incompatible date precision.');
     const monthDays = [
       31,
@@ -682,16 +700,22 @@ function validateCalendar(calendar: Calendar): void {
   }
   if (kind === 'range') {
     const [first, last] = dates;
-    const value = (date: Calendar['dates'][number]) =>
-      (date.year ?? 0) * 10000 + date.month * 100 + (date.day ?? 0);
-    if (first.year !== null && last.year !== null && value(first) > value(last))
-      throw new Error('The model returned a reversed date range.');
+    // Compare only shared precision. A missing day is not day zero, and an
+    // unprinted year cannot establish that a December–January period is reversed.
+    const reversed =
+      first.year !== null &&
+      last.year !== null &&
+      (first.year > last.year ||
+        (first.year === last.year &&
+          (first.month > last.month ||
+            (first.month === last.month &&
+              first.day !== null &&
+              last.day !== null &&
+              first.day > last.day))));
+    if (reversed) throw new Error('The model returned a reversed date range.');
   }
-  if (kind === 'alternatives') {
-    const keys = dates.map((date) => `${date.year}:${date.month}:${date.day}`);
-    if (new Set(keys).size !== keys.length)
-      throw new Error('The model returned duplicate date alternatives.');
-  }
+  if (kind === 'alternatives' && hasDuplicateDates(dates))
+    throw new Error('The model returned duplicate date alternatives.');
 }
 
 function consistentVisual(visual: VisualFact | null): boolean {
@@ -861,8 +885,12 @@ export function normalizeAnalysis(input: unknown): Analysis {
       });
     }
     if ('calendar' in item) {
-      validateCalendar(item.calendar);
       const checked = removeUnquotedYears(item);
+      const alternativesCollapsed =
+        checked.removed.length > 0 &&
+        item.calendar.kind === 'alternatives' &&
+        !hasDuplicateDates(item.calendar.dates) &&
+        hasDuplicateDates(checked.deadline.calendar.dates);
       item.calendar = checked.deadline.calendar;
       item.display_text = checked.deadline.display_text;
       if (checked.removed.length)
@@ -872,6 +900,16 @@ export function normalizeAnalysis(input: unknown): Analysis {
             'A calendar year absent from this date’s source quotation was removed. Check the original for its year; surrounding dates do not establish it.',
           source_quote: item.source_quote.trim() || null,
         });
+      if (alternativesCollapsed) {
+        item.calendar = { ...item.calendar, kind: 'unknown', dates: [] };
+        uncertainties.push({
+          field: `Date visual: ${item.id}`,
+          reason:
+            'The alternative dates could not be distinguished in the calendar after unprinted years were removed. The graphic was withheld; check the original wording.',
+          source_quote: item.source_quote.trim() || null,
+        });
+      }
+      validateCalendar(item.calendar);
     }
   }
   const linkKeys = new Set<string>();
