@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Moon, Sun, Type } from 'lucide-react';
+import { ArrowLeft, Check, Moon, Save, Sun, Type } from 'lucide-react';
 import { fontSizeOptions, type FontSize, type Theme } from '../theme';
 import './Settings.css';
 import { ProfileSettings } from './ProfileSettings';
@@ -11,6 +11,7 @@ type SettingsProps = {
   onThemeChange: (theme: Theme) => void;
   onFontSizeChange: (fontSize: FontSize) => void;
   onBack: () => void;
+  onSave: () => boolean;
   profile?: UserProfile;
   onProfileChange?: (profile: UserProfile) => void;
   onClearProfile?: () => void;
@@ -25,6 +26,7 @@ export function Settings({
   onThemeChange,
   onFontSizeChange,
   onBack,
+  onSave,
   profile,
   onProfileChange,
   onClearProfile,
@@ -34,6 +36,12 @@ export function Settings({
 }: SettingsProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [profileOpen, setProfileOpen] = useState(openProfile);
+  const [saveResult, setSaveResult] = useState<{
+    snapshot: string;
+    saved: boolean;
+  } | null>(null);
+  const snapshot = JSON.stringify([theme, fontSize, profile]);
+  const currentSave = saveResult?.snapshot === snapshot ? saveResult : null;
   useEffect(() => {
     heading.current?.focus();
   }, []);
@@ -46,6 +54,33 @@ export function Settings({
       <h1 id="settings-heading" ref={heading} tabIndex={-1}>
         Settings
       </h1>
+      <div className="settings-save">
+        <button
+          className="primary-button"
+          type="button"
+          onClick={() => setSaveResult({ snapshot, saved: onSave() })}
+        >
+          {currentSave?.saved ? (
+            <Check size={19} aria-hidden="true" />
+          ) : (
+            <Save size={19} aria-hidden="true" />
+          )}
+          Save settings
+        </button>
+        <p className="profile-help">
+          Changes also save automatically on this device.
+        </p>
+        {currentSave && (
+          <p role={currentSave.saved ? 'status' : 'alert'}>
+            {currentSave.saved
+              ? 'Settings saved on this device.'
+              : 'Some settings could not be saved on this device. They still apply to this session.'}
+            {currentSave.saved && profile?.drafts
+              ? ' Goal suggestions remain drafts until you apply them.'
+              : ''}
+          </p>
+        )}
+      </div>
       {profile && onProfileChange && onClearProfile && (
         <details
           className="settings-profile"

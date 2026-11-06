@@ -8,6 +8,87 @@ async function openProfile(page: Page) {
   await page.locator('.settings-profile > summary').click();
 }
 
+test('Save settings confirms device persistence without applying drafts, and can retry storage failures', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await openProfile(page);
+  await page.getByLabel('Sports', { exact: true }).selectOption('interested');
+  await page
+    .getByLabel('Research opportunities', { exact: true })
+    .selectOption('avoid');
+  await page.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
+  await page.getByRole('button', { name: 'Add a goal manually' }).click();
+  await page
+    .getByRole('combobox', { name: 'Category', exact: true })
+    .selectOption('sports');
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Settings saved on this device.',
+  );
+  await expect(page.getByRole('status')).toContainText('remain drafts');
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem('visnotice-profile-v1')!).profile.goals,
+    ),
+  ).toEqual([]);
+  await page.reload();
+  await openProfile(page);
+  await expect(page.getByLabel('Sports', { exact: true })).toHaveValue(
+    'interested',
+  );
+  await expect(
+    page.getByLabel('Research opportunities', { exact: true }),
+  ).toHaveValue('avoid');
+  await expect(
+    page.getByRole('radio', { name: 'Dark', exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole('radio', { name: 'Extra large', exact: true }),
+  ).toBeChecked();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Object.defineProperty(window, '__restoreSettingsStore', {
+      configurable: true,
+      value: () => {
+        Storage.prototype.setItem = original;
+      },
+    });
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Blocked', 'SecurityError');
+    };
+  });
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(
+    page.getByText(/Some settings could not be saved/),
+  ).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await page.evaluate(() => {
+    (
+      window as typeof window & { __restoreSettingsStore: () => void }
+    ).__restoreSettingsStore();
+    delete (window as typeof window & { __restoreSettingsStore?: () => void })
+      .__restoreSettingsStore;
+  });
+  await page
+    .getByRole('button', { name: 'Save settings', exact: true })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Settings saved on this device.',
+  );
+});
+
 test('preferred qualifications stay reviewable when the model calls them background', async ({
   page,
 }) => {

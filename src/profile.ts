@@ -73,7 +73,7 @@ export function useUserProfile() {
         'The profile could not be saved on this device. Changes apply to this session only.';
     }
     setState({ data: parsed.data, error });
-    return true;
+    return error === null;
   };
   const updateProfile = (profile: UserProfile) =>
     commit({ ...state.data, profile });
@@ -102,6 +102,7 @@ export function useUserProfile() {
     feedback: state.data.feedback,
     error: state.error,
     updateProfile,
+    save: () => commit(state.data),
     setFeedback,
     clear,
   };

@@ -692,6 +692,11 @@ export default function App() {
         </div>
         {settingsVisible && (
           <Settings
+            onSave={() => {
+              const profileSaved = personal.save();
+              const appearanceSaved = appearance.save();
+              return profileSaved && appearanceSaved;
+            }}
             profile={personal.profile}
             onProfileChange={personal.updateProfile}
             onClearProfile={personal.clear}

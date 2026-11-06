@@ -135,6 +135,19 @@ export function ProfileSettings({
         Optional. Nothing is assumed from an empty field. Your profile is saved
         on this device.
       </p>
+      <details className="profile-help">
+        <summary>How your choices affect ranking</summary>
+        <p>
+          Not set stays neutral. Interested marks a possible match. Current
+          priority becomes Important when the stated audience and conditions are
+          verified.
+        </p>
+        <p>
+          Usually irrelevant can become Can be skipped when all identified
+          topics are excluded and the reading is clear. Uncertainty and possible
+          duties for participants or applicants still require a check.
+        </p>
+      </details>
       {error && (
         <p role="alert" className="profile-error">
           {error}

@@ -39,6 +39,18 @@
   background: var(--surface);
 }
 
+.settings-save {
+  margin-bottom: 1.5rem;
+}
+.settings-save > p {
+  margin: 0.65rem 0 0;
+  overflow-wrap: anywhere;
+}
+.settings-save button {
+  min-height: 44px;
+  white-space: normal;
+}
+
 .settings-section legend {
   padding: 0 0.35rem;
   font-size: 1.125rem;

@@ -10,14 +10,25 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Settings } from './components/Settings';
 import { useAppearance } from './theme';
+import { PROFILE_STORAGE_KEY, useUserProfile } from './profile';
 
 let dark = false;
 const listeners = new Set<() => void>();
 
 function AppearanceSettings() {
   const appearance = useAppearance();
+  const personal = useUserProfile();
   return (
     <Settings
+      profile={personal.profile}
+      onProfileChange={personal.updateProfile}
+      onClearProfile={personal.clear}
+      profileError={personal.error}
+      onSave={() => {
+        const profileSaved = personal.save();
+        const appearanceSaved = appearance.save();
+        return profileSaved && appearanceSaved;
+      }}
       theme={appearance.theme}
       fontSize={appearance.fontSize}
       onThemeChange={appearance.setTheme}
@@ -61,6 +72,82 @@ afterEach(() => {
 });
 
 describe('appearance settings', () => {
+  it('saves all settings explicitly and clears confirmation after the next edit', () => {
+    const view = render(<AppearanceSettings />);
+    fireEvent.click(screen.getByText(/Your priorities/));
+    fireEvent.change(screen.getByLabelText('Sports'), {
+      target: { value: 'interested' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Large$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Settings saved on this device.',
+    );
+    expect(
+      JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY)!).profile.categories
+        .sports,
+    ).toBe('interested');
+    expect(localStorage.getItem('visnotice-theme')).toBe('dark');
+    expect(localStorage.getItem('visnotice-font-size')).toBe('large');
+    fireEvent.click(screen.getByRole('radio', { name: 'Extra large' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    view.unmount();
+    render(<AppearanceSettings />);
+    expect(screen.getByRole('radio', { name: 'Extra large' })).toBeChecked();
+    expect(screen.getByLabelText('Sports')).toHaveValue('interested');
+  });
+  it.each(['profile', 'appearance'])(
+    'does not claim success when %s cannot be persisted, and can retry',
+    (failure) => {
+      render(<AppearanceSettings />);
+      const original = Storage.prototype.setItem;
+      const store = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function (this: Storage, key, value) {
+          if ((key === PROFILE_STORAGE_KEY) === (failure === 'profile'))
+            throw new Error('blocked');
+          original.call(this, key, value);
+        });
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Some settings could not be saved/),
+      ).toBeVisible();
+      store.mockRestore();
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Settings saved on this device.',
+      );
+    },
+  );
+  it('saves suggestions as drafts without applying goals or calling the API', () => {
+    render(<AppearanceSettings />);
+    fireEvent.click(screen.getByText(/Your priorities/));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add a goal manually' }),
+    );
+    fireEvent.change(screen.getByLabelText('Category', { exact: true }), {
+      target: { value: 'sports' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    const profile = JSON.parse(
+      localStorage.getItem(PROFILE_STORAGE_KEY)!,
+    ).profile;
+    expect(profile.goals).toEqual([]);
+    expect(profile.drafts.suggestions[0].category).toBe('sports');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'remain drafts until you apply them',
+    );
+  });
+  it('keeps following the system when saving without an explicit theme choice', () => {
+    render(<AppearanceSettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(localStorage.getItem('visnotice-theme')).toBeNull();
+    changeSystemTheme(true);
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  });
   it('follows the system until the user chooses a theme', () => {
     dark = true;
     render(<AppearanceSettings />);

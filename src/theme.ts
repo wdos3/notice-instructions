@@ -81,5 +81,16 @@ export function useAppearance() {
     }
   };
 
-  return { theme, setTheme, fontSize: choice.fontSize, setFontSize };
+  const save = () => {
+    try {
+      if (choice.theme === null) localStorage.removeItem('visnotice-theme');
+      else localStorage.setItem('visnotice-theme', choice.theme);
+      localStorage.setItem('visnotice-font-size', choice.fontSize);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return { theme, setTheme, fontSize: choice.fontSize, setFontSize, save };
 }
