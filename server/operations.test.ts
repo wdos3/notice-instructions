@@ -8,6 +8,48 @@ const app = loadConfig({
 });
 
 describe('provider-call limits', () => {
+  it('keeps Redis stage rate keys separate without splitting global concurrency, daily calls or budget', async () => {
+    const send = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ result: 0 }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    const guard = createAnalysisGuard(
+      app,
+      loadOperationsConfig({
+        UPSTASH_REDIS_REST_URL: 'https://limits.example',
+        UPSTASH_REDIS_REST_TOKEN: 'test-token',
+      }),
+      { fetch: send },
+    );
+    await guard.acquire('client', 'overview');
+    await guard.acquire('client', 'detail');
+    const commands = send.mock.calls.map(
+      (call) => JSON.parse(call[1]!.body as string) as string[],
+    );
+    expect(commands[0][3]).toBe(commands[1][3]);
+    expect(commands[0][4]).not.toBe(commands[1][4]);
+    expect(commands[0].slice(5, 7)).toEqual(commands[1].slice(5, 7));
+  });
+  it('separates overview/detail minute windows but shares the daily call allowance', async () => {
+    const config = loadConfig({
+      RATE_LIMIT_REQUESTS: '1',
+      MAX_CONCURRENT_ANALYSES: '2',
+    });
+    const guard = createAnalysisGuard(
+      config,
+      loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '2' }),
+    );
+    await (await guard.acquire('same-client', 'overview')).finish(0);
+    await expect(
+      guard.acquire('same-client', 'overview'),
+    ).rejects.toMatchObject({ code: 'RATE_LIMIT' });
+    await (await guard.acquire('same-client', 'detail')).finish(0);
+    await expect(
+      guard.acquire('other-client', 'overview'),
+    ).rejects.toMatchObject({ code: 'DAILY_LIMIT' });
+  });
   it('counts every comparison call and retains failed/unknown attempt reservations', async () => {
     const guard = createAnalysisGuard(
       app,

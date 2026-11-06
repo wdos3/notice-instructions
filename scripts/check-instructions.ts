@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { loadConfig } from '../server/config.js';
 import { loadInstructions } from '../server/instructions.js';
 import { loadProfileInstructions } from '../server/profile.js';
+import { loadOverviewInstructions } from '../server/overview.js';
 
 dotenv.config({ quiet: true });
 
@@ -11,6 +12,10 @@ try {
   });
   const instructions = await loadInstructions(supportedLanguages);
   const profileInstructions = await loadProfileInstructions();
+  const overviewInstructions = await loadOverviewInstructions();
+  console.info(
+    `OverviewInstruction.md valid: ${overviewInstructions.length} characters. No API call made.`,
+  );
   console.info(
     `Instruction.md valid: ${instructions.systemPrompt.length} model-rule characters; ${instructions.imageRequest.length} image-request characters. No API call made.`,
   );

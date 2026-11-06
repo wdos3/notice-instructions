@@ -1,3 +1,4 @@
+import { openUploadedNotice } from './inbox-helpers';
 import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
@@ -87,7 +88,7 @@ test('image upload previews the original and prepares a large photo below the ho
     page.getByAltText('Preview of the selected notice'),
   ).toBeVisible();
   expect(uploadedBytes).toBe(0);
-  await page.getByRole('button', { name: 'Generate Instructions' }).click();
+  await openUploadedNotice(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -255,12 +256,12 @@ test('real uploaded image gets preview and understandable unavailable-server err
     page.getByAltText('Preview of the selected notice'),
   ).toBeVisible();
   await expect(page.getByText('phone-notice.png')).toBeVisible();
-  await page.getByRole('button', { name: 'Generate Instructions' }).click();
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(
     'Live analysis is not configured yet',
   );
   await expect(
-    page.getByRole('button', { name: 'Generate Instructions' }),
+    page.getByRole('button', { name: 'Retry overview' }),
   ).toBeEnabled();
   await expect(
     page.getByAltText('Preview of the selected notice'),
@@ -303,7 +304,7 @@ test('upload to instructions browser workflow with a clearly injected API fixtur
     mimeType: 'image/jpeg',
     buffer: image,
   });
-  await page.getByRole('button', { name: 'Generate Instructions' }).click();
+  await openUploadedNotice(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -358,7 +359,7 @@ test('drag and drop accepts a real photo and unsupported uploads report an error
     buffer: Buffer.from('not an image'),
   });
   await expect(page.getByRole('alert')).toContainText(
-    'Other file types are not supported',
+    'Choose a JPG, JPEG, PNG, or WEBP',
   );
   const photo = await sharp({
     create: { width: 400, height: 600, channels: 3, background: 'white' },
@@ -464,7 +465,10 @@ test('enabled developer comparison shows successful fixture usage and a partial 
     .filter({ hasText: 'Research controls' })
     .click();
   await page
-    .getByRole('button', { name: 'Compare models', exact: true })
+    .getByRole('button', {
+      name: 'Compare models: comparison.png',
+      exact: true,
+    })
     .click();
   await expect(
     page.getByRole('heading', { name: 'Same notice. Different models.' }),

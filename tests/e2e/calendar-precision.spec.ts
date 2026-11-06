@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
 import { test, expect } from '@playwright/test';
 import { demos } from '../../shared/fixtures';
 import type { Calendar } from '../../shared/schema';
@@ -172,10 +173,12 @@ test('a stalled examples request does not block selecting a notice', async ({
     await page.getByLabel('Upload notice image').setInputFiles({
       name: 'notice.png',
       mimeType: 'image/png',
-      buffer: await readFile(`public${demos[0].image_url}`),
+      buffer: await sharp(await readFile(`public${demos[0].image_url}`))
+        .png()
+        .toBuffer(),
     });
     await expect(
-      page.getByRole('button', { name: 'Generate Instructions', exact: true }),
+      page.getByRole('button', { name: 'Read notice', exact: true }),
     ).toBeVisible();
     await expect(
       page.getByAltText('Preview of the selected notice'),

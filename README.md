@@ -8,6 +8,12 @@ The product prioritizes attention and preserves supported next actions. For exam
 
 ## Architecture
 
+The first pass is a separate, small analysis; it does not generate visual instructions and then hide them. Users can review up to 10 images (100 MiB total), remove individual images, and explicitly start reading. Each file has its own status, cancellation/retry and error; a failed neighbor does not discard successful results. The browser creates 320px thumbnails and 1800px JPEG overview uploads, keeping original files untouched. The server also bounds direct overview uploads and avoids recompressing already prepared JPEGs. Both endpoints validate image signatures and decoded pixels and share operational concurrency/call/budget controls. Their minute rate limits are separate so a collection does not consume the detail-reading allowance.
+
+`shared/overview.ts` defines the small first-pass schema and `overview-relevance-v1` policy. Important cards show up to three short linked source facts, potential cards one, and skipped cards only a title/badge/open control inside a collapsed group. Filters cover importance, unresolved checks and topics. An optional application's deadline alone does not make it personally important. Blank profiles remain neutral; positive matches name the actual checked preference and do not invent eligibility. Green requires clear whole-source reading, explicitly avoided optional categories or genuine background, with no unresolved evidence, preference condition or conditional follow-up. Missing audience details do not establish ineligibility. Funding-dependent goals remain unverified in this short pass; full extraction provides richer checks. A larger full reading may revise the initial classification using the existing personalized policy.
+
+Clicking an overview sentence requests full instructions once and opens its corresponding section. Reopening that notice reuses the session result; changing profile preferences re-ranks locally. Filters, collection contents, checklist progress and reading position survive detail/Settings/library visits. Once a reader interacts with the list, new cards do not automatically reorder existing targets; **Update priority order** applies the latest ordering explicitly. Original source photographs and quoted overview facts remain inspectable. The collection is memory-only and disappears on reload; only explicitly saved full instructions persist. Synthetic examples continue to open full sample instructions without provider calls.
+
 The optional profile is under **Settings → Your priorities**, initially blank. Category choices and current study level are explicit inputs. Free text is saved locally as a note; it affects classifications only after editable goals are applied. **Interpret text** sends only that note to the server for structured suggestions. It uses the configured model and shared call/rate/budget limits; categories and manual goals work offline without API calls. Suggestions can be edited, removed, discarded or applied. Unrepresented constraints remain visible until explicitly removed. Clearing the profile also clears relevance feedback, while retaining appearance preferences and saved notices.
 
 Profiles and at most 100 notice-feedback entries are kept in this browser's local storage, not synchronized between devices or included in saved-notice backups. Storage failures are shown and session changes remain usable. The profile is not sent with photographs. Image analysis independently extracts optional source-backed relevance metadata; older results without it remain valid and conservative. Changing preferences reclassifies current or saved results locally when this metadata exists.
@@ -21,29 +27,24 @@ Explanations name only matched categories, literal keyword mentions and funding 
 This first version supports study-level comparisons, categories, literal matching words and source-stated funding/pay. It is not a comprehensive eligibility engine or semantic recommender: institutions, locations, schedules and nuanced personal conditions may remain unresolved. The text interpreter uses `ProfileInstruction.md` and never activates its own proposals. Source metadata and quotations remain model readings, not proof of factual accuracy. Validate classification quality separately with user-labelled examples, especially false green decisions.
 
 ```text
-JPG / PNG / WEBP image from upload or camera
+Multiple photos / camera -> local thumbnail review -> Read notices
     ↓
-Browser: preserve smaller originals; prepare oversized photos locally
+Browser: small 1800px overview copies; two bounded workers
     ↓
-Express: bounded in-memory upload and image validation
+POST /api/overview -> one image + short OverviewInstruction.md + compact strict schema
     ↓
-OpenAI Responses API: full image + overlapping detail views + extraction instructions
+Validated quoted facts + conservative local profile ranking
     ↓
-Strict structured JSON
+Ranked inbox: linked short overview / title-only skippable notices
+    ↓ explicit View details or overview link
+POST /api/analyze -> original/prepared full photo + detail views + Instruction.md
     ↓
-Shared Zod validation and conservative normalization
+Existing strict extraction / evidence validation -> full React/CSS/SVG instructions
     ↓
-Deterministic importance policy + optional profile comparison
-(shared/priority.ts and shared/relevance.ts)
-    ↓
-Compact display plan (existing fact/action IDs)
-    ↓
-React components + CSS + SVG icons
-    ↓
-Decision card, expandable details, importance explanations, and uncertainty
+Session cache -> explicit Save -> existing local saved-notice library
 ```
 
-The OpenAI call runs on the server. It receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
+Both OpenAI stages run on the server. The full instruction call receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
 
 The primary pipeline has no mandatory OCR step or separate translation service. The API receives document pixels directly, not OCR text. Server image decoding validates the upload. An OCR fallback could later be added behind the analyzer interface without changing the renderer or schema.
 
@@ -128,17 +129,23 @@ Run `npm run check:instructions` to validate the file without making an API call
 
 The server reads the file once at the start of each live analysis, including on a warm instance. Local edits apply to the next request without restarting the server; a request already underway retains its loaded rules. Production uses its bundled copy, so commit/push to `main` and wait for Vercel deployment. Editing only your local file does not update the public site. Environment changes still need a local restart. Saved results retain their prior content; synthetic demos do not use these prompts. Regenerate a notice to compare instruction changes.
 
-The configuration checker prints the current Model instructions character count; it can change with edits. The API receives only the two marked blocks, the selected image, strict JSON Schema, and request settings—not every linked source file. The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; The shared priority policy controls classification; React/CSS control calendars, importance groups, colors, font scaling, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
+The configuration checker prints the current Model instructions character count; it can change with edits. The full-analysis API receives only the two marked blocks, the selected image, strict JSON Schema, and request settings—not every linked source file. The file also maps every result-shaping layer to its authoritative module. Natural-language rules remain separate from the strict output contract: `shared/schema.ts` supplies the API's JSON Schema and validation; `.env`/Vercel environment values choose the model and request settings; The shared priority policy controls classification; React/CSS control calendars, importance groups, colors, font scaling, and visual connections. Adding a field or asking for a new layout in Markdown alone cannot change the typed schema or renderer. Update the relevant code and tests together for structural changes. Keep secrets and personal source content out of this versioned document. This separate schema contract follows the official [Structured Outputs guidance](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses).
+
+### Fast overview configuration
+
+`OPENAI_OVERVIEW_MODEL` and `OPENAI_OVERVIEW_REASONING_EFFORT` inherit `OPENAI_MODEL` / `OPENAI_REASONING_EFFORT` when blank. They can select a separately evaluated vision/Structured Outputs model and effort without changing full instructions. `OPENAI_OVERVIEW_TIMEOUT_MS` defaults to 25000 and `OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS` to 1600. Effort/model support must be checked with the provider; the application does not infer capabilities or silently switch models. Prices for a different overview model belong in `MODEL_PRICING_JSON`; missing prices remain unavailable. The public config exposes a bounded `overview_concurrency`; API keys and model overrides stay server-side.
+
+Edit `OverviewInstruction.md` for overview extraction rules and `shared/overview.ts` for its schema/classification rules. `Instruction.md` continues to drive full visual instructions, and `ProfileInstruction.md` only interprets preference notes. All three are checked by `npm run check:instructions` and bundled into the Vercel function. No complete visual notice is generated automatically after the first pass. Opening details is an additional paid image request; cache hits and local profile/filter changes are not. Opening every notice therefore adds the small overview cost to full extraction rather than making full extraction itself faster.
+
+The latency design follows OpenAI's guidance to reduce generated tokens, request input and unnecessary work: [Latency optimization](https://developers.openai.com/api/docs/guides/latency-optimization). Small outputs and resized uploads reduce work; two workers reduce collection waiting time rather than promising faster individual inference. Actual timings depend on source, model, service load and network. A timeout is reported as failure, never counted as a fast successful reading. The implementation status records the measured sample and limitations.
 
 ## Using the application
 
-1. Upload or drag in a JPG/JPEG, PNG, or WEBP notice, or select **Take Photo** on a phone.
-2. Inspect the preview. Optionally select **Adjust photo** to rotate/crop an analysis copy, then select **Generate Instructions**.
-3. Read the compact decision card: overall importance, a key date, a benefit when available, and the next supported action. Open **Check requirements** or **View application steps & contact** when ready. Opening the steps also opens the requirements before the application/contact links. Follow arrows only within a confirmed sequence.
-4. Open **Before you proceed** and any **details need checking** warning before acting. Expand **Why these levels?** to inspect the three classifications and explanations, with links back to each fact/action.
-5. Select **Check source** beside a fact to inspect its exact quoted evidence and compare the original photo. Expand **View extracted information** to inspect English facts and source excerpts, or **View original image** to compare with the source.
-6. Select **Save instructions** if you want to keep this result and its original image in this browser.
-7. Open the bookmark button beside Settings to view saved instructions, reopen an entry, export/import a local backup, or delete it. Checked documents persist for saved entries.
+1. Upload or drag in one or more JPG/JPEG, PNG or WEBP notices, or add photographs with **Take Photo**.
+2. Inspect the thumbnails, optionally **Adjust photo**, remove unwanted images, then choose **Read notices**.
+3. Scan the ranked overview. Use importance/topic filters, **Why this level?**, or **Edit priorities** when needed. Skippable notices stay accessible under their collapsed group.
+4. Tap a linked sentence or a notice title / **View details** to request full visual instructions. Inspect requirements and source warnings before following application/contact links.
+5. Return with **Back to notices** to retain the collection and filters. Explicitly **Save instructions** to keep a full result and its original image on this device.
 
 The processing view shows an indeterminate activity state, not invented percentages. Open **Settings** for **Your priorities**, **Light/Dark** and **Standard/Large/Extra large** font sizes (16/18/20-pixel root text). The initial theme follows the system; explicit appearance choices persist locally when storage is available and remain usable for the session if storage is blocked. Returning from Settings preserves the current photo, instructions, checklist, and library. Profile fields are optional and blank by default.
 
@@ -150,13 +157,13 @@ The app requests high-resolution video using ideal dimensions; the browser negot
 
 Phone photographs are normal input. The model is instructed to work with legible regions despite an angle, perspective, uneven lighting, glare, shadows, or background clutter. Useful partial content is retained and genuinely unreadable details remain uncertain. The app does not reconstruct hidden text from context. Take a closer, sharper photograph when important small text cannot be read.
 
-For images longer than 2,000 pixels, the server adds four upright, overlapping views along the longer axis. Each covers 30% of that axis and the full shorter axis, with evenly spaced starts including both edges. These lossless PNG views accompany the unchanged full upload in the same request, helping the model inspect small print while retaining context. No OCR, external image service, additional model request, or persistent image copy is involved. The views increase image input tokens; reported usage and configured cost calculations include all images. `OPENAI_IMAGE_DETAIL` applies to every view and must be supported by the chosen model. Smaller images use the full upload alone.
+For full instruction requests with images longer than 2,000 pixels, the server adds four upright, overlapping views along the longer axis. Each covers 30% of that axis and the full shorter axis, with evenly spaced starts including both edges. These lossless PNG views accompany the unchanged full upload in the same request, helping the model inspect small print while retaining context. No OCR, external image service, additional model request, or persistent image copy is involved. The views increase image input tokens; reported usage and configured cost calculations include all images. `OPENAI_IMAGE_DETAIL` applies to every view and must be supported by the chosen model. Smaller images use the full upload alone.
 
 The shared evidence checks remove calendar years absent from the same date quotation and add a visible review note. Two-digit source years are not expanded to a century. Range and alternative endpoints independently retain month/day/year precision; a known year on one endpoint does not fill in the other. Month-only October–November or December–January periods are valid, and a mixed-precision endpoint never becomes an invented first/last day. Unsupported years are removed before comparing order or leap-day validity. If that removal makes originally distinct alternatives indistinguishable, only their calendar graphic is withheld with a review note; the source wording remains available. Fully specified reversed ranges, impossible dates and incompatible calendar shapes remain invalid. Ellipsized quotations, unquoted years in common English date forms, and score tables whose quotations omit labels/values are marked uncertain and withheld from confirmed diagrams. Original quotes remain unchanged. These checks detect structural evidence problems; they cannot prove that the model transcribed Korean characters correctly or found every source fact. Reanalyze an old result to apply new extraction instructions; reopening a saved result does not spend credits or reconstruct missing source content.
 
 The optional photo editor rotates in quarter turns and crops on-device; it sends only the edited analysis copy while preserving the original photograph for source comparison and explicit saving. It does not perform perspective correction, restore obscured text, or call another service. An edit can exclude important small print, so include the full relevant notice.
 
-Without an edit, images at or below **4,000,000 bytes** keep their original bytes. Larger files, up to the configured 25 MiB source cap, are prepared on your device before upload. The browser first tries full-resolution JPEG copies with bounded quality settings. If needed, it reduces dimensions without taking an originally larger image below a 2400-pixel long edge. If a usable copy still does not fit, it asks for a closer crop or smaller source. This preparation can affect tiny text; review the result against the retained original. It does not decode QR codes, run OCR, or upload the source to a separate image service.
+For full instruction requests without an edit, images at or below **4,000,000 bytes** keep their original bytes. Larger files, up to the configured 25 MiB source cap, are prepared on your device before upload. The browser first tries full-resolution JPEG copies with bounded quality settings. If needed, it reduces dimensions without taking an originally larger image below a 2400-pixel long edge. If a usable copy still does not fit, it asks for a closer crop or smaller source. This preparation can affect tiny text; review the result against the retained original. It does not decode QR codes, run OCR, or upload the source to a separate image service.
 
 **Cancel** aborts the browser request and the server forwards cancellation to the SDK when the disconnect is observed. Capacity is released only when analysis settles. A request already sent to the provider may still finish or be billed; cancellation is not a guarantee of no API charge.
 
@@ -246,7 +253,7 @@ An optional action may still have a source-stated prerequisite, such as completi
 
 ## Visualization
 
-The renderer starts with a compact decision card instead of three expanded importance columns. `shared/displayPlan.ts` selects existing IDs for the first supported date (critical dates first), first supported benefit, and first root action. An uncertain first action is never skipped in order to promote a later one. Every selected fact keeps its complete wording and conditions; there is no hard truncation, additional summary generation, or extra model call. The 60–90 word design target is soft, so a complex condition can exceed it.
+After an explicit detail request, the full instruction renderer starts with a compact decision card instead of three expanded importance columns. `shared/displayPlan.ts` selects existing IDs for the first supported date (critical dates first), first supported benefit, and first root action. An uncertain first action is never skipped in order to promote a later one. Every selected fact keeps its complete wording and conditions; there is no hard truncation, additional summary generation, or extra model call. The 60–90 word design target is soft, so a complex condition can exceed it.
 
 Named disclosures contain requirements/documents, procedures/contact, remaining dates/places, benefits, other information, and supported background. Empty sections disappear. Warnings and uncertainty remain signposted even while their complete readings are collapsed. Selected overview facts are removed from the remaining reading cards; the full extracted inventory and original remain available. Fact links automatically open the containing disclosure and move keyboard focus to the target. Checklist progress survives collapsing, saving, settings, and reopening.
 

@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -62,6 +63,7 @@ import { supportedRelevance } from '../../shared/relevance';
 import { useNoticeFeedbackKey } from '../profile';
 import { RelevanceFeedback } from './RelevanceFeedback';
 import { createDisplayPlan } from '../../shared/displayPlan';
+import type { OverviewSection } from '../../shared/overview';
 import { safeContactLink } from '../contact';
 import { samePresentationText } from '../visualText';
 import { CalendarVisual, NumericText, StructuredFact } from './VisualFacts';
@@ -1635,6 +1637,7 @@ function ClassificationDetails({
 
 export function InstructionResult({
   result,
+  initialSection,
   debugEnabled,
   originalUrl,
   checkedDocumentIds,
@@ -1648,6 +1651,7 @@ export function InstructionResult({
   profileError = null,
 }: {
   result: AnalysisResult;
+  initialSection?: OverviewSection;
   debugEnabled: boolean;
   originalUrl?: string;
   checkedDocumentIds?: string[];
@@ -1711,7 +1715,7 @@ export function InstructionResult({
       )}
     />
   );
-  const openTarget = (id: string) => {
+  const openTarget = useCallback((id: string) => {
     const target = document.getElementById(id);
     if (!target || !root.current?.contains(target)) return;
     let parent = target.parentElement;
@@ -1722,7 +1726,26 @@ export function InstructionResult({
     target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     target.setAttribute('tabindex', '-1');
     target.focus({ preventScroll: true });
-  };
+  }, []);
+  const initialItem =
+    initialSection === 'contact'
+      ? Object.values(analysis.contact).find((item) => item !== null)
+      : initialSection && initialSection !== 'context'
+        ? analysis[initialSection][0]
+        : null;
+  const initialTarget =
+    initialSection === 'context'
+      ? `${factIdPrefix}-overview-heading`
+      : initialItem
+        ? initialSection === 'action_flow'
+          ? `${factIdPrefix}-action-${initialItem.id}`
+          : factId(factIdPrefix, initialItem.id)
+        : null;
+  useEffect(() => {
+    if (!initialTarget) return;
+    const frame = requestAnimationFrame(() => openTarget(initialTarget));
+    return () => cancelAnimationFrame(frame);
+  }, [initialTarget, openTarget]);
   const importantRule = Object.values(assessment.items).find(
     (item) => item.level === 'important',
   )?.rule;
@@ -1758,8 +1781,17 @@ export function InstructionResult({
           </div>
         )}
         <header className="result-heading">
-          <h2>{analysis.document.title_english}</h2>
+          <h2 id={`${factIdPrefix}-overview-heading`}>
+            {analysis.document.title_english}
+          </h2>
         </header>
+        {initialSection && !initialTarget && (
+          <p className="inbox-check" role="status">
+            The overview mentioned {initialSection.replace('_', ' ')}, but the
+            full reading did not confirm a matching detail. Check the original
+            image.
+          </p>
+        )}
         <div
           className={`notice-classification importance-${assessment.level}`}
           role="note"

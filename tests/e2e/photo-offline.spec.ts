@@ -1,3 +1,4 @@
+import { openUploadedNotice } from './inbox-helpers';
 import { openNoticeDetails } from './noticeDetails';
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
@@ -62,7 +63,7 @@ test('local crop and rotation change the analysis copy but save original bytes',
       'Adjusted copy for analysis. Saving keeps the original photo.',
     ),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Generate Instructions' }).click();
+  await openUploadedNotice(page);
   await expect(
     page.getByRole('heading', {
       name: demos[0].analysis.document.title_english,

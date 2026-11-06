@@ -3,6 +3,36 @@ import { loadConfig } from './config';
 import { calculateCost, readUsage } from './cost';
 
 describe('server configuration', () => {
+  it('inherits the configured model/effort for overviews and supports independent measured overrides', () => {
+    const inherited = loadConfig({
+      OPENAI_MODEL: 'model-a',
+      OPENAI_REASONING_EFFORT: 'low',
+    });
+    expect(inherited.overview).toEqual({
+      model: 'model-a',
+      reasoningEffort: 'low',
+      timeoutMs: 25000,
+      maxOutputTokens: 1600,
+    });
+    expect(
+      loadConfig({
+        OPENAI_MODEL: 'model-a',
+        OPENAI_OVERVIEW_MODEL: 'model-b',
+        OPENAI_OVERVIEW_REASONING_EFFORT: 'none',
+        OPENAI_OVERVIEW_TIMEOUT_MS: '18000',
+        OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS: '1200',
+      }).overview,
+    ).toEqual({
+      model: 'model-b',
+      reasoningEffort: 'none',
+      timeoutMs: 18000,
+      maxOutputTokens: 1200,
+    });
+    expect(() => loadConfig({ OPENAI_OVERVIEW_TIMEOUT_MS: '0' })).toThrow();
+    expect(() =>
+      loadConfig({ OPENAI_OVERVIEW_REASONING_EFFORT: 'made-up' }),
+    ).toThrow();
+  });
   it('keeps live models and prices explicit and supports realistic phone resolutions', () => {
     const config = loadConfig({});
     expect(config.apiKey).toBeUndefined();

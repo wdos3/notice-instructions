@@ -86,7 +86,9 @@ export function relevanceItems(analysis: Analysis): Map<string, Item> {
   ]);
 }
 const compact = (text: string) => text.replace(/\s+/gu, '');
-function isFundingBenefit(item: Fact): boolean {
+export function isFundingBenefit(
+  item: Pick<Fact, 'text' | 'source_quote'>,
+): boolean {
   return (
     /\bfund(?:ing|ed|s)?\b|\bscholarships?\b|\bgrants?\b|\bstipends?\b|\bsalar(?:y|ies)\b|\bpaid\b|\bpay\b|\bfinancial (?:aid|support)\b|\bresearch (?:budget|support)\b|(?:\bKRW\b|\bUSD\b|₩|\$|€)\s*[\d,]|[\d,]+\s*(?:won|KRW|USD)\b/iu.test(
       item.text,

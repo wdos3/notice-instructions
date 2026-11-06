@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
-  Camera,
   CheckCheck,
   ChevronLeft,
   CircleAlert,
-  ImagePlus,
   LoaderCircle,
   Route,
   Settings as SettingsIcon,
-  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -19,21 +16,14 @@ import {
   type DemoSummary,
   type PublicConfig,
 } from '../shared/schema';
-import {
-  analyzeImage,
-  compareImage,
-  loadConfig,
-  loadDemo,
-  loadDemos,
-} from './api';
-import { InstructionResult, PrivacyNote } from './components/Instructions';
+import { loadConfig, loadDemo, loadDemos } from './api';
+import { InstructionResult } from './components/Instructions';
 import { Settings } from './components/Settings';
 import { useAppearance } from './theme';
 import { useUserProfile } from './profile';
 import type { Category } from '../shared/profile';
-import { CameraCapture } from './components/CameraCapture';
-import { PhotoEditor } from './components/PhotoEditor';
-import { MAX_UPLOAD_BYTES } from './imageUpload';
+import { NoticeInbox } from './components/NoticeInbox';
+import type { OverviewSection } from '../shared/overview';
 import { SavedInstructions } from './components/SavedInstructions';
 import {
   saveInstruction,
@@ -42,9 +32,8 @@ import {
 } from './savedInstructions';
 import { prepareExampleForSaving } from './saveSourceImage';
 
-const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 type Selection = { file: File; url: string };
-type PendingRequest = 'analysis' | 'comparison' | 'demo' | null;
+type PendingRequest = 'demo' | null;
 type RestoredImage = { image: Blob; imageName: string; url: string };
 
 function describeError(error: unknown): string {
@@ -107,8 +96,6 @@ export default function App() {
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingRequest>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [model, setModel] = useState('');
   const [libraryVisible, setLibraryVisible] = useState(false);
   const [savedInstructionId, setSavedInstructionId] = useState<string | null>(
     null,
@@ -118,18 +105,22 @@ export default function App() {
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [cameraVisible, setCameraVisible] = useState(false);
-  const [editorVisible, setEditorVisible] = useState(false);
-  const [adjustedPhoto, setAdjustedPhoto] = useState<Selection | null>(null);
+  const [activeInboxId, setActiveInboxId] = useState<string | null>(null);
+  const [initialSection, setInitialSection] = useState<
+    OverviewSection | undefined
+  >();
+  const [inboxProgress, setInboxProgress] = useState<Record<string, string[]>>(
+    {},
+  );
+  const [inboxSavedIds, setInboxSavedIds] = useState<Record<string, string>>(
+    {},
+  );
   const [checkedDocumentIds, setCheckedDocumentIds] = useState<string[]>([]);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [offlineInstallFailed, setOfflineInstallFailed] = useState(false);
   const progressWrites = useRef<Promise<unknown>>(Promise.resolve());
-  const fileInput = useRef<HTMLInputElement>(null);
-  const cameraButton = useRef<HTMLButtonElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const restoreSettingsFocus = useRef(false);
-  const focusCameraButton = useRef(false);
   const resultRegion = useRef<HTMLDivElement>(null);
   const requestController = useRef<AbortController | null>(null);
   const requestVersion = useRef(0);
@@ -167,12 +158,6 @@ export default function App() {
     [selection],
   );
   useEffect(() => () => requestController.current?.abort(), []);
-  useEffect(
-    () => () => {
-      if (adjustedPhoto) URL.revokeObjectURL(adjustedPhoto.url);
-    },
-    [adjustedPhoto],
-  );
   useEffect(() => {
     const online = () => {
       setOffline(false);
@@ -214,12 +199,6 @@ export default function App() {
     }
   }, [result, comparison, settingsVisible]);
   useEffect(() => {
-    if (!cameraVisible && focusCameraButton.current) {
-      focusCameraButton.current = false;
-      cameraButton.current?.focus();
-    }
-  }, [cameraVisible]);
-  useEffect(() => {
     if (!settingsVisible && restoreSettingsFocus.current) {
       restoreSettingsFocus.current = false;
       settingsButton.current?.focus();
@@ -233,124 +212,56 @@ export default function App() {
     setPending(null);
   };
 
-  const chooseFile = (file: File | undefined) => {
-    if (!file) return;
-    const missingTypeWithSupportedName =
-      !file.type && /\.(jpe?g|png|webp)$/i.test(file.name);
-    if (!imageTypes.has(file.type) && !missingTypeWithSupportedName) {
-      setError(
-        /\.(heic|heif)$/i.test(file.name) || /image\/hei[cf]/i.test(file.type)
-          ? 'This HEIC photo cannot be opened here. Export it as JPG or use Take Photo.'
-          : 'Choose a JPG, JPEG, PNG, or WEBP image. Other file types are not supported.',
-      );
-      return;
-    }
-    if (!config) {
-      setError(
-        'The application is still loading its upload settings. Please try again in a moment.',
-      );
-      return;
-    }
-    if (file.size > config.max_image_bytes) {
-      setError(
-        `This image is too large. Choose an image smaller than ${(config.max_image_bytes / 1024 / 1024).toFixed(0)} MB.`,
-      );
-      return;
-    }
-    if (!file.size) {
-      setError('This image file is empty. Choose another photo.');
-      return;
-    }
-    cancel();
-    // Some phone pickers omit MIME metadata; the server still checks the actual bytes.
-    const selectedFile = file.type
-      ? file
-      : new File([file], file.name, {
-          type: /\.png$/i.test(file.name)
-            ? 'image/png'
-            : /\.webp$/i.test(file.name)
-              ? 'image/webp'
-              : 'image/jpeg',
-          lastModified: file.lastModified,
-        });
-    setSelection({
-      file: selectedFile,
-      url: URL.createObjectURL(selectedFile),
-    });
-    setResult(null);
-    setComparison(null);
-    setOriginalUrl(null);
-    setError(null);
-    setSaveError(null);
-    setSavedInstructionId(null);
-    setRestoredImage(null);
-    setAdjustedPhoto(null);
-    setCheckedDocumentIds([]);
-    setEditorVisible(false);
-  };
-
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    if (event.dataTransfer.files.length !== 1) {
-      setError('Choose one notice image at a time.');
-      return;
-    }
-    chooseFile(event.dataTransfer.files[0]);
-  };
-
-  const run = async (
-    kind: Exclude<PendingRequest, null>,
-    demo?: DemoSummary,
-  ) => {
-    if (kind !== 'demo' && !selection) return;
+  const runDemo = async (demo: DemoSummary) => {
     cancel();
     const version = requestVersion.current;
     const controller = new AbortController();
     requestController.current = controller;
-    setPending(kind);
+    setPending('demo');
     setError(null);
     setSaveError(null);
-    setSavedInstructionId(null);
-    setRestoredImage(null);
-    setCheckedDocumentIds([]);
     try {
-      if (kind === 'demo' && demo) {
-        const nextResult = await loadDemo(demo.id, controller.signal);
-        if (version !== requestVersion.current) return;
-        setSelection(null);
-        setOriginalUrl(demo.image_url);
-        setResult(nextResult);
-        setComparison(null);
-      } else if (kind === 'comparison' && selection) {
-        const nextComparison = await compareImage(
-          adjustedPhoto?.file ?? selection.file,
-          controller.signal,
-        );
-        if (version !== requestVersion.current) return;
-        setOriginalUrl(selection.url);
-        setComparison(nextComparison);
-        setResult(null);
-      } else if (selection) {
-        const nextResult = await analyzeImage(
-          adjustedPhoto?.file ?? selection.file,
-          controller.signal,
-          model || undefined,
-        );
-        if (version !== requestVersion.current) return;
-        setOriginalUrl(selection.url);
-        setResult(nextResult);
-        setComparison(null);
-      }
-    } catch (requestError) {
+      const nextResult = await loadDemo(demo.id, controller.signal);
+      if (version !== requestVersion.current) return;
+      setSelection(null);
+      setOriginalUrl(demo.image_url);
+      setResult(nextResult);
+      setComparison(null);
+      setActiveInboxId(null);
+      setInitialSection(undefined);
+      setRestoredImage(null);
+      setSavedInstructionId(null);
+      setCheckedDocumentIds([]);
+    } catch (failure) {
       if (version === requestVersion.current && !controller.signal.aborted)
-        setError(describeError(requestError));
+        setError(describeError(failure));
     } finally {
       if (version === requestVersion.current) {
         setPending(null);
         requestController.current = null;
       }
     }
+  };
+
+  const openInboxResult = (notice: {
+    id: string;
+    file: File;
+    result: AnalysisResult;
+    target?: OverviewSection;
+  }) => {
+    cancel();
+    const url = URL.createObjectURL(notice.file);
+    setSelection({ file: notice.file, url });
+    setOriginalUrl(url);
+    setResult(notice.result);
+    setComparison(null);
+    setActiveInboxId(notice.id);
+    setInitialSection(notice.target);
+    setCheckedDocumentIds(inboxProgress[notice.id] ?? []);
+    setSavedInstructionId(inboxSavedIds[notice.id] ?? null);
+    setRestoredImage(null);
+    setSaveError(null);
+    setError(null);
   };
 
   const startOver = () => {
@@ -363,14 +274,12 @@ export default function App() {
     setSaveError(null);
     setSavedInstructionId(null);
     setRestoredImage(null);
-    setAdjustedPhoto(null);
     setCheckedDocumentIds([]);
-    setEditorVisible(false);
-    fileInput.current?.focus();
+    setActiveInboxId(null);
+    setInitialSection(undefined);
   };
 
   const hasResult = Boolean(result || comparison);
-  const liveDisabled = offline || !config?.live_available;
 
   const saveCurrentInstruction = async () => {
     if (!result || saving || savedInstructionId) return;
@@ -399,7 +308,14 @@ export default function App() {
         imageName,
         checkedDocumentIds,
       });
-      if (version === requestVersion.current) setSavedInstructionId(saved.id);
+      if (version === requestVersion.current) {
+        setSavedInstructionId(saved.id);
+        if (activeInboxId)
+          setInboxSavedIds((previous) => ({
+            ...previous,
+            [activeInboxId]: saved.id,
+          }));
+      }
     } catch (saveFailure) {
       if (version === requestVersion.current)
         setSaveError(describeError(saveFailure));
@@ -412,7 +328,6 @@ export default function App() {
     cancel();
     const url = URL.createObjectURL(entry.image);
     setSelection(null);
-    setAdjustedPhoto(null);
     setRestoredImage({ image: entry.image, imageName: entry.imageName, url });
     setOriginalUrl(url);
     setResult(entry.result);
@@ -422,10 +337,14 @@ export default function App() {
     setSaveError(null);
     setError(null);
     setLibraryVisible(false);
+    setActiveInboxId(null);
+    setInitialSection(undefined);
   };
 
   const changeDocumentProgress = (ids: string[]) => {
     setCheckedDocumentIds(ids);
+    if (activeInboxId)
+      setInboxProgress((previous) => ({ ...previous, [activeInboxId]: ids }));
     if (!savedInstructionId) return;
     const id = savedInstructionId;
     const version = requestVersion.current;
@@ -496,6 +415,35 @@ export default function App() {
               while this page is available.
             </p>
           )}
+          {!hasResult && !libraryVisible && (
+            <section className="intro">
+              <h1>
+                Find what matters
+                <br />
+                <em>in a notice.</em>
+              </h1>
+            </section>
+          )}
+          <NoticeInbox
+            config={config}
+            offline={offline}
+            profile={personal.profile}
+            feedbackEntries={personal.feedback}
+            active={!hasResult && !libraryVisible && !settingsVisible}
+            onEditProfile={editProfile}
+            onOpen={openInboxResult}
+            onComparison={(next, file) => {
+              cancel();
+              const url = URL.createObjectURL(file);
+              setSelection({ file, url });
+              setOriginalUrl(url);
+              setResult(null);
+              setComparison(next);
+              setActiveInboxId(null);
+              setInitialSection(undefined);
+              setError(null);
+            }}
+          />
           {libraryVisible ? (
             <SavedInstructions
               onOpen={openSavedInstruction}
@@ -503,19 +451,17 @@ export default function App() {
               onChanged={(deletedId) => {
                 if (deletedId === savedInstructionId)
                   setSavedInstructionId(null);
+                setInboxSavedIds((previous) =>
+                  Object.fromEntries(
+                    Object.entries(previous).filter(
+                      ([, id]) => id !== deletedId,
+                    ),
+                  ),
+                );
               }}
             />
           ) : (
             <>
-              {!hasResult && (
-                <section className="intro">
-                  <h1>
-                    Find what matters
-                    <br />
-                    <em>in a notice.</em>
-                  </h1>
-                </section>
-              )}
               {configError && !offline && (
                 <div className="bootstrap-error">
                   <ErrorNotice message={configError} />
@@ -532,250 +478,21 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {!hasResult && (
-                <section
-                  className="upload-section"
-                  aria-label="Upload a notice"
-                >
-                  <input
-                    className="visually-hidden"
-                    ref={fileInput}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                    aria-label="Upload notice image"
-                    onChange={(event) => {
-                      chooseFile(event.target.files?.[0]);
-                      event.target.value = '';
-                    }}
-                  />
-                  {!selection ? (
-                    <div
-                      className={`drop-zone ${dragging ? 'is-dragging' : ''}`}
-                      onDragOver={(event) => {
-                        event.preventDefault();
-                        setDragging(true);
-                      }}
-                      onDragLeave={() => setDragging(false)}
-                      onDrop={onDrop}
-                    >
-                      <div className="upload-icon">
-                        <ImagePlus
-                          size={32}
-                          strokeWidth={1.7}
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <h2>Drop your notice here</h2>
-                      <p>Upload a photo or use your phone’s camera.</p>
-                      <div className="upload-actions">
-                        <button
-                          className="primary-button"
-                          type="button"
-                          disabled={!config || Boolean(pending)}
-                          onClick={() => fileInput.current?.click()}
-                        >
-                          <Upload size={18} aria-hidden="true" />
-                          Upload Image
-                        </button>
-                        <button
-                          className="secondary-button"
-                          ref={cameraButton}
-                          type="button"
-                          disabled={!config || Boolean(pending)}
-                          onClick={() => setCameraVisible(true)}
-                        >
-                          <Camera size={18} aria-hidden="true" />
-                          Take Photo
-                        </button>
-                      </div>
-                      <span className="file-format">
-                        JPG, PNG or WEBP
-                        {config &&
-                          ` · up to ${(config.max_image_bytes / 1024 / 1024).toFixed(0)} MB`}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="selected-image-card">
-                      <div className="preview-top">
-                        <span>
-                          <CheckCheck size={17} aria-hidden="true" />
-                          Image ready
-                        </span>
-                        <div className="preview-actions">
-                          <button
-                            className="text-button"
-                            type="button"
-                            disabled={Boolean(pending)}
-                            onClick={() => setEditorVisible(true)}
-                          >
-                            Adjust photo
-                          </button>
-                          {adjustedPhoto && (
-                            <button
-                              className="text-button"
-                              type="button"
-                              disabled={Boolean(pending)}
-                              onClick={() => setAdjustedPhoto(null)}
-                            >
-                              Use original
-                            </button>
-                          )}
-                          <button
-                            className="text-button"
-                            ref={cameraButton}
-                            type="button"
-                            disabled={Boolean(pending)}
-                            onClick={() => setCameraVisible(true)}
-                          >
-                            <Camera size={16} aria-hidden="true" />
-                            Retake photo
-                          </button>
-                          <button
-                            className="text-button"
-                            type="button"
-                            disabled={Boolean(pending)}
-                            onClick={() => fileInput.current?.click()}
-                          >
-                            Change image
-                          </button>
-                        </div>
-                      </div>
-                      <div className="image-preview">
-                        <img
-                          src={adjustedPhoto?.url ?? selection.url}
-                          alt="Preview of the selected notice"
-                        />
-                      </div>
-                      <div className="preview-bottom">
-                        <p className="filename">
-                          {selection.file.name}
-                          <span>
-                            {(selection.file.size / 1024 / 1024).toFixed(2)} MB
-                          </span>
-                        </p>
-                        <button
-                          className="primary-button"
-                          type="button"
-                          disabled={Boolean(pending) || liveDisabled}
-                          onClick={() => void run('analysis')}
-                        >
-                          Generate Instructions
-                          <ArrowRight size={18} aria-hidden="true" />
-                        </button>
-                      </div>
-                      <p className="photo-tip">
-                        Check that the small print is sharp and there’s no
-                        glare.
-                      </p>
-                      {adjustedPhoto && (
-                        <p className="photo-tip">
-                          Adjusted copy for analysis. Saving keeps the original
-                          photo.
-                        </p>
-                      )}
-                      {selection.file.size > MAX_UPLOAD_BYTES && (
-                        <p className="photo-tip">
-                          Large photos are compressed for analysis. This preview
-                          shows the original.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {error && (
-                    <ErrorNotice
-                      message={error}
-                      onDismiss={() => setError(null)}
-                    />
-                  )}
-                  {pending && (
-                    <div className="processing-state" role="status">
-                      <LoaderCircle
-                        className="spin"
-                        size={24}
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <strong>
-                          {pending === 'demo'
-                            ? 'Opening example…'
-                            : pending === 'comparison'
-                              ? 'Comparing models…'
-                              : 'Analyzing notice…'}
-                        </strong>
-                        <p>
-                          {pending === 'demo'
-                            ? 'Loading the sample notice.'
-                            : 'This may take a moment.'}
-                        </p>
-                      </div>
-                      <button
-                        className="text-button"
-                        type="button"
-                        onClick={cancel}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                  {config && !config.live_available && (
-                    <p className="availability-note">
-                      <InfoDot />
-                      Photo analysis is unavailable. You can still try an
-                      example.
-                    </p>
-                  )}
-                  {!config && !configError && (
-                    <p className="availability-note" role="status">
-                      Loading…
-                    </p>
-                  )}
-                  <PrivacyNote />
-                  {config &&
-                    (config.debug_enabled || config.comparison_enabled) && (
-                      <details className="experiment-settings">
-                        <summary>Research controls</summary>
-                        <div>
-                          {config.models.length > 0 && (
-                            <label>
-                              Analysis model
-                              <select
-                                value={model}
-                                onChange={(event) =>
-                                  setModel(event.target.value)
-                                }
-                                disabled={Boolean(pending)}
-                              >
-                                <option value="">Server default</option>
-                                {config.models.map((name) => (
-                                  <option key={name} value={name}>
-                                    {name}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                          {config.comparison_enabled && (
-                            <>
-                              <p>
-                                Run this image through the configured comparison
-                                models. Each model makes a separate API request.
-                              </p>
-                              <button
-                                className="secondary-button"
-                                type="button"
-                                disabled={
-                                  !selection || Boolean(pending) || liveDisabled
-                                }
-                                onClick={() => void run('comparison')}
-                              >
-                                Compare models
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </details>
-                    )}
-                </section>
+              {!hasResult && error && (
+                <ErrorNotice message={error} onDismiss={() => setError(null)} />
+              )}
+              {pending && (
+                <div className="processing-state" role="status">
+                  <LoaderCircle className="spin" size={24} />
+                  <strong>Opening example…</strong>
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={cancel}
+                  >
+                    Cancel
+                  </button>
+                </div>
               )}
 
               {!hasResult && (
@@ -799,7 +516,7 @@ export default function App() {
                           type="button"
                           disabled={Boolean(pending)}
                           key={demo.id}
-                          onClick={() => void run('demo', demo)}
+                          onClick={() => void runDemo(demo)}
                         >
                           <div className="demo-thumbnail">
                             <img src={demo.image_url} alt="" />
@@ -833,7 +550,7 @@ export default function App() {
                       disabled={saving}
                     >
                       <ChevronLeft size={17} aria-hidden="true" />
-                      Try another notice
+                      {activeInboxId ? 'Back to notices' : 'Try another notice'}
                     </button>
                     {result && (
                       <button
@@ -881,6 +598,7 @@ export default function App() {
                   {result && (
                     <InstructionResult
                       result={result}
+                      initialSection={initialSection}
                       profile={personal.profile}
                       profileError={personal.error}
                       feedbackEntries={personal.feedback}
@@ -995,35 +713,6 @@ export default function App() {
         <span>VisNotice</span>
         <span>Prototype</span>
       </footer>
-      {cameraVisible && (
-        <CameraCapture
-          onClose={() => setCameraVisible(false)}
-          onPhoto={(file) => {
-            focusCameraButton.current = true;
-            chooseFile(file);
-            setCameraVisible(false);
-          }}
-          onUpload={() => {
-            setCameraVisible(false);
-            fileInput.current?.click();
-          }}
-        />
-      )}
-      {editorVisible && selection && (
-        <PhotoEditor
-          file={selection.file}
-          url={selection.url}
-          onClose={() => setEditorVisible(false)}
-          onApply={(file) => {
-            setAdjustedPhoto({ file, url: URL.createObjectURL(file) });
-            setEditorVisible(false);
-          }}
-        />
-      )}
     </div>
   );
-}
-
-function InfoDot() {
-  return <CircleAlert size={16} aria-hidden="true" />;
 }

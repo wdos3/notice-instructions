@@ -10,6 +10,8 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { installBrowserFileAPIs } from '../tests/browserFiles';
+import { overviewFixture } from '../tests/overviewFixture';
 import { demos } from '../shared/fixtures';
 import type { PublicConfig } from '../shared/schema';
 import {
@@ -20,6 +22,11 @@ import {
   deleteSavedInstruction,
 } from './savedInstructions';
 
+vi.mock('./imageUpload', async (original) => ({
+  ...(await original<typeof import('./imageUpload')>()),
+  createImagePreview: vi.fn(async (file: File) => file),
+  prepareOverviewUpload: vi.fn(async (file: File) => file),
+}));
 vi.mock('./savedInstructions', () => ({
   saveInstruction: vi.fn(),
   listSavedInstructionPage: vi.fn(),
@@ -67,6 +74,8 @@ function setupFetch(
           image_url,
         })),
       );
+    if (url === '/api/overview')
+      return json({ overview: overviewFixture(), timing_ms: 150 });
     if (url === '/api/analyze')
       return analyzeResponse
         ? analyzeResponse()
@@ -85,6 +94,7 @@ function setupFetch(
 }
 async function upload(
   file = new File(['notice'], 'notice.png', { type: 'image/png' }),
+  maxBytes = config.max_image_bytes,
 ) {
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Upload Image' })).toBeEnabled(),
@@ -92,9 +102,17 @@ async function upload(
   fireEvent.change(screen.getByLabelText('Upload notice image'), {
     target: { files: [file] },
   });
+  if (
+    file.size &&
+    file.size <= maxBytes &&
+    (!file.type || file.type.startsWith('image/'))
+  )
+    await screen.findByAltText('Preview of the selected notice');
+  else await screen.findByRole('alert');
 }
 
 beforeEach(() => {
+  installBrowserFileAPIs();
   vi.mocked(saveInstruction).mockReset();
   vi.mocked(listSavedInstructionPage)
     .mockReset()
@@ -144,9 +162,11 @@ describe('notice upload and processing', () => {
     render(<App />);
     await upload();
     expect(screen.getByAltText('Preview of the selected notice')).toBeVisible();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
     });
@@ -172,7 +192,7 @@ describe('notice upload and processing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Settings' })).toHaveFocus();
     expect(
-      screen.queryByRole('button', { name: 'Generate Instructions' }),
+      screen.queryByRole('button', { name: 'View details' }),
     ).not.toBeInTheDocument();
     expect(screen.getByText('Your priorities')).toBeInTheDocument();
     expect(
@@ -198,9 +218,11 @@ describe('notice upload and processing', () => {
   it('keeps the current result and checklist when visiting settings', async () => {
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
     });
@@ -270,9 +292,11 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
     });
@@ -323,9 +347,11 @@ describe('notice upload and processing', () => {
     vi.mocked(saveInstruction).mockResolvedValue(entry);
     render(<App />);
     await upload(photo);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: result.analysis.document.title_english,
     });
@@ -380,9 +406,11 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
     });
@@ -412,9 +440,11 @@ describe('notice upload and processing', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
       false,
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Build a student research team',
@@ -436,16 +466,16 @@ describe('notice upload and processing', () => {
     render(<App />);
     await upload(new File(['pdf'], 'notice.jpg', { type: 'application/pdf' }));
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Other file types are not supported',
+      'Choose a JPG, JPEG, PNG, or WEBP',
     );
     await upload(new File([], 'notice.jpg', { type: 'image/jpeg' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('file is empty');
+    expect(screen.getByRole('alert')).toHaveTextContent('nonempty image');
     await upload(
       new File([new Uint8Array(config.max_image_bytes + 1)], 'notice.png', {
         type: 'image/png',
       }),
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('image is too large');
+    expect(screen.getByRole('alert')).toHaveTextContent('up to 1 MB');
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
       false,
     );
@@ -463,18 +493,22 @@ describe('notice upload and processing', () => {
     });
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'couldn’t connect to the server',
     );
     expect(
       screen.getByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Join the international student welcome session',
@@ -496,9 +530,11 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'closer to the poster with less glare',
     );
@@ -511,9 +547,11 @@ describe('notice upload and processing', () => {
     setupFetch(async () => json({ analysis: { title: 'Do not render me' } }));
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'could not be validated',
     );
@@ -548,17 +586,28 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    expect(screen.getByText('Preparing full instructions…')).toBeVisible();
+    expect(
+      screen.getByText('Preparing full instructions…').parentElement,
+    ).not.toHaveTextContent(/\d+%/);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
+        true,
+      ),
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Analyzing notice');
-    expect(screen.getByRole('status')).not.toHaveTextContent(/\d+%/);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     resolveRequest(
       json({ analysis: demos[0].analysis, debug: null, synthetic: false }),
     );
     await waitFor(() =>
-      expect(screen.queryByRole('status')).not.toBeInTheDocument(),
+      expect(
+        screen.queryByText('Preparing full instructions…'),
+      ).not.toBeInTheDocument(),
     );
     expect(
       screen.queryByRole('heading', { name: 'Build a student research team' }),
@@ -569,9 +618,7 @@ describe('notice upload and processing', () => {
     setupFetch(undefined, { ...config, live_available: false });
     render(<App />);
     await upload();
-    expect(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Read notice' })).toBeDisabled();
     expect(
       screen.getByText(/Photo analysis is unavailable/),
     ).toBeInTheDocument();
@@ -618,7 +665,7 @@ describe('notice upload and processing', () => {
       'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
     );
     expect(regularUpload).not.toHaveAttribute('capture');
-    expect(regularUpload).not.toHaveAttribute('multiple');
+    expect(regularUpload).toHaveAttribute('multiple');
     const uploadClick = vi.spyOn(regularUpload, 'click');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Take Photo' })).toBeEnabled(),
@@ -644,14 +691,14 @@ describe('notice upload and processing', () => {
     ).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Use photo' }));
     expect(
-      screen.getByAltText('Preview of the selected notice'),
+      await screen.findByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
       false,
     );
     expect(stop).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Retake photo' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Retake photo' }));
+    expect(screen.getByRole('button', { name: 'Take Photo' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Take Photo' }));
     expect(
       screen.getByRole('dialog', { name: 'Take a notice photo' }),
     ).toBeInTheDocument();
@@ -672,9 +719,11 @@ describe('notice upload and processing', () => {
       screen.getByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Generate Instructions' }),
-    );
+    if (screen.queryByRole('button', { name: 'Read notice' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByRole('button', { name: 'View details' });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {
         name: 'Build a student research team',
@@ -695,6 +744,7 @@ describe('notice upload and processing', () => {
       new File([new Uint8Array(4_000_001)], 'photo.jpg', {
         type: 'image/jpeg',
       }),
+      25 * 1024 * 1024,
     );
     expect(
       screen.getByText(

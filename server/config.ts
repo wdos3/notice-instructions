@@ -24,6 +24,12 @@ export interface AppConfig {
   apiKey: string | undefined;
   model: string | undefined;
   reasoningEffort: ReasoningEffort | undefined;
+  overview: {
+    model: string | undefined;
+    reasoningEffort: ReasoningEffort | undefined;
+    timeoutMs: number;
+    maxOutputTokens: number;
+  };
   serviceTier: 'auto' | 'default' | 'fast' | 'flex' | 'priority' | undefined;
   debugEnabled: boolean;
   comparisonEnabled: boolean;
@@ -153,6 +159,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     apiKey: env.OPENAI_API_KEY?.trim() || undefined,
     model,
     reasoningEffort,
+    overview: {
+      model: env.OPENAI_OVERVIEW_MODEL?.trim() || model,
+      reasoningEffort: env.OPENAI_OVERVIEW_REASONING_EFFORT?.trim()
+        ? reasoningEffortSchema.parse(
+            env.OPENAI_OVERVIEW_REASONING_EFFORT.trim(),
+          )
+        : reasoningEffort,
+      timeoutMs: positiveInteger(
+        env.OPENAI_OVERVIEW_TIMEOUT_MS,
+        25000,
+        'OPENAI_OVERVIEW_TIMEOUT_MS',
+      ),
+      maxOutputTokens: positiveInteger(
+        env.OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS,
+        1600,
+        'OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS',
+      ),
+    },
     serviceTier,
     debugEnabled: enabled(env.DEBUG_PANEL_ENABLED, 'DEBUG_PANEL_ENABLED'),
     comparisonEnabled,

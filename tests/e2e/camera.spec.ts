@@ -130,20 +130,20 @@ for (const theme of ['light', 'dark'] as const) {
       page.getByAltText('Preview of the selected notice'),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Retake photo' }),
+      page.getByRole('button', { name: 'Take Photo' }),
     ).toBeFocused();
     await expect(page.getByText(/notice-photo-\d+\.jpg/)).toBeVisible();
     const original = await page
       .getByAltText('Preview of the selected notice')
       .getAttribute('src');
-    await page.getByRole('button', { name: 'Retake photo' }).click();
+    await page.getByRole('button', { name: 'Take Photo' }).click();
     await expect(
       page.getByRole('button', { name: 'Capture photo' }),
     ).toBeEnabled();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: 'Retake photo' }),
+      page.getByRole('button', { name: 'Take Photo' }),
     ).toBeFocused();
     await expect(
       page.getByAltText('Preview of the selected notice'),
@@ -175,7 +175,7 @@ test('Upload Image opens only the image chooser and does not request a camera', 
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload Image', exact: true }).click();
   const picker = await chooser;
-  expect(picker.isMultiple()).toBe(false);
+  expect(picker.isMultiple()).toBe(true);
   await picker.setFiles(await uploadPhoto());
   await expect(
     page.getByAltText('Preview of the selected notice'),

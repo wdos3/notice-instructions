@@ -8,7 +8,12 @@ import {
   vi,
   type Mock,
 } from 'vitest';
-import { MAX_UPLOAD_BYTES, prepareImageUpload } from './imageUpload';
+import {
+  MAX_UPLOAD_BYTES,
+  prepareImageUpload,
+  prepareOverviewUpload,
+  createImagePreview,
+} from './imageUpload';
 
 const largePhoto = () =>
   new File([new Uint8Array(MAX_UPLOAD_BYTES + 1)], 'phone.png', {
@@ -48,6 +53,41 @@ afterEach(() => {
 });
 
 describe('phone photo upload preparation', () => {
+  it('prepares a bounded overview even from a small file without changing the original', async () => {
+    const original = new File(['original bytes'], 'notice.webp', {
+      type: 'image/webp',
+    });
+    const prepared = await prepareOverviewUpload(
+      original,
+      new AbortController().signal,
+    );
+    expect(prepared.name).toBe('notice-overview.jpg');
+    expect(prepared.type).toBe('image/jpeg');
+    expect(original.name).toBe('notice.webp');
+    expect(original.type).toBe('image/webp');
+    expect(encode.mock.contexts[0]).toMatchObject({
+      width: 1800,
+      height: 1350,
+    });
+    expect(encode.mock.calls[0][2]).toBe(0.85);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:photo');
+  });
+  it('creates small thumbnails and stops an overview cancelled during encoding', async () => {
+    const original = new File(['original'], 'photo.jpg', {
+      type: 'image/jpeg',
+    });
+    await createImagePreview(original);
+    expect(encode.mock.contexts[0]).toMatchObject({ width: 320, height: 240 });
+    const controller = new AbortController();
+    encode.mockImplementation(function (callback) {
+      controller.abort();
+      callback(new Blob(['small']));
+    });
+    await expect(
+      prepareOverviewUpload(original, controller.signal),
+    ).rejects.toThrow();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
   it('keeps supported smaller files byte-identical without opening them', async () => {
     const photo = new File(['original bytes'], 'notice.webp', {
       type: 'image/webp',

@@ -547,6 +547,7 @@ export const configSchema = z.strictObject({
   comparison_enabled: z.boolean(),
   models: z.array(z.string()),
   max_image_bytes: z.number().positive(),
+  overview_concurrency: z.number().int().min(1).max(2).optional(),
 });
 export type PublicConfig = z.infer<typeof configSchema>;
 export const demoSummarySchema = z.strictObject({

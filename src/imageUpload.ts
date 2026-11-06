@@ -3,6 +3,70 @@ export const MAX_UPLOAD_BYTES = 4_000_000;
 const MIN_LONG_EDGE = 2400;
 const MAX_PIXELS = 60_000_000;
 
+async function resizedJpeg(
+  file: File,
+  maxEdge: number,
+  quality: number,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  signal?.throwIfAborted();
+  const url = URL.createObjectURL(file);
+  const photo = new Image();
+  try {
+    photo.src = url;
+    await photo.decode();
+    signal?.throwIfAborted();
+    if (
+      !photo.naturalWidth ||
+      !photo.naturalHeight ||
+      photo.naturalWidth * photo.naturalHeight > MAX_PIXELS
+    )
+      throw new Error(
+        'This image is too large to open. Choose a smaller photo.',
+      );
+    const scale = Math.min(
+      1,
+      maxEdge / Math.max(photo.naturalWidth, photo.naturalHeight),
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context)
+      throw new Error('This browser could not prepare a photo preview.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    const result = await encodeJpeg(canvas, quality);
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    photo.src = '';
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Keep a collection's thumbnails small without replacing its original files. */
+export function createImagePreview(file: File): Promise<Blob> {
+  return resizedJpeg(file, 320, 0.8);
+}
+
+/** Send a small first-pass copy; the full-reading upload remains independent. */
+export async function prepareOverviewUpload(
+  file: File,
+  signal: AbortSignal,
+): Promise<File> {
+  const blob = await resizedJpeg(file, 1800, 0.85, signal);
+  if (blob.size > MAX_UPLOAD_BYTES)
+    throw new Error(
+      'This overview photo is too large to send. Crop closer to the notice.',
+    );
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-overview.jpg`, {
+    type: 'image/jpeg',
+    lastModified: file.lastModified,
+  });
+}
+
 function checkCancelled(signal: AbortSignal) {
   signal.throwIfAborted();
 }

@@ -19,6 +19,8 @@ import {
   type AnalysisResult,
 } from '../shared/schema.js';
 import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer.js';
+import { createOverviewReader, type OverviewReader } from './overview.js';
+import { overviewResultSchema, normalizeOverview } from '../shared/overview.js';
 import {
   createProfileInterpreter,
   type ProfileInterpreter,
@@ -44,6 +46,7 @@ import {
 export interface AppOptions {
   config: AppConfig;
   analyzer?: DocumentAnalyzer;
+  overviewReader?: OverviewReader;
   profileInterpreter?: ProfileInterpreter;
   productionDirectory?: string;
   trustedProxyHops?: number;
@@ -75,6 +78,7 @@ function visibleResult(
 export function createApp({
   config,
   analyzer = createDocumentAnalyzer(config),
+  overviewReader = createOverviewReader(config),
   profileInterpreter = createProfileInterpreter(config),
   productionDirectory,
   trustedProxyHops = 0,
@@ -129,6 +133,7 @@ export function createApp({
         comparison_enabled: config.comparisonEnabled,
         models: config.comparisonEnabled ? config.comparisonModels : [],
         max_image_bytes: config.maxImageBytes,
+        overview_concurrency: Math.min(2, config.maxConcurrentAnalyses),
       }),
     ),
   );
@@ -175,22 +180,27 @@ export function createApp({
     );
   });
 
-  const limiter = rateLimit({
-    windowMs: config.rateLimitWindowMs,
-    limit: config.rateLimitRequests,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (_request, response) => {
-      response.locals.errorCode = 'RATE_LIMIT';
-      response.status(429).json({
-        error: {
-          code: 'RATE_LIMIT',
-          message:
-            'You have analyzed several notices recently. Wait a moment before trying again.',
-        },
-      });
-    },
-  });
+  const createLimiter = () =>
+    rateLimit({
+      windowMs: config.rateLimitWindowMs,
+      limit: config.rateLimitRequests,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      handler: (_request, response) => {
+        response.locals.errorCode = 'RATE_LIMIT';
+        response.status(429).json({
+          error: {
+            code: 'RATE_LIMIT',
+            message:
+              'You have analyzed several notices recently. Wait a moment before trying again.',
+          },
+        });
+      },
+    });
+  const limiter = createLimiter();
+  // A batch of overviews must not consume the separate detail/profile minute allowance.
+  // Both stages still share the global call, concurrency and budget guard.
+  const overviewLimiter = createLimiter();
   let activeAnalyses = 0;
   const checkLength: RequestHandler = (request, _response, next) => {
     const length = Number(request.get('content-length'));
@@ -303,6 +313,7 @@ export function createApp({
   const limitedWork = async <T>(
     request: Request,
     work: (signal: AbortSignal) => Promise<{ result: T; cost: number | null }>,
+    stage: 'overview' | 'detail' = 'detail',
   ) => {
     const controller = new AbortController();
     const disconnected = () => {
@@ -320,7 +331,7 @@ export function createApp({
           'This analysis was cancelled.',
           499,
         );
-      lease = await guard.acquire(request.ip ?? 'unknown');
+      lease = await guard.acquire(request.ip ?? 'unknown', stage);
       if (controller.signal.aborted) {
         cost = 0;
         throw new AppError(
@@ -401,6 +412,36 @@ export function createApp({
     },
   );
 
+  app.post(
+    '/api/overview',
+    ensureSameOrigin,
+    overviewLimiter,
+    ensureLive,
+    checkLength,
+    processUpload(async (request, response) => {
+      if (request.body?.model !== undefined)
+        throw new AppError(
+          'MODEL_NOT_ALLOWED',
+          'The overview model is configured by the developer.',
+          400,
+        );
+      const image = await validateImage(request.file, config);
+      const result = await limitedWork(
+        request,
+        async (signal) => {
+          const read = await overviewReader(image, signal);
+          return { result: read.result, cost: read.cost };
+        },
+        'overview',
+      );
+      response.json(
+        overviewResultSchema.parse({
+          ...result,
+          overview: normalizeOverview(result.overview),
+        }),
+      );
+    }),
+  );
   app.post(
     '/api/analyze',
     ensureSameOrigin,

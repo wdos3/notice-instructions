@@ -1,5 +1,6 @@
 import { type ZodType } from 'zod';
-import { prepareImageUpload } from './imageUpload';
+import { prepareImageUpload, prepareOverviewUpload } from './imageUpload';
+import { normalizeOverview, overviewResultSchema } from '../shared/overview';
 import {
   interpretationSchema,
   validateInterpretation,
@@ -30,6 +31,7 @@ async function request<T>(
   schema: ZodType<T>,
   init: RequestInit = {},
 ): Promise<T> {
+  init.signal?.throwIfAborted();
   let response: Response;
   try {
     response = await fetch(url, init);
@@ -127,6 +129,24 @@ export async function analyzeImage(
       signal,
     }),
   );
+}
+export async function readOverview(file: File, signal: AbortSignal) {
+  const body = new FormData();
+  body.append('image', await prepareOverviewUpload(file, signal));
+  const result = await request('/api/overview', overviewResultSchema, {
+    method: 'POST',
+    body,
+    signal,
+  });
+  try {
+    return { ...result, overview: normalizeOverview(result.overview) };
+  } catch (cause) {
+    throw new RequestError(
+      'The short reading could not be verified. Retry this notice.',
+      'INVALID_RESPONSE',
+      { cause },
+    );
+  }
 }
 export async function compareImage(
   file: File,

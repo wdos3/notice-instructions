@@ -1,0 +1,169 @@
+import { describe, it, expect, vi } from 'vitest';
+import sharp from 'sharp';
+import request from 'supertest';
+import { createOverviewReader } from './overview';
+import { loadConfig } from './config';
+import { createApp } from './app';
+import { validateImage } from './image';
+import { overviewFixture } from '../tests/overviewFixture';
+import type { ProviderRequest } from './analyzer';
+import { AppError } from './errors';
+import { demos } from '../shared/fixtures';
+
+const config = loadConfig({
+  OPENAI_API_KEY: 'fake-key',
+  OPENAI_MODEL: 'full-model',
+  OPENAI_REASONING_EFFORT: 'low',
+  OPENAI_OVERVIEW_MODEL: 'quick-model',
+  OPENAI_OVERVIEW_REASONING_EFFORT: 'minimal',
+});
+async function image() {
+  const buffer = await sharp({
+    create: { width: 2400, height: 3200, channels: 3, background: '#fff' },
+  })
+    .jpeg()
+    .toBuffer();
+  return validateImage({ buffer, mimetype: 'image/jpeg' }, config);
+}
+const response = () => ({
+  status: 'completed',
+  model: 'quick-model',
+  service_tier: 'default',
+  output_parsed: overviewFixture(),
+  usage: { input_tokens: 1000, output_tokens: 300 },
+});
+describe('small independent overview reader', () => {
+  it('keeps overview and detail minute limits separate while sharing guarded paid work', async () => {
+    const settings = loadConfig({
+      OPENAI_API_KEY: 'fake',
+      OPENAI_MODEL: 'model',
+      RATE_LIMIT_REQUESTS: '1',
+    });
+    const overviewReader = vi.fn().mockResolvedValue({
+      result: { overview: overviewFixture(), timing_ms: 1 },
+      cost: null,
+      usage: {},
+    });
+    const analyzer = vi.fn().mockResolvedValue({
+      analysis: demos[0].analysis,
+      debug: null,
+      synthetic: false,
+    });
+    const app = createApp({ config: settings, analyzer, overviewReader });
+    const source = await image();
+    await request(app)
+      .post('/api/overview')
+      .attach('image', source.bytes, 'a.jpg')
+      .expect(200);
+    await request(app)
+      .post('/api/overview')
+      .attach('image', source.bytes, 'b.jpg')
+      .expect(429);
+    await request(app)
+      .post('/api/analyze')
+      .attach('image', source.bytes, 'a.jpg')
+      .expect(200);
+    expect(overviewReader).toHaveBeenCalledOnce();
+    expect(analyzer).toHaveBeenCalledOnce();
+  });
+  it('uses one smaller upright image, a short separate prompt/schema and configured model/effort without full diagrams', async () => {
+    const parse = vi.fn().mockResolvedValue(response());
+    const source = await image();
+    const before = Buffer.from(source.bytes);
+    const result = await createOverviewReader(config, { parse })(
+      source,
+      new AbortController().signal,
+    );
+    const sent = parse.mock.calls[0][0] as ProviderRequest;
+    expect(sent.model).toBe('quick-model');
+    expect(sent.reasoning).toEqual({ effort: 'minimal' });
+    expect(sent.max_output_tokens).toBe(1600);
+    expect(sent.store).toBe(false);
+    expect(sent.input[1].content).toHaveLength(2);
+    expect(sent.input[0].content.length).toBeLessThan(8000);
+    expect(JSON.stringify(sent.text.format.schema)).not.toContain(
+      'action_groups',
+    );
+    const metadata = await sharp(
+      Buffer.from(sent.input[1].content[1].image_url.split(',')[1], 'base64'),
+    ).metadata();
+    expect(Math.max(metadata.width!, metadata.height!)).toBe(1800);
+    expect(source.bytes.equals(before)).toBe(true);
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(result.result.overview).toEqual(overviewFixture());
+  });
+  it.each(['malformed', 'incomplete', 'unsupported', 'unreadable'])(
+    'rejects %s responses without full-analysis fallback',
+    async (type) => {
+      const value = response();
+      if (type === 'malformed')
+        (value.output_parsed as unknown) = { title: 'Bad' };
+      if (type === 'incomplete') value.status = 'incomplete';
+      if (type === 'unsupported') value.output_parsed.language = 'xx';
+      if (type === 'unreadable')
+        Object.assign(value.output_parsed, {
+          status: 'unreadable',
+          points: [],
+          topics: [],
+          audience: null,
+          purpose: 'unknown',
+          purpose_point: null,
+          uncertainties: ['Small print cannot be read'],
+        });
+      const parse = vi.fn().mockResolvedValue(value);
+      await expect(
+        createOverviewReader(config, { parse })(
+          await image(),
+          new AbortController().signal,
+        ),
+      ).rejects.toBeInstanceOf(AppError);
+      expect(parse).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('aborts before spending credits and maps provider timeouts', async () => {
+    const parse = vi
+      .fn()
+      .mockRejectedValue({ name: 'APIConnectionTimeoutError' });
+    const reader = createOverviewReader(config, { parse });
+    const source = await image();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(reader(source, controller.signal)).rejects.toMatchObject({
+      code: 'REQUEST_CANCELLED',
+    });
+    expect(parse).not.toHaveBeenCalled();
+    await expect(
+      reader(source, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'API_TIMEOUT' });
+  });
+  it('shares upload validation/security and never calls the full analyzer at the overview endpoint', async () => {
+    const analyzer = vi.fn();
+    const overviewReader = vi.fn().mockResolvedValue({
+      result: { overview: overviewFixture(), timing_ms: 123 },
+      cost: null,
+      usage: {},
+    });
+    const app = createApp({ config, analyzer, overviewReader });
+    const source = await image();
+    await request(app)
+      .post('/api/overview')
+      .attach('image', source.bytes, 'notice.jpg')
+      .expect(200);
+    await request(app)
+      .post('/api/overview')
+      .attach('image', Buffer.from('fake'), 'notice.jpg')
+      .expect(415);
+    await request(app)
+      .post('/api/overview')
+      .set('Origin', 'https://elsewhere.test')
+      .attach('image', source.bytes, 'notice.jpg')
+      .expect(403);
+    await request(app)
+      .post('/api/overview')
+      .field('model', 'browser-choice')
+      .attach('image', source.bytes, 'notice.jpg')
+      .expect(400);
+    expect(analyzer).not.toHaveBeenCalled();
+    expect(overviewReader).toHaveBeenCalledTimes(1);
+  });
+});

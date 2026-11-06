@@ -78,7 +78,10 @@ export interface AnalysisLease {
   finish(actualCostUsd: number | null): Promise<void>;
 }
 export interface AnalysisGuard {
-  acquire(client: string): Promise<AnalysisLease>;
+  acquire(
+    client: string,
+    stage?: 'overview' | 'detail',
+  ): Promise<AnalysisLease>;
 }
 
 function denied(code: number): never {
@@ -192,22 +195,23 @@ export function createAnalysisGuard(
     }
   }
   return {
-    acquire: async (client) => {
+    acquire: async (client, stage = 'detail') => {
       if (config.requireShared && !config.redisUrl) return denied(5);
       const time = now();
       const day = new Date(time).toISOString().slice(0, 10);
       const bucket = Math.floor(time / app.rateLimitWindowMs);
       const clientKey = keyForClient(client);
+      const rateKey = `${clientKey}:${stage}`;
       const lease = randomUUID();
       const concurrentKey = `${prefix}:active`;
       const budgetKey = `${prefix}:budget:${day}`;
       if (config.redisUrl) {
-        const ttl = app.timeoutMs + 30_000;
+        const ttl = Math.max(app.timeoutMs, app.overview.timeoutMs) + 30_000;
         const outcome = await execute(
           acquireScript,
           [
             concurrentKey,
-            `${prefix}:rate:${clientKey}:${bucket}`,
+            `${prefix}:rate:${rateKey}:${bucket}`,
             `${prefix}:calls:${day}`,
             budgetKey,
           ],
@@ -245,7 +249,7 @@ export function createAnalysisGuard(
       for (const [key, value] of windows)
         if (value.ends <= time) windows.delete(key);
       for (const key of days.keys()) if (key !== day) days.delete(key);
-      const rate = windows.get(clientKey) ?? {
+      const rate = windows.get(rateKey) ?? {
         count: 0,
         ends: (bucket + 1) * app.rateLimitWindowMs,
       };
@@ -261,7 +265,7 @@ export function createAnalysisGuard(
       rate.count += 1;
       ledger.calls += 1;
       ledger.micros += config.reservationMicros;
-      windows.set(clientKey, rate);
+      windows.set(rateKey, rate);
       days.set(day, ledger);
       leases.add(lease);
       let finished = false;

@@ -1,3 +1,4 @@
+import { openUploadedNotice } from './inbox-helpers';
 import { openNoticeDetails } from './noticeDetails';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -94,7 +95,7 @@ test('explicit save keeps the original photo and uncertain instructions through 
     mimeType: 'image/jpeg',
     buffer: photo,
   });
-  await page.getByRole('button', { name: 'Generate Instructions' }).click();
+  await openUploadedNotice(page);
   await expect(
     page.getByRole('heading', { name: title, exact: true }),
   ).toBeVisible();

@@ -1,0 +1,242 @@
+import { describe, it, expect } from 'vitest';
+import {
+  normalizeOverview,
+  classifyOverview,
+  overviewPoints,
+} from './overview';
+import { blankProfile } from './profile';
+import { overviewFixture } from '../tests/overviewFixture';
+
+describe('compact overview contracts', () => {
+  it('preserves quoted Korean content without inventing dates and is idempotent', () => {
+    const input = overviewFixture();
+    const before = structuredClone(input);
+    expect(normalizeOverview(normalizeOverview(input))).toEqual(input);
+    expect(input).toEqual(before);
+    expect(normalizeOverview(input).points[1].text).not.toMatch(/2026/);
+  });
+  it.each(['missing-reference', 'no-facts', 'unreadable-facts', 'extra-field'])(
+    'rejects malformed %s',
+    (kind) => {
+      const input = overviewFixture();
+      if (kind === 'missing-reference') input.topics[0].point = 5;
+      if (kind === 'no-facts') input.points = [];
+      if (kind === 'unreadable-facts') input.status = 'unreadable';
+      if (kind === 'extra-field')
+        Object.assign(input, { html: '<script>bad()</script>' });
+      expect(() => normalizeOverview(input)).toThrow();
+    },
+  );
+  it('repairs repeated topic references without discarding their source facts', () => {
+    const input = overviewFixture();
+    input.topics.push({ ...input.topics[0], point: 1 });
+    const result = normalizeOverview(input);
+    expect(result.topics).toHaveLength(1);
+    expect(result.points).toEqual(input.points);
+    expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('withholds funding labels for gift-certificate draws and keeps their actual text', () => {
+    const input = overviewFixture();
+    input.points[0] = {
+      section: 'benefits',
+      text: 'Win a KRW 5,000 gift certificate in a draw',
+      source_quote: '추첨을 통해 상품권 5천원 증정',
+    };
+    input.topics = [{ category: 'funding', point: 0 }];
+    const result = normalizeOverview(input);
+    expect(result.topics).toEqual([]);
+    expect(result.points).toEqual(input.points);
+    expect(result.uncertainties).toContainEqual(
+      expect.stringContaining('not funding'),
+    );
+  });
+  it('withholds a broken optional audience association while keeping the readable overview', () => {
+    const input = overviewFixture();
+    input.audience!.point = 0;
+    const result = normalizeOverview(input);
+    expect(result.audience).toBeNull();
+    expect(result.points).toEqual(input.points);
+    expect(result.uncertainties).toContainEqual(
+      expect.stringContaining('Eligibility was not established'),
+    );
+    expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('does not confidently narrow an audience when a quoted leave exception was omitted', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Applicants must be enrolled undergraduates',
+      source_quote:
+        '학부 재학생 *휴학생도 참여는 가능하나 지원 대상에서는 제외',
+    };
+    const result = normalizeOverview(input);
+    expect(result.uncertainties).toContainEqual(
+      expect.stringContaining('students on leave'),
+    );
+    expect(
+      overviewPoints(result, 'important').some(
+        (point) => point.section === 'eligibility',
+      ),
+    ).toBe(false);
+  });
+  it('withholds inferred-year sentences and exposes their evidence problem', () => {
+    const input = overviewFixture();
+    input.points[1].text = 'Apply September 20, 2026';
+    const result = normalizeOverview(input);
+    expect(result.uncertainties.length).toBeGreaterThan(0);
+    expect(
+      overviewPoints(result, 'important').some((point) => point.index === 1),
+    ).toBe(false);
+    expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('limits important/potential/skip views to three/one/zero source-linked sentences', () => {
+    const input = overviewFixture();
+    expect(
+      overviewPoints(input, 'important').map((point) => point.section),
+    ).toEqual(['context', 'deadlines', 'action_flow']);
+    expect(overviewPoints(input, 'potential')).toHaveLength(1);
+    expect(overviewPoints(input, 'skippable')).toEqual([]);
+  });
+});
+
+describe('first-pass personal ranking', () => {
+  it('does not treat a recruiting headline as background just because of a model tag', () => {
+    const input = overviewFixture();
+    input.points = [input.points[0]];
+    input.audience = null;
+    input.topics = [];
+    input.purpose = 'background';
+    expect(classifyOverview(input, blankProfile()).level).toBe('potential');
+    input.points[0] = {
+      section: 'context',
+      text: 'Welcome to campus',
+      source_quote: '캠퍼스에 오신 것을 환영합니다',
+    };
+    expect(classifyOverview(input, blankProfile()).level).toBe('skippable');
+  });
+  it('does not make an optional deadline universally important or assume a blank profile is uninterested', () => {
+    expect(classifyOverview(overviewFixture(), blankProfile())).toMatchObject({
+      level: 'potential',
+      needsCheck: false,
+    });
+  });
+  it('names the matched priority and verifies the stated audience', () => {
+    const profile = blankProfile();
+    profile.categories.research = 'priority';
+    expect(classifyOverview(overviewFixture(), profile)).toMatchObject({
+      level: 'important',
+      explanation: expect.stringContaining('Research opportunities'),
+    });
+    const input = overviewFixture();
+    input.audience = null;
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'potential',
+      needsCheck: true,
+    });
+  });
+  it.each([
+    'limited',
+    'uncertain',
+    'conditional',
+    'unknown-followup',
+    'unresolved-profile',
+    'partial-avoidance',
+    'funding-goal',
+  ])('does not hide %s as safe to skip', (condition) => {
+    const input = overviewFixture();
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    if (condition === 'limited') input.coverage = 'limited';
+    if (condition === 'uncertain')
+      input.uncertainties = ['Eligibility is blurry'];
+    if (condition === 'conditional') input.follow_up = 'present';
+    if (condition === 'unknown-followup') input.follow_up = 'unknown';
+    if (condition === 'unresolved-profile')
+      profile.unresolved = ['Only in Seoul'];
+    if (condition === 'partial-avoidance')
+      input.topics.push({ category: 'funding', point: 0 });
+    if (condition === 'funding-goal')
+      profile.goals.push({
+        label: 'Paid work',
+        category: 'careers',
+        keywords: [],
+        preference: 'priority',
+        requires_funding: true,
+      });
+    expect(classifyOverview(input, profile).level).toBe('potential');
+  });
+  it('requires complete explicit avoidance; Less relevant preserves a justified green', () => {
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    expect(classifyOverview(overviewFixture(), profile).level).toBe(
+      'skippable',
+    );
+    expect(classifyOverview(overviewFixture(), profile, 'less').level).toBe(
+      'skippable',
+    );
+    expect(
+      classifyOverview(overviewFixture(), blankProfile(), 'less').level,
+    ).toBe('potential');
+    expect(
+      classifyOverview(overviewFixture(), profile, 'unsure'),
+    ).toMatchObject({ level: 'potential', needsCheck: true });
+  });
+  it('keeps obligations important and does not let avoidance or negative feedback hide them', () => {
+    const input = overviewFixture();
+    input.purpose = 'obligation';
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    expect(classifyOverview(input, profile, 'less').level).toBe('important');
+  });
+  it('blocks green when the text states a conditional survey despite a mistaken none flag', () => {
+    const input = overviewFixture('event');
+    input.points[3] = {
+      section: 'action_flow',
+      text: 'After using a shop, join the optional survey',
+      source_quote: '업소 이용 후 만족도 조사 참여',
+    };
+    const profile = blankProfile();
+    profile.categories.events = 'avoid';
+    expect(classifyOverview(input, profile).level).toBe('potential');
+    expect(classifyOverview(input, profile)).toMatchObject({
+      needsCheck: true,
+      explanation: expect.stringContaining('participation status is unknown'),
+    });
+  });
+  it('protects existing applicants even when a selection-stage overview says no follow-up', () => {
+    const input = overviewFixture();
+    input.points[3] = {
+      section: 'action_flow',
+      text: 'Attend interviews during October',
+      source_quote: '10월 중 면접',
+    };
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'potential',
+      needsCheck: true,
+    });
+  });
+  it('keyword boundaries avoid matching AI within unrelated words or claiming unverified goal labels', () => {
+    const input = overviewFixture();
+    const profile = blankProfile();
+    profile.goals = [
+      {
+        label: 'Research in Seoul',
+        category: 'research',
+        keywords: ['AI'],
+        preference: 'priority',
+        requires_funding: false,
+      },
+    ];
+    input.points[0].text = 'Training research';
+    expect(classifyOverview(input, profile).level).toBe('potential');
+    input.points[0].text = 'AI research';
+    const result = classifyOverview(input, profile);
+    expect(result).toMatchObject({
+      level: 'important',
+      explanation: expect.stringContaining('mentions AI'),
+    });
+    expect(result.explanation).not.toContain('Seoul');
+  });
+});
