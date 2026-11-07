@@ -39,16 +39,16 @@ describe('confirmed profile rules', () => {
     profile.categories.sports = 'interested';
     expect(classifyNotice(research(), profile).level).toBe('potential');
   });
-  it('keeps a matched priority yellow when eligibility is unknown', () => {
+  it('keeps a priority relevant while eligibility remains unchecked', () => {
     const profile = blankProfile();
     profile.categories.research = 'priority';
     const result = classifyNotice(research(), profile);
     expect(result).toMatchObject({
-      level: 'potential',
+      level: 'important',
       needsCheck: true,
-      rule: 'possible-profile-match',
+      rule: 'confirmed-priority-opportunity',
     });
-    expect(result.explanation).toContain('Eligibility');
+    expect(result.explanation).toContain('eligibility');
   });
   it('raises a source-supported eligible priority opportunity without implying an obligation', () => {
     const a = research();
@@ -114,18 +114,16 @@ describe('confirmed profile rules', () => {
     };
     expect(supportedRelevance(a)!.funding).toBeNull();
   });
-  it('recognizes a verified whole-notice study-level exclusion', () => {
+  it('keeps topical relevance independent from a study-level mismatch', () => {
     const profile = blankProfile();
     profile.study_level = 'masters';
-    expect(classifyNotice(research(), profile)).toMatchObject({
-      level: 'skippable',
-      rule: 'confirmed-audience-exclusion',
-    });
-    expect(classifyNotice(research(), profile).explanation).toContain('Master');
-    expect(classifyNotice(research(), profile).explanation).toContain(
-      'Undergraduate',
+    profile.categories.research = 'priority';
+    expect(classifyNotice(research(), profile).level).toBe('important');
+    expect(supportedRelevance(research())!.audience!.levels).toContain(
+      'undergraduate',
     );
   });
+
   it.each(['some_activities', 'unknown'] as const)(
     'does not exclude a whole notice from %s audience coverage',
     (scope) => {
@@ -171,12 +169,12 @@ describe('confirmed profile rules', () => {
     profile.study_level = 'masters';
     expect(supportedRelevance(a)!.audience?.levels).toEqual(['undergraduate']);
     expect(classifyNotice(a, profile).rule).toBe(
-      'confirmed-audience-exclusion',
+      'profile-relevance-unresolved',
     );
     profile.study_level = 'undergraduate';
     profile.categories.research = 'priority';
-    expect(classifyNotice(a, profile).level).toBe('potential');
-    expect(classifyNotice(a, profile).explanation).toContain('Eligibility');
+    expect(classifyNotice(a, profile).level).toBe('important');
+    expect(classifyNotice(a, profile).explanation).toContain('eligibility');
   });
   it('reports the exact metadata field withheld without relaxing quotation validation', () => {
     const a = research();
@@ -205,7 +203,7 @@ describe('confirmed profile rules', () => {
     const profile = blankProfile();
     profile.study_level = 'undergraduate';
     profile.categories.research = 'priority';
-    expect(classifyNotice(a, profile).level).toBe('potential');
+    expect(classifyNotice(a, profile).level).toBe('important');
   });
   it('requires all confirmed substantive topics to be explicitly avoided', () => {
     const profile = blankProfile();
@@ -260,6 +258,15 @@ describe('confirmed profile rules', () => {
     expect(classifyNotice(a, profile)).toEqual(green);
     expect(a).toEqual(before);
   });
+  it('protects an explicit duty for existing participants even when topics are avoided', () => {
+    const a = research();
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    profile.categories.funding = 'avoid';
+    a.action_flow[0].instruction =
+      'Already selected participants must submit their report.';
+    expect(classifyNotice(a, profile).level).not.toBe('skippable');
+  });
   it('does not describe optional participation as free of conditional follow-up duties', () => {
     const a = research(),
       profile = blankProfile();
@@ -268,13 +275,13 @@ describe('confirmed profile rules', () => {
     a.action_flow[0].participation = 'conditional';
     a.action_flow[0].condition = 'To receive the second installment';
     const result = classifyNotice(a, profile);
-    expect(result.level).toBe('potential');
+    expect(result.level).toBe('skippable');
     expect(result.needsCheck).toBe(true);
     expect(result.checks).toContain(
       'Some steps apply after joining or selection. Your participation status has not been checked.',
     );
     expect(result.explanation).not.toContain('No stated obligation');
-    expect(classifyNotice(a, profile, 'less').level).toBe('potential');
+    expect(classifyNotice(a, profile, 'less').level).toBe('skippable');
   });
   it('acknowledges a known study-level mismatch even when conditional duties block green', () => {
     const a = research(),
@@ -285,10 +292,10 @@ describe('confirmed profile rules', () => {
     expect(classifyNotice(a, profile)).toMatchObject({
       level: 'potential',
       needsCheck: true,
-      rule: 'audience-exclusion-needs-review',
+      rule: 'profile-relevance-unresolved',
     });
     expect(classifyNotice(a, profile).explanation).toContain(
-      'does not match your profile',
+      'Unselected categories remain unknown',
     );
     expect(classifyNotice(a, profile, 'less').level).toBe('potential');
   });
@@ -336,7 +343,9 @@ describe('confirmed profile rules', () => {
     if (issue === 'missing') delete a.relevance;
     if (issue === 'reason') a.relevance!.topics[0].reason = 'Ambiguous';
     if (issue === 'blank-quote') a.relevance!.audience!.source_quote = ' ';
-    expect(classifyNotice(a, profile).level).not.toBe('skippable');
+    expect(classifyNotice(a, profile).level === 'skippable').toBe(
+      issue === 'uncertain',
+    );
   });
   it('never lets disinterest or less-relevant feedback dismiss a source-stated obligation', () => {
     const a = research();
@@ -353,9 +362,9 @@ describe('confirmed profile rules', () => {
     a.relevance!.opportunity!.kind = 'obligation_or_change';
     const profile = blankProfile();
     profile.study_level = 'masters';
-    expect(classifyNotice(a, profile, 'less').level).toBe('skippable');
+    expect(classifyNotice(a, profile, 'less').level).toBe('important');
     expect(classifyNotice(a, profile, 'unsure')).toMatchObject({
-      level: 'potential',
+      level: 'important',
       needsCheck: true,
     });
   });
@@ -420,7 +429,7 @@ describe('confirmed profile rules', () => {
     profile.study_level = 'undergraduate';
     profile.unresolved = ['Location preference needs manual review.'];
     expect(classifyNotice(a, profile)).toMatchObject({
-      level: 'potential',
+      level: 'important',
       needsCheck: true,
     });
   });
@@ -439,7 +448,7 @@ describe('confirmed profile rules', () => {
     profile.unresolved = ['Daejeon and after 6 pm must be checked manually.'];
     const result = classifyNotice(a, profile);
     expect(result).toMatchObject({
-      level: 'potential',
+      level: 'important',
       needsCheck: true,
       checks: profile.unresolved,
     });

@@ -101,8 +101,8 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   );
   await expect(
     page.locator('.inbox-important .inbox-overview button'),
-  ).toHaveCount(3);
-  await expect(page.locator('.inbox-potential .inbox-overview')).toHaveCount(2);
+  ).toHaveCount(6);
+  await expect(page.locator('.inbox-potential .inbox-overview')).toHaveCount(1);
   await expect(page.locator('.inbox-skippable .inbox-overview')).toHaveCount(0);
   await expect(page.locator('.inbox-skipped')).not.toHaveAttribute('open');
   await expect(
@@ -123,7 +123,9 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     path: info.outputPath('ranked-inbox-dark-large.png'),
     fullPage: true,
   });
-  const research = page.locator('.inbox-important');
+  const research = page.locator(
+    'article[aria-label="Student research recruitment"]',
+  );
   await research.getByRole('button', { name: 'Apply September 1–20.' }).click();
   const date = page.locator(
     `[id$="-fact-${demos[0].analysis.deadlines[0].id}"]`,
@@ -135,8 +137,8 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     .click();
   await page
     .getByRole('combobox', { name: 'Show', exact: true })
-    .selectOption('potential');
-  await expect(page.locator('.inbox-list > article')).toHaveCount(3);
+    .selectOption('important');
+  await expect(page.locator('.inbox-list > article')).toHaveCount(2);
   await page
     .locator('article[aria-label="Student research recruitment"]')
     .getByRole('button', { name: 'View details', exact: true })
@@ -148,7 +150,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     .click();
   await expect(
     page.getByRole('combobox', { name: 'Show', exact: true }),
-  ).toHaveValue('potential');
+  ).toHaveValue('important');
   expect(overviews).toBe(4);
   expect(errors).toEqual([]);
 });

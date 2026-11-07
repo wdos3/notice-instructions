@@ -4,7 +4,6 @@ import {
   categories,
   hasPreferences,
   studyLevelSchema,
-  studyLevels,
   type UserProfile,
   type Category,
   type Preference,
@@ -78,7 +77,13 @@ export const overviewSchema = z.strictObject({
   ]),
   purpose_point: z.number().int().min(0).max(5).nullable(),
   coverage: z.enum(['clear', 'limited']),
-  follow_up: z.enum(['none', 'present', 'unknown']),
+  follow_up: z.enum([
+    'none',
+    'present',
+    'unknown',
+    'optional_steps',
+    'existing_duty',
+  ]),
   uncertainties: z.array(z.string().trim().min(1).max(240)).max(12),
 });
 export type Overview = z.infer<typeof overviewSchema>;
@@ -193,27 +198,28 @@ export function classifyOverview(
     categories.find((item) => item.id === category)!.label;
   const sourcePurpose =
     overview.purpose_point !== null && overview.points[overview.purpose_point];
-  const obligation = Boolean(
-    sourcePurpose && ['obligation', 'change'].includes(overview.purpose),
-  );
-  const conditionalFollowup =
-    overview.follow_up !== 'none' ||
-    overview.points.some(
-      (point) =>
-        /\bafter (?:using|joining|winning|selection|participating)\b|\bif (?:selected|accepted|awarded)\b|\bresults? report\b|\bwinning team\b|\bselected (?:entrants?|participants?)\b|\binterviews?\b|\bDCAT\b|\bprobation\b/iu.test(
-          point.text,
-        ) ||
-        /이용\s*후|결과보고서|수상자|선정\s*후|면접|DCAT|수습/u.test(
-          point.source_quote,
-        ),
+  const venueRules =
+    overview.purpose === 'obligation' &&
+    /(?:lab|room|facility).*use (?:guidelines|rules)/iu.test(overview.title) &&
+    overview.points.some((point) =>
+      /\b(?:lab|room|facility)\b/iu.test(point.text),
+    ) &&
+    overview.points.some((point) => /이용|사용/u.test(point.source_quote));
+  const obligation =
+    !venueRules &&
+    Boolean(
+      sourcePurpose && ['obligation', 'change'].includes(overview.purpose),
     );
+  const conditionalFollowup = ['present', 'unknown', 'existing_duty'].includes(
+    overview.follow_up,
+  );
   const decision = (
     level: PriorityDecision['level'],
     explanation: string,
     rule: string,
     needsCheck = uncertain,
   ): PriorityDecision => ({
-    level: level === 'skippable' && needsCheck ? 'potential' : level,
+    level,
     explanation,
     rule,
     needsCheck,
@@ -247,13 +253,6 @@ export function classifyOverview(
       'important',
       'The notice states a requirement or consequential change. Check its audience before deciding whether it applies to you.',
       'overview-obligation',
-    );
-  if (uncertain)
-    return decision(
-      'potential',
-      'Some source information needs checking. A short or unclear reading cannot establish that this notice is safe to skip.',
-      'overview-uncertain',
-      true,
     );
   if (profile.unresolved.length)
     return decision(
@@ -362,48 +361,13 @@ export function classifyOverview(
         'overview-funding-unchecked',
         true,
       );
-    const audience = overview.audience;
-    const audienceText = audience
-      ? overview.points[audience.point].text.toLowerCase()
-      : '';
-    const open =
-      audience?.restriction === 'open_to_everyone' &&
-      /\banyone\b|\beveryone\b|\bopen to all\b/.test(audienceText);
-    const levelLabel = profile.study_level
-      ? studyLevels.find((level) => level.id === profile.study_level)!.label
-      : null;
-    const levelWords: Record<string, RegExp> = {
-      undergraduate: /undergraduate/,
-      masters: /master|graduate student/,
-      doctoral: /doctoral|ph\.?d|graduate student/,
-      not_student: /non[- ]student|not (?:currently )?(?:a )?student/,
-    };
-    const restricted =
-      audience?.restriction === 'only_listed_levels' &&
-      profile.study_level &&
-      audience.levels.includes(profile.study_level) &&
-      levelWords[profile.study_level].test(audienceText) &&
-      !/prospective|expected|considering|except|excluding|ineligible|cannot|can't/.test(
-        audienceText,
-      );
-    const eligible = Boolean(
-      audience && !audience.other_conditions && (open || restricted),
-    );
-    if (
-      positive.preference === 'priority' &&
-      eligible &&
-      overview.purpose === 'opportunity'
-    )
-      return decision(
-        'important',
-        `Matches your priority: ${positive.basis}. The stated audience ${open ? 'is open to everyone' : `includes ${levelLabel}`}; other application details are available on request.`,
-        'overview-priority-match',
-      );
     return decision(
-      'potential',
-      `Matches your preference: ${positive.basis}. ${eligible ? 'Open details to check the full conditions.' : 'Your eligibility has not been fully established.'}`,
-      'overview-possible-match',
-      !eligible,
+      positive.preference === 'priority' ? 'important' : 'potential',
+      `Matches your ${positive.preference === 'priority' ? 'priority' : 'interest'}: ${positive.basis}. Topic relevance does not confirm eligibility. Check the stated conditions before applying.`,
+      positive.preference === 'priority'
+        ? 'overview-priority-match'
+        : 'overview-possible-match',
+      uncertain || !overview.audience || overview.audience.other_conditions,
     );
   }
   const broadAvoidance = [...topicSet].every(
@@ -423,6 +387,10 @@ export function classifyOverview(
     overview.purpose === 'opportunity' &&
     sourcePurpose &&
     !conditionalFollowup &&
+    overview.coverage === 'clear' &&
+    !overview.uncertainties.some((issue) =>
+      /funding\/pay topic|topic coverage|substantive topics/iu.test(issue),
+    ) &&
     !profile.goals.some(
       (goal) =>
         goal.requires_funding ||
@@ -431,7 +399,7 @@ export function classifyOverview(
   )
     return decision(
       'skippable',
-      `The clear first pass identifies only optional ${[...topicSet].map(label).join(' and ')} topics, which you marked as usually irrelevant. You can still open the source or request full details.`,
+      `The identified optional ${[...topicSet].map(label).join(' and ')} topics, which you marked as usually irrelevant. This is relevance, not a safety or eligibility guarantee. Source warnings remain available.`,
       'overview-avoided-topics',
     );
   if (topicSet.size > 0 && broadAvoidance)

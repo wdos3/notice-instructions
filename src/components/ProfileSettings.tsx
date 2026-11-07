@@ -139,13 +139,14 @@ export function ProfileSettings({
         <summary>How your choices affect ranking</summary>
         <p>
           Not set stays neutral. Interested marks a possible match. Current
-          priority becomes Important when the stated audience and conditions are
-          verified.
+          priority marks a relevant topic Important. Eligibility is checked
+          separately.
         </p>
         <p>
           Usually irrelevant can become Can be skipped when all identified
-          topics are excluded and the reading is clear. Uncertainty and possible
-          duties for participants or applicants still require a check.
+          topics are excluded and their coverage is clear. Reading warnings
+          remain visible. Optional future steps do not imply you already joined;
+          existing duties still require a check.
         </p>
       </details>
       {error && (

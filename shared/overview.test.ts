@@ -130,7 +130,7 @@ describe('first-pass personal ranking', () => {
     const input = overviewFixture();
     input.audience = null;
     expect(classifyOverview(input, profile)).toMatchObject({
-      level: 'potential',
+      level: 'important',
       needsCheck: true,
     });
   });
@@ -163,7 +163,9 @@ describe('first-pass personal ranking', () => {
         preference: 'priority',
         requires_funding: true,
       });
-    expect(classifyOverview(input, profile).level).toBe('potential');
+    expect(classifyOverview(input, profile).level).toBe(
+      condition === 'uncertain' ? 'skippable' : 'potential',
+    );
   });
   it('requires complete explicit avoidance; Less relevant preserves a justified green', () => {
     const profile = blankProfile();
@@ -188,34 +190,39 @@ describe('first-pass personal ranking', () => {
     profile.categories.research = 'avoid';
     expect(classifyOverview(input, profile, 'less').level).toBe('important');
   });
-  it('blocks green when the text states a conditional survey despite a mistaken none flag', () => {
-    const input = overviewFixture('event');
-    input.points[3] = {
-      section: 'action_flow',
-      text: 'After using a shop, join the optional survey',
-      source_quote: '업소 이용 후 만족도 조사 참여',
-    };
-    const profile = blankProfile();
-    profile.categories.events = 'avoid';
-    expect(classifyOverview(input, profile).level).toBe('potential');
-    expect(classifyOverview(input, profile)).toMatchObject({
-      needsCheck: true,
-      explanation: expect.stringContaining('participation status is unknown'),
-    });
-  });
-  it('protects existing applicants even when a selection-stage overview says no follow-up', () => {
+  it('separates optional steps, existing duties and legacy ambiguous readings', () => {
     const input = overviewFixture();
-    input.points[3] = {
-      section: 'action_flow',
-      text: 'Attend interviews during October',
-      source_quote: '10월 중 면접',
-    };
     const profile = blankProfile();
     profile.categories.research = 'avoid';
+    input.follow_up = 'optional_steps';
+    input.uncertainties = ['The exact deadline is unclear'];
     expect(classifyOverview(input, profile)).toMatchObject({
-      level: 'potential',
+      level: 'skippable',
       needsCheck: true,
     });
+    input.follow_up = 'existing_duty';
+    expect(classifyOverview(input, profile).level).toBe('potential');
+    input.follow_up = 'present';
+    expect(classifyOverview(input, profile).level).toBe('potential');
+    profile.categories.research = 'priority';
+    input.audience = null;
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: true,
+    });
+  });
+  it('does not mistake room-use guidance for a universal duty, while retaining actual lab duties', () => {
+    const input = overviewFixture();
+    input.purpose = 'obligation';
+    input.title = 'Creative Computing Lab Use Guidelines';
+    input.points[0] = {
+      section: 'context',
+      text: 'Rules for using the lab',
+      source_quote: '연구실 이용 수칙',
+    };
+    expect(classifyOverview(input, blankProfile()).level).toBe('potential');
+    input.title = 'Mandatory lab safety training';
+    expect(classifyOverview(input, blankProfile()).level).toBe('important');
   });
   it('keyword boundaries avoid matching AI within unrelated words or claiming unverified goal labels', () => {
     const input = overviewFixture();

@@ -4,7 +4,6 @@ import {
   studyLevelSchema,
   hasPreferences,
   categories,
-  studyLevels,
   type UserProfile,
   type RelevanceFeedback,
   type Category,
@@ -268,13 +267,26 @@ export function personalizeNotice(
 ): NoticePriority {
   if ((!profile || !hasPreferences(profile)) && !feedback) return base;
   const source = supportedRelevance(analysis);
-  const ruleVersion = 'personal-relevance-v2';
+  const ruleVersion = 'personal-relevance-v3';
+  const existingDuty = analysis.action_flow.some((item) =>
+    /\balready (?:selected|enrolled|participating|applied)\b|\bexisting (?:participants|applicants)\b|기선정|기존\s*(?:참가|참여|신청)자|참여\s*중/iu.test(
+      [item.instruction, item.condition ?? '', ...item.source_quotes].join(' '),
+    ),
+  );
   const conditionalActions = analysis.action_flow.some(
     (item) => item.participation === 'conditional',
   );
   const checks = [
     ...new Set([
       ...(profile?.unresolved ?? []),
+      ...(profile?.study_level &&
+      source?.audience?.scope === 'whole_notice' &&
+      source.audience.restriction === 'only_listed_levels' &&
+      !source.audience.levels.includes(profile.study_level)
+        ? [
+            'Your study level does not match the stated audience. Topic relevance does not establish eligibility.',
+          ]
+        : []),
       ...(source?.issues.map((issue) => `${issue.field}: ${issue.reason}`) ??
         []),
       ...(conditionalActions
@@ -297,7 +309,7 @@ export function personalizeNotice(
       checks.length > 0;
     return {
       ...base,
-      level: level === 'skippable' && requiresCheck ? 'potential' : level,
+      level,
       explanation,
       rule,
       needsCheck: requiresCheck,
@@ -336,33 +348,11 @@ export function personalizeNotice(
         : 'no';
     }
   }
-  const clear = Boolean(
-    source &&
-    !base.needsCheck &&
-    !source.incomplete &&
-    source.topics.length > 0 &&
-    source.topic_scope === 'whole_notice' &&
-    !profile?.unresolved.length &&
-    !conditionalActions,
-  );
   if (feedback === 'unsure')
     return decision(
-      obligation && !(eligible === 'no' && clear) ? base.level : 'potential',
+      obligation ? base.level : 'potential',
       'You marked personal relevance as uncertain. Check the source and eligibility before dismissing it.',
       'explicit-notice-feedback',
-      true,
-    );
-  if (eligible === 'no' && clear)
-    return decision(
-      'skippable',
-      `The notice is restricted to ${audience!.levels.map((level) => studyLevels.find((item) => item.id === level)!.label).join(' or ')}. Your study level is ${studyLevels.find((item) => item.id === profile!.study_level)!.label}; it does not match.`,
-      'confirmed-audience-exclusion',
-    );
-  if (eligible === 'no')
-    return decision(
-      obligation ? base.level : 'potential',
-      'The stated study-level restriction does not match your profile. Other checks remain unresolved, so this is not classified as safe to skip.',
-      'audience-exclusion-needs-review',
       true,
     );
   if (feedback === 'less') {
@@ -487,17 +477,14 @@ export function personalizeNotice(
         'profile-match-with-obligation',
         base.needsCheck || eligible === 'unknown',
       );
-    if (
-      positive.preference === 'priority' &&
-      eligible === 'yes' &&
-      source.opportunity?.kind === 'optional_only' &&
-      !source.incomplete &&
-      !profile?.unresolved.length
-    )
+    if (positive.preference === 'priority')
       return decision(
         'important',
-        `Your priority checks matched ${positive.basis} and the stated audience criteria. It is an opportunity, not an obligation.`,
+        `Your priority checks matched ${positive.basis} This is a partial match to topic preferences, not an obligation or confirmation of eligibility; check the stated conditions before applying.`,
         'confirmed-priority-opportunity',
+        base.needsCheck ||
+          eligible === 'unknown' ||
+          Boolean(profile?.unresolved.length),
       );
     return decision(
       'potential',
@@ -523,13 +510,16 @@ export function personalizeNotice(
     );
   if (
     allAvoided &&
-    clear &&
+    source.topic_scope === 'whole_notice' &&
+    !source.incomplete &&
+    !profile?.unresolved.length &&
     !obligation &&
+    !existingDuty &&
     source.opportunity?.kind === 'optional_only'
   )
     return decision(
       'skippable',
-      `This optional notice covers ${[...topics].map((category) => categories.find((item) => item.id === category)!.label).join(' and ')}, which you marked as usually irrelevant. The checked source contains no obligation, conditional follow-up action or unresolved reading.`,
+      `This optional notice covers ${[...topics].map((category) => categories.find((item) => item.id === category)!.label).join(' and ')}, which you marked as usually irrelevant. Eligibility, source uncertainty and conditional steps remain separate from this topic relevance judgment.`,
       'explicitly-avoided-optional-topics',
     );
   if (matched.some((match) => match.preference === 'avoid') && !obligation)

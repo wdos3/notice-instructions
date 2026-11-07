@@ -240,7 +240,7 @@ test('free text produces editable drafts and only confirmed goals reclassify the
   await page.getByRole('button', { name: 'Apply reviewed goals' }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.locator('.notice-classification')).toHaveClass(
-    /importance-potential/,
+    /importance-important/,
   );
   await expect(page.locator('.classification-reason').first()).toContainText(
     'the category “Research opportunities”',

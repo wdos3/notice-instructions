@@ -140,14 +140,6 @@ export function NoticeInbox({
           )
         )
           decision = { ...full, level: 'important' };
-        else if (full.needsCheck && decision.level === 'skippable')
-          decision = {
-            level: 'potential',
-            explanation:
-              'The full reading contains unresolved information. Check it before dismissing this notice.',
-            rule: 'full-reading-needs-review',
-            needsCheck: true,
-          };
       }
       return { entry, index, decision };
     })
@@ -215,6 +207,22 @@ export function NoticeInbox({
             <span className="inbox-check">Needs checking</span>
           )}
         </div>
+        <p className="profile-help">
+          Eligibility:{' '}
+          {entry.overview!.overview.audience
+            ? 'check the stated conditions'
+            : 'not established'}
+        </p>
+        {entry.overview!.overview.follow_up === 'optional_steps' && (
+          <p className="profile-help">
+            Next steps apply only if you choose to join.
+          </p>
+        )}
+        {entry.overview!.overview.follow_up === 'existing_duty' && (
+          <p className="inbox-check">
+            Existing participants: check your duties.
+          </p>
+        )}
         <h3>
           <button
             className="inbox-title"
@@ -621,7 +629,12 @@ export function NoticeInbox({
               onFocus={freezeOrder}
               open={filter === 'skippable' ? true : undefined}
             >
-              <summary>Can be skipped · {skipped.length}</summary>
+              <summary>
+                Can be skipped · {skipped.length}
+                {skipped.some((item) => item.decision.needsCheck)
+                  ? ' · Reading warnings available'
+                  : ''}
+              </summary>
               {skipped.map(card)}
             </details>
           )}
