@@ -331,7 +331,7 @@ test('a partial preference match names checked parts and exposes unchecked city/
     ),
   ).toBe(true);
 });
-test('confirmed audience exclusion changes overall relevance without losing source facts or checklist progress', async ({
+test('audience mismatch remains separate from relevance without losing source facts or checklist progress', async ({
   page,
 }) => {
   await page.goto('/');
@@ -348,12 +348,12 @@ test('confirmed audience exclusion changes overall relevance without losing sour
     .selectOption('masters');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.locator('.notice-classification')).toHaveClass(
-    /importance-skippable/,
+    /importance-potential/,
   );
   await expect(page.locator('.notice-classification')).toContainText(
     'study level',
   );
-  await expect(page.locator('.decision-highlights')).toHaveCount(0);
+  await expect(page.locator('.decision-highlights')).toBeVisible();
   await openNoticeDetails(page);
   await expect(
     page.getByRole('checkbox', { name: 'Research plan', exact: true }),
@@ -414,7 +414,7 @@ test('feedback applies to one notice and similar-category changes require explic
     page.getByRole('button', { name: 'More relevant', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
 });
-test('uncertain information cannot become green under an otherwise excluding profile', async ({
+test('uncertain details remain visible with low topic relevance under an otherwise excluding profile', async ({
   page,
 }) => {
   const profile = blankProfile();
@@ -440,7 +440,7 @@ test('uncertain information cannot become green under an otherwise excluding pro
   );
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
-  await expect(page.locator('.notice-classification')).not.toHaveClass(
+  await expect(page.locator('.notice-classification')).toHaveClass(
     /importance-skippable/,
   );
   await expect(page.locator('.notice-classification')).toContainText(
@@ -473,6 +473,12 @@ test('a saved notice reclassifies with the current profile without another analy
   await page
     .getByLabel('Current study level (optional)')
     .selectOption('masters');
+  await page
+    .getByLabel('Research opportunities', { exact: true })
+    .selectOption('avoid');
+  await page
+    .getByLabel('Scholarships and funding', { exact: true })
+    .selectOption('avoid');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page
     .getByRole('button', { name: 'Saved instructions', exact: true })
