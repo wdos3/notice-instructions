@@ -2,6 +2,12 @@
 
 Current changes and verification are recorded by date below. Earlier sections describe historical releases.
 
+## November 19: small overlaps and retake suggestions
+
+Retake instructions now focus on unreadable consequential facts, rather than covered margins/logos, cosmetic edge overlap or complete paper boundaries. The automatic retake trigger at boundary confidence of 95% or below is removed; the separate strict inference-confidence rule remains. A closer reading that explicitly returns no retake can clear a tentative detector warning. Older responses omitting that decision preserve their warning. Readable cards say “A clearer photo may help” and retain enabled facts/details; genuinely unreadable results still request a new photo. Detection, overview and full-reading prompts consistently preserve useful partial content and require specific missing information to justify a suggestion.
+
+All 733 automated tests, twelve relevant desktop/mobile browser cases, build, lint, formatting and instruction checks passed. Controlled cases cover lower boundary confidence, explicit clearing, legacy warnings, consequential missing fields, source access and genuine unreadable replacements. No additional private-photo model calls were made, so revised model judgments on real overlaps remain unmeasured. Existing EXIF-aware original-resolution rectangular cropping remains in place. Automatic local page detection and perspective straightening are a recommendation for a separate raw-versus-prepared evaluation, not an implemented feature.
+
 ## November 19: photo batches and request limits
 
 Poster detection and per-poster readings previously shared the ten-request detail allowance. One supported photo can need thirteen requests, and three can need thirty-nine, so a normal batch could pause partway through. `OVERVIEW_RATE_LIMIT_REQUESTS` now defaults to forty per minute, independently of the unchanged ten-request detail/profile allowance. Both HTTP admission and local/shared provider guards use the corresponding stage limit. Two concurrent requests, daily calls, budget reservations and explicit retry behavior remain unchanged. Retrying or resuming also clears the previous global pause message while retaining individual failed items and completed readings.

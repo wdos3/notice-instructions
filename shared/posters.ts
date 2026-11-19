@@ -36,12 +36,9 @@ export function normalizePosterScene(input: unknown) {
     const { left, top, right, bottom } = poster.bounds;
     if (right <= left || bottom <= top)
       throw new Error('A detected poster has invalid boundaries.');
-    if (poster.confidence <= 0.95 && !poster.retake_reason)
-      poster.retake_reason =
-        'The poster boundaries could not be identified confidently. Take a closer photo of this poster.';
   }
   if (!scene.posters.length && !scene.photo_retake_reason)
     scene.photo_retake_reason =
-      'No separate poster could be identified. Take a closer photo with all poster edges visible.';
+      'No separate poster could be identified. Try a closer photo of one notice.';
   return scene;
 }

@@ -97,12 +97,19 @@ describe('poster detection', () => {
       ),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
-  it('retains valid regions beside a whole-photo retake and requires review at exactly 95%', () => {
+  it('keeps boundary confidence separate from text readability and retains explicit missing-content warnings', () => {
     const scene = posterFixture().scene;
     scene.posters[0].confidence = 0.95;
     scene.photo_retake_reason = 'The right half is obscured.';
     const normalized = normalizePosterScene(scene);
-    expect(normalized.posters[0].retake_reason).toContain('boundaries');
+    expect(normalized.posters[0].retake_reason).toBeNull();
+    expect(normalized.posters[0].confidence).toBe(0.95);
+    scene.posters[0].confidence = 0.7;
+    expect(normalizePosterScene(scene).posters[0].retake_reason).toBeNull();
+    scene.posters[0].retake_reason = 'The application deadline is obscured.';
+    expect(normalizePosterScene(scene).posters[0].retake_reason).toBe(
+      scene.posters[0].retake_reason,
+    );
     expect(normalized.photo_retake_reason).toBe(scene.photo_retake_reason);
     expect(
       normalizePosterScene({ ...scene, posters: [], photo_retake_reason: null })

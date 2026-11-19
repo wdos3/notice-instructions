@@ -202,10 +202,14 @@ export function NoticeInbox({
   };
   const retakeActions = (entry: (typeof entries)[number]) => (
     <div className="inbox-retake">
-      <p className="inbox-check">New photo needed: {entry.retakeReason}</p>
+      <p className="inbox-check">
+        {entry.overview ? 'A clearer photo may help: ' : 'New photo needed: '}
+        {entry.retakeReason}
+      </p>
       <p className="profile-help">
+        {entry.overview && 'You can still use the readable information. '}
         {entry.sourceId
-          ? 'Photograph just this poster, including all edges. Other results will stay.'
+          ? 'Replace just this poster to keep your other results.'
           : 'Replacing this source photo replaces all its poster results.'}
       </p>
       <div className="preview-actions">

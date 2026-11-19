@@ -182,7 +182,11 @@ export function useNoticeInbox({
             patch(entry.id, {
               overview: result,
               state: 'ready',
-              retakeReason: result.retake_reason ?? entry.retakeReason,
+              // A closer reading supersedes detection; older responses may omit this decision.
+              retakeReason:
+                result.retake_reason === undefined
+                  ? entry.retakeReason
+                  : (result.retake_reason ?? undefined),
               error: undefined,
             });
           return;

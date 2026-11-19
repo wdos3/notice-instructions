@@ -1,5 +1,11 @@
 # VisNotice implementation plan
 
+## November 19: useful readings despite small overlaps
+
+Base retake suggestions on consequential missing information, rather than complete paper edges or a boundary-confidence threshold. Keep the separate strictly-greater-than-95% rule for inferred readings. Let a closer reading explicitly clear a tentative detector warning, preserve legacy responses that omit this decision, and keep readable facts/details usable alongside any remaining suggestion. Align detection, overview and full-reading instructions; retain genuine unreadable-photo handling and targeted replacements.
+
+Verify low-confidence boundaries, cleared/legacy/material-field warnings and readable/unreadable browser flows without new private-photo model calls. Explain the current pipeline accurately: orientation-aware original-pixel rectangular crops follow the initial model detector; automatic perspective straightening is not implemented. Conditional local edge detection and four-corner rectification merit a separate raw-versus-prepared comparison before adoption, particularly for overlapping or joined posters.
+
 ## November 19: photo-batch request allowance
 
 Give poster detection and overview readings their own configurable 40-request minute allowance, sized for the supported three photos with twelve posters each. Keep the detail/profile allowance at ten, and retain shared concurrency, daily call and budget controls. Apply the same stage-specific limits to HTTP admission and local/shared provider guards. Preserve manual resumption after a genuine rate-limit pause and clear the stale pause message when the user resumes. Reproduce a full simulated batch, test limit boundaries and both guard backends, then verify existing flows and the hosted release without extra private-photo model calls.

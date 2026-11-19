@@ -152,6 +152,64 @@ describe('multiple-notice inbox', () => {
     expect(p.onOpen.mock.calls[1][0].target).toBe('locations');
     expect(analyzeImage).toHaveBeenCalledOnce();
   });
+  it.each([
+    {
+      label: 'clears an earlier warning',
+      retakeReason: null,
+      expectedReason: null,
+    },
+    {
+      label: 'retains legacy warnings without a later decision',
+      retakeReason: undefined,
+      expectedReason: 'A small overlap covers the right margin.',
+    },
+    {
+      label: 'keeps a specific consequential missing field',
+      retakeReason: 'The application deadline is obscured.',
+      expectedReason: 'The application deadline is obscured.',
+    },
+  ])(
+    'a readable overview $label without blocking its useful facts',
+    async ({ retakeReason, expectedReason }) => {
+      const scene = posterFixture();
+      scene.scene.posters[0].confidence = 0.91;
+      scene.scene.posters[0].retake_reason =
+        'A small overlap covers the right margin.';
+      vi.mocked(detectPosters).mockResolvedValue(scene);
+      vi.mocked(readOverview).mockResolvedValue({
+        overview: overviewFixture(),
+        retake_reason: retakeReason,
+        timing_ms: 1,
+      });
+      render(<NoticeInbox {...props()} />);
+      await add(['overlap.png']);
+      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+      await screen.findByText('1 of 1 overviews ready');
+      const card = screen.getByRole('article');
+      expect(
+        within(card).getByRole('button', { name: 'View details' }),
+      ).toBeEnabled();
+      expect(
+        within(card).getByRole('button', { name: 'Apply September 1–20.' }),
+      ).toBeEnabled();
+      expect(screen.queryByText(/New photo needed/)).not.toBeInTheDocument();
+      if (expectedReason) {
+        expect(
+          within(card).getByText(`A clearer photo may help: ${expectedReason}`),
+        ).toBeVisible();
+        expect(
+          within(card).getByRole('button', { name: 'Retake poster' }),
+        ).toBeEnabled();
+      } else {
+        expect(
+          within(card).queryByRole('button', { name: 'Retake poster' }),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.queryByText(/A small overlap covers/),
+        ).not.toBeInTheDocument();
+      }
+    },
+  );
   it('includes a retake-only card in the needs-checking filter', async () => {
     vi.mocked(readOverview).mockResolvedValue({
       overview: overviewFixture(),
@@ -247,7 +305,7 @@ describe('multiple-notice inbox', () => {
     expect(detectPosters).toHaveBeenCalledTimes(3);
     expect(readOverview).toHaveBeenCalledTimes(6);
     expect(screen.getAllByRole('article')).toHaveLength(6);
-    expect(screen.getAllByText(/New photo needed/)).toHaveLength(3);
+    expect(screen.getAllByText(/A clearer photo may help/)).toHaveLength(3);
   });
   it('replaces one unreadable poster without detecting again or discarding its readable neighbor', async () => {
     const scene = posterFixture();

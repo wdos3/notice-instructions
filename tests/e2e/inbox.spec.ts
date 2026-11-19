@@ -16,6 +16,8 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
     });
   });
   const scene = posterFixture();
+  scene.scene.posters[0].confidence = 0.91;
+  scene.scene.posters[0].retake_reason = 'A small right margin is covered.';
   scene.scene.posters[0].bounds.right = 0.5;
   scene.scene.posters.push({
     ...scene.scene.posters[0],
@@ -80,6 +82,7 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
           ? service
           : safety,
         timing_ms: 1,
+        retake_reason: null,
       },
     });
   });
@@ -99,6 +102,10 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  await expect(page.getByText(/New photo needed/)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Retake poster', exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText('Why this level?', { exact: true })).toHaveCount(
     0,
   );
@@ -345,7 +352,15 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
     active--;
-    await route.fulfill({ json: { overview, timing_ms: 100 } });
+    await route.fulfill({
+      json: {
+        overview,
+        timing_ms: 100,
+        retake_reason: file.name.includes('poster-2')
+          ? 'The eligibility line is unreadable.'
+          : null,
+      },
+    });
   });
   await page.route('**/api/analyze', (route) => {
     details++;
@@ -384,6 +399,19 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   expect(details).toBe(0);
   await page.getByRole('button', { name: 'Read 3 notices' }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
+  const partial = page.getByRole('article', {
+    name: 'Unclear research notice',
+    exact: true,
+  });
+  await expect(
+    partial.getByText(
+      'A clearer photo may help: The eligibility line is unreadable.',
+    ),
+  ).toBeVisible();
+  await expect(
+    partial.getByRole('button', { name: 'View details', exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByText(/New photo needed/)).toHaveCount(0);
   expect(maximum).toBeLessThanOrEqual(2);
   expect(overviews).toBe(4);
   expect(details).toBe(0);
