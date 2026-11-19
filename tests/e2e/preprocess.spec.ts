@@ -105,6 +105,9 @@ test('ignores an edge strip and straightens two isolated posters independently w
     .png()
     .toBuffer();
   await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
   await page.getByLabel('Upload notice image').setInputFiles({
     name: 'opposite-tilts.png',
     mimeType: 'image/png',
