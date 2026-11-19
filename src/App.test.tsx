@@ -27,7 +27,11 @@ vi.mock('./imageUpload', async (original) => ({
   ...(await original<typeof import('./imageUpload')>()),
   createImagePreview: vi.fn(async (file: File) => file),
   prepareOverviewUpload: vi.fn(async (file: File) => file),
-  preparePosterUpload: vi.fn(async (file: File) => file),
+  preparePosterUpload: vi.fn(async (file: File) => ({
+    file,
+    transform: [1, 0, 0, 1, 0, 0],
+    preprocessing: null,
+  })),
   cropPoster: vi.fn(async (file: File) => file),
 }));
 vi.mock('./savedInstructions', () => ({

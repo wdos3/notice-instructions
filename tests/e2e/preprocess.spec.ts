@@ -1,0 +1,134 @@
+import { test, expect } from '@playwright/test';
+import sharp from 'sharp';
+import { createHash } from 'node:crypto';
+import { posterFixture } from '../posterFixture';
+import { overviewFixture } from '../overviewFixture';
+
+async function lineCenters(bytes: Buffer, fraction: number) {
+  const { data, info } = await sharp(bytes)
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const x = Math.round(info.width * fraction),
+    centers: number[] = [];
+  let start = -1;
+  for (let y = Math.round(info.height * 0.3); y < info.height; y++) {
+    const pixel = (y * info.width + x) * info.channels;
+    const dark = data[pixel] + data[pixel + 1] + data[pixel + 2] < 180;
+    if (dark && start < 0) start = y;
+    if (!dark && start >= 0) {
+      centers.push((start + y - 1) / 2);
+      start = -1;
+    }
+  }
+  return centers;
+}
+
+for (const variant of ['tilt', 'perspective'] as const)
+  test(`straightens a clear ${variant} page before the first model request and retains its original source`, async ({
+    page,
+  }, info) => {
+    await page.route('**/api/config', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), live_available: true },
+      });
+    });
+    let detectionImage: Buffer | undefined;
+    await page.route('**/api/posters', async (route) => {
+      const request = route.request();
+      const form = await new Request(request.url(), {
+        method: 'POST',
+        headers: request.headers(),
+        body: new Uint8Array(request.postDataBuffer()!),
+      }).formData();
+      detectionImage = Buffer.from(
+        await (form.get('image') as File).arrayBuffer(),
+      );
+      await route.fulfill({ json: posterFixture() });
+    });
+    await page.route('**/api/overview', (route) =>
+      route.fulfill({
+        json: {
+          overview: overviewFixture(),
+          retake_reason: null,
+          timing_ms: 1,
+        },
+      }),
+    );
+    const rules = Array.from(
+      { length: 7 },
+      (_, index) =>
+        `<path d="M100 ${200 + index * 70}H700" stroke="black" stroke-width="3"/>`,
+    ).join('');
+    let original = await sharp(
+      Buffer.from(
+        `<svg width="800" height="800"><rect width="800" height="800" fill="white"/><text x="120" y="80" font-size="35">APPLICATIONS</text>${rules}</svg>`,
+      ),
+    )
+      .rotate(4, { background: '#fff' })
+      .png()
+      .toBuffer();
+    if (variant === 'perspective') {
+      const point = (u: number, v: number) =>
+        `${(800 * (0.85 * u + 0.02 * v + 0.06)) / (0.04 * u + 0.03 * v + 1)},${(800 * (0.02 * u + 0.85 * v + 0.06)) / (0.04 * u + 0.03 * v + 1)}`;
+      const polygon = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ]
+        .map(([u, v]) => point(u, v))
+        .join(' ');
+      const lines = Array.from(
+        { length: 7 },
+        (_, index) =>
+          `<path d="M${point(0.12, 0.2 + index * 0.1)}L${point(0.88, 0.2 + index * 0.1)}" stroke="black" stroke-width="3"/>`,
+      ).join('');
+      original = await sharp(
+        Buffer.from(
+          `<svg width="800" height="800"><rect width="800" height="800" fill="#282828"/><polygon points="${polygon}" fill="white"/>${lines}</svg>`,
+        ),
+      )
+        .png()
+        .toBuffer();
+    }
+    await page.goto('/');
+    await expect(
+      page.getByRole('button', { name: 'Upload Image', exact: true }),
+    ).toBeEnabled();
+    await page.getByLabel('Upload notice image').setInputFiles({
+      name: 'tilted-page.png',
+      mimeType: 'image/png',
+      buffer: original,
+    });
+    await page
+      .getByRole('button', { name: 'Read notice', exact: true })
+      .click();
+    await expect(page.getByText('1 of 1 overviews ready')).toBeVisible();
+    const left = await lineCenters(detectionImage!, 0.3),
+      right = await lineCenters(detectionImage!, 0.7);
+    expect(left.length).toBeGreaterThanOrEqual(4);
+    expect(right.length).toBe(left.length);
+    for (let index = 0; index < left.length; index++)
+      expect(Math.abs(left[index] - right[index])).toBeLessThanOrEqual(2);
+    await page.getByText('Source & checks', { exact: true }).click();
+    const source = page.getByAltText('Source board photograph for this poster');
+    const storedHash = await source.evaluate(async (element) => {
+      const data = await (
+        await fetch((element as HTMLImageElement).src)
+      ).arrayBuffer();
+      return Array.from(
+        new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
+        (byte) => byte.toString(16).padStart(2, '0'),
+      ).join('');
+    });
+    expect(storedHash).toBe(
+      createHash('sha256').update(original).digest('hex'),
+    );
+    await page.screenshot({
+      path: info.outputPath('locally-prepared-page.png'),
+      fullPage: true,
+    });
+  });

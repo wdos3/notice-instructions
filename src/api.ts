@@ -9,6 +9,7 @@ import {
   posterSceneResultSchema,
 } from '../shared/posters';
 import { normalizeOverview, overviewResultSchema } from '../shared/overview';
+import { boundsToOriginal } from './photoPreprocess';
 import {
   interpretationSchema,
   validateInterpretation,
@@ -158,14 +159,20 @@ export async function readOverview(file: File, signal: AbortSignal) {
 }
 export async function detectPosters(file: File, signal: AbortSignal) {
   const body = new FormData();
-  body.append('image', await preparePosterUpload(file, signal));
+  const prepared = await preparePosterUpload(file, signal);
+  body.append('image', prepared.file);
   const result = await request('/api/posters', posterSceneResultSchema, {
     method: 'POST',
     body,
     signal,
   });
   signal.throwIfAborted();
-  return { ...result, scene: normalizePosterScene(result.scene) };
+  const scene = normalizePosterScene(result.scene);
+  scene.posters = scene.posters.map((poster) => ({
+    ...poster,
+    bounds: boundsToOriginal(poster.bounds, prepared.transform),
+  }));
+  return { ...result, scene };
 }
 export async function compareImage(
   file: File,

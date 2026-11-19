@@ -1,5 +1,11 @@
 # VisNotice implementation plan
 
+## November 19: local cropping and straightening
+
+Prepare detector and overview uploads on-device before their model requests. Use bounded background edge analysis to crop/rectify a dominant light page only when all four boundaries and a uniform surround are clear. Reject outside captions, clipped pages and ambiguous boards. Correct camera tilt only when several independent long edges agree; trim only nearly uniform empty borders with a safety margin. Keep the original framing otherwise. Retain original files, map detector coordinates back to upright source pixels, and preserve the established full-reading/save/camera contracts. Use native canvas/worker processing without an extra service, library or model request.
+
+Test known rotations, perspective corners, faint border marks, outside content, coordinate mapping, cancellation, retained originals and real browser uploads. Compare all eight supplied photos and their 32 retained crops locally. Use exactly four approved, non-retried model calls for paired board and overview checks, preserving raw outputs and inputs. Report geometry separately from extraction quality, including regressions and omissions; retain private photos and results only in the ignored evaluation directory.
+
 ## November 19: useful readings despite small overlaps
 
 Base retake suggestions on consequential missing information, rather than complete paper edges or a boundary-confidence threshold. Keep the separate strictly-greater-than-95% rule for inferred readings. Let a closer reading explicitly clear a tentative detector warning, preserve legacy responses that omit this decision, and keep readable facts/details usable alongside any remaining suggestion. Align detection, overview and full-reading instructions; retain genuine unreadable-photo handling and targeted replacements.

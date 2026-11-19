@@ -14,6 +14,7 @@ import {
   prepareOverviewUpload,
   createImagePreview,
   cropPoster,
+  preparePosterUpload,
 } from './imageUpload';
 
 const largePhoto = () =>
@@ -42,6 +43,11 @@ beforeEach(() => {
     fillStyle: '',
     fillRect: vi.fn(),
     drawImage: vi.fn(),
+    getImageData: vi.fn((_x, _y, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4).fill(255),
+      width,
+      height,
+    })),
   } as unknown as CanvasRenderingContext2D);
   encode = vi.fn(function (this: HTMLCanvasElement, callback: BlobCallback) {
     callback(new Blob(['compressed'], { type: 'image/jpeg' }));
@@ -54,6 +60,46 @@ afterEach(() => {
 });
 
 describe('phone photo upload preparation', () => {
+  it('keeps the original framing if the browser blocks a local worker', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new DOMException('Worker blocked', 'SecurityError');
+        }
+      },
+    );
+    const result = await preparePosterUpload(
+      new File(['source'], 'board.jpg', { type: 'image/jpeg' }),
+      new AbortController().signal,
+    );
+    expect(result.transform).toEqual([1, 0, 0, 1, 0, 0]);
+    expect(result.preprocessing).toBeNull();
+    expect(result.file.name).toBe('posters.jpg');
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  });
+  it('terminates local edge analysis promptly when cancelled', async () => {
+    const controller = new AbortController(),
+      terminate = vi.fn();
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate = terminate;
+        postMessage() {
+          controller.abort();
+        }
+      },
+    );
+    await expect(
+      preparePosterUpload(
+        new File(['source'], 'board.jpg', { type: 'image/jpeg' }),
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(encode).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  });
   it('crops original-resolution upright pixels and preserves exact full-frame originals', async () => {
     const file = new File(['source'], 'board.jpg', { type: 'image/jpeg' });
     const signal = new AbortController().signal;

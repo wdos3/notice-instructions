@@ -1,16 +1,71 @@
 // Leave room for multipart fields under the host's 4.5 MB request limit.
 import { posterBoundsSchema, type PosterBounds } from '../shared/posters';
+import {
+  EDGE_ANALYSIS_SIZE,
+  preprocessingGeometry,
+  type PhotoTransform,
+  type PhotoPreprocessing,
+} from './photoPreprocess';
+import { renderPagePerspective } from './perspective';
 
 export const MAX_UPLOAD_BYTES = 4_000_000;
 const MIN_LONG_EDGE = 2400;
 const MAX_PIXELS = 60_000_000;
+
+async function inspectEdges(
+  preview: ImageData,
+  signal?: AbortSignal,
+): Promise<PhotoPreprocessing | null> {
+  signal?.throwIfAborted();
+  if (typeof Worker === 'undefined') return null;
+  let worker: Worker;
+  try {
+    worker = new Worker(
+      new URL('./photoPreprocess.worker.ts', import.meta.url),
+      { type: 'module' },
+    );
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      ['SecurityError', 'NotSupportedError'].includes(error.name)
+    )
+      return null;
+    throw error;
+  }
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      worker.terminate();
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      cleanup();
+      reject(signal!.reason);
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    worker.onmessage = (event: MessageEvent<PhotoPreprocessing | null>) => {
+      cleanup();
+      resolve(event.data);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      cleanup();
+      resolve(null);
+    };
+    worker.postMessage(preview, [preview.data.buffer as ArrayBuffer]);
+  });
+}
 
 async function resizedJpeg(
   file: File,
   maxEdge: number,
   quality: number,
   signal?: AbortSignal,
-): Promise<Blob> {
+  mode: 'resize' | 'preprocess' = 'resize',
+): Promise<{
+  blob: Blob;
+  transform: PhotoTransform;
+  preprocessing: PhotoPreprocessing | null;
+}> {
   signal?.throwIfAborted();
   const url = URL.createObjectURL(file);
   const photo = new Image();
@@ -26,22 +81,86 @@ async function resizedJpeg(
       throw new Error(
         'This image is too large to open. Choose a smaller photo.',
       );
+    let preprocessing: PhotoPreprocessing | null = null;
+    let transform: PhotoTransform = [1, 0, 0, 1, 0, 0];
+    if (mode === 'preprocess') {
+      const preview = document.createElement('canvas');
+      const previewScale = Math.min(
+        1,
+        EDGE_ANALYSIS_SIZE / Math.max(photo.naturalWidth, photo.naturalHeight),
+      );
+      preview.width = Math.max(
+        1,
+        Math.round(photo.naturalWidth * previewScale),
+      );
+      preview.height = Math.max(
+        1,
+        Math.round(photo.naturalHeight * previewScale),
+      );
+      const pixels = preview.getContext('2d', { willReadFrequently: true });
+      if (!pixels)
+        throw new Error('This browser could not inspect the photo edges.');
+      pixels.fillStyle = '#ffffff';
+      pixels.fillRect(0, 0, preview.width, preview.height);
+      pixels.drawImage(photo, 0, 0, preview.width, preview.height);
+      if (Math.min(preview.width, preview.height) >= 3)
+        preprocessing = await inspectEdges(
+          pixels.getImageData(0, 0, preview.width, preview.height),
+          signal,
+        );
+      signal?.throwIfAborted();
+    }
     const scale = Math.min(
       1,
       maxEdge / Math.max(photo.naturalWidth, photo.naturalHeight),
     );
+    const geometry =
+      preprocessing?.applied && !preprocessing.corners
+        ? preprocessingGeometry(
+            photo.naturalWidth,
+            photo.naturalHeight,
+            maxEdge,
+            preprocessing,
+          )
+        : null;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+    canvas.width =
+      geometry?.width ?? Math.max(1, Math.round(photo.naturalWidth * scale));
+    canvas.height =
+      geometry?.height ?? Math.max(1, Math.round(photo.naturalHeight * scale));
     const context = canvas.getContext('2d');
     if (!context)
       throw new Error('This browser could not prepare a photo preview.');
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    if (preprocessing?.corners) {
+      context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+      const page = await renderPagePerspective(
+        canvas,
+        preprocessing.corners,
+        signal,
+      );
+      const result = await encodeJpeg(page.canvas, quality);
+      signal?.throwIfAborted();
+      return { blob: result, transform: page.transform, preprocessing };
+    }
+    if (geometry && preprocessing) {
+      context.setTransform(...geometry.pixels);
+      const crop = preprocessing.crop;
+      context.beginPath();
+      context.rect(
+        crop.left * photo.naturalWidth,
+        crop.top * photo.naturalHeight,
+        (crop.right - crop.left) * photo.naturalWidth,
+        (crop.bottom - crop.top) * photo.naturalHeight,
+      );
+      context.clip();
+      context.drawImage(photo, 0, 0);
+      transform = geometry.normalized;
+    } else context.drawImage(photo, 0, 0, canvas.width, canvas.height);
     const result = await encodeJpeg(canvas, quality);
     signal?.throwIfAborted();
-    return result;
+    return { blob: result, transform, preprocessing };
   } finally {
     photo.src = '';
     URL.revokeObjectURL(url);
@@ -50,19 +169,33 @@ async function resizedJpeg(
 
 /** Keep a collection's thumbnails small without replacing its original files. */
 export function createImagePreview(file: File): Promise<Blob> {
-  return resizedJpeg(file, 320, 0.8);
+  return resizedJpeg(file, 320, 0.8).then((result) => result.blob);
 }
 
 export async function preparePosterUpload(
   file: File,
   signal: AbortSignal,
-): Promise<File> {
-  const blob = await resizedJpeg(file, 2400, 0.9, signal);
+): Promise<{
+  file: File;
+  transform: PhotoTransform;
+  preprocessing: PhotoPreprocessing | null;
+}> {
+  const { blob, transform, preprocessing } = await resizedJpeg(
+    file,
+    2400,
+    0.9,
+    signal,
+    'preprocess',
+  );
   if (blob.size > MAX_UPLOAD_BYTES)
     throw new Error(
       'This photo is too large to separate clearly. Take a closer photo.',
     );
-  return new File([blob], 'posters.jpg', { type: 'image/jpeg' });
+  return {
+    file: new File([blob], 'posters.jpg', { type: 'image/jpeg' }),
+    transform,
+    preprocessing,
+  };
 }
 
 /** HTMLImageElement decodes EXIF orientation; use the same upright axes as detection. */
@@ -125,7 +258,7 @@ export async function prepareOverviewUpload(
   file: File,
   signal: AbortSignal,
 ): Promise<File> {
-  const blob = await resizedJpeg(file, 1800, 0.85, signal);
+  const { blob } = await resizedJpeg(file, 1800, 0.85, signal, 'preprocess');
   if (blob.size > MAX_UPLOAD_BYTES)
     throw new Error(
       'This overview photo is too large to send. Crop closer to the notice.',
