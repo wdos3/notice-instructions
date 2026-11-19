@@ -1,5 +1,13 @@
 import { type ZodType } from 'zod';
-import { prepareImageUpload, prepareOverviewUpload } from './imageUpload';
+import {
+  prepareImageUpload,
+  prepareOverviewUpload,
+  preparePosterUpload,
+} from './imageUpload';
+import {
+  normalizePosterScene,
+  posterSceneResultSchema,
+} from '../shared/posters';
 import { normalizeOverview, overviewResultSchema } from '../shared/overview';
 import {
   interpretationSchema,
@@ -147,6 +155,17 @@ export async function readOverview(file: File, signal: AbortSignal) {
       { cause },
     );
   }
+}
+export async function detectPosters(file: File, signal: AbortSignal) {
+  const body = new FormData();
+  body.append('image', await preparePosterUpload(file, signal));
+  const result = await request('/api/posters', posterSceneResultSchema, {
+    method: 'POST',
+    body,
+    signal,
+  });
+  signal.throwIfAborted();
+  return { ...result, scene: normalizePosterScene(result.scene) };
 }
 export async function compareImage(
   file: File,

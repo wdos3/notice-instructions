@@ -29,10 +29,34 @@ const response = () => ({
   status: 'completed',
   model: 'quick-model',
   service_tier: 'default',
-  output_parsed: overviewFixture(),
+  output_parsed: { ...overviewFixture(), inferences: [], retake_reason: null },
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
+  it('keeps supported facts beside a retake and withholds inferences at or below 95%', async () => {
+    const value = {
+      ...response(),
+      output_parsed: {
+        ...response().output_parsed,
+        retake_reason: 'Retake the bottom line without glare.',
+        inferences: [0.94, 0.95, 0.951].map((confidence) => ({
+          text: 'Contextual reading',
+          basis: 'Partly readable heading',
+          confidence,
+        })),
+      },
+    };
+    const result = await createOverviewReader(config, {
+      parse: vi.fn().mockResolvedValue(value),
+    })(await image(), new AbortController().signal);
+    expect(result.result.inferences).toHaveLength(1);
+    expect(result.result.inferences![0].confidence).toBe(0.951);
+    expect(result.result.retake_reason).toContain('glare');
+    expect(result.result.overview.points).toEqual(overviewFixture().points);
+    expect(result.result.overview.uncertainties.join(' ')).toContain(
+      'withheld',
+    );
+  });
   it.each(['ko,en', 'ko/en', ' KO '])(
     'accepts readable supported-language labels %j without another API call',
     async (language) => {

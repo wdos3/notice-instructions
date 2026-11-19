@@ -1,5 +1,13 @@
 # VisNotice implementation plan
 
+## November 19: multiple posters per photo
+
+Accept at most three original photos (75 MiB total). Detect up to twelve distinct poster regions per photo with a bounded structured vision request sharing existing overview request, concurrency and spending controls. Crop from upright original pixels locally, then use the existing independent overview/ranking/detail workflow per crop. Retain source-photo association and visible crop previews. Group clearly continuous multi-sheet notices; keep repeated printed posters as separate regions. Disclose additional posters beyond the bound.
+
+Keep useful results when a photo or region needs a retake. Provide replacement of just the affected poster, or replacement of a whole original photo with clear scope. Fail closed on invalid coordinates and detection failures; never send an unsplit board to the single-notice reader. Apply strict greater-than-95% estimated confidence to any explicitly labeled inferred readings; keep these separate from quoted facts and ranking evidence. Confidence is a model estimate, not a calibrated guarantee. Preserve independent personal relevance, eligibility and reading warnings.
+
+Verify scene bounds, EXIF-aware crops, cancellation/removal/replacement, three-photo limits, independent failures and ranking, server guards and inference thresholds. Run existing checks and desktop/mobile browser tests on a frozen build. Evaluate the supplied real bulletin-board images privately, inspect actual crops, and report live-model limits separately from fixture tests.
+
 ## November 1: optional personal relevance
 
 Add an initially blank profile in Settings: optional category preferences, study level, free text and editable goal rules. Save preferences on this device, with explicit storage errors and a clear action. Interpret text sends only the submitted note through a bounded server-side structured-output call; suggestions remain editable drafts until Apply. Manual goals and categories work without API access. Preserve the existing model, appearance preferences and saved notices.

@@ -5,6 +5,8 @@ import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
 import { demos } from '../../shared/fixtures';
 import { chooseTheme } from './appearance-helpers';
+import { posterFixture } from '../posterFixture';
+import { overviewFixture } from '../overviewFixture';
 
 test('system theme, saved choice, and dark result cards', async ({
   page,
@@ -261,7 +263,7 @@ test('real uploaded image gets preview and understandable unavailable-server err
     'Live analysis is not configured yet',
   );
   await expect(
-    page.getByRole('button', { name: 'Retry overview' }),
+    page.getByRole('button', { name: 'Retry poster detection' }),
   ).toBeEnabled();
   await expect(
     page.getByAltText('Preview of the selected notice'),
@@ -391,6 +393,12 @@ test('drag and drop accepts a real photo and unsupported uploads report an error
 test('enabled developer comparison shows successful fixture usage and a partial model failure', async ({
   page,
 }) => {
+  await page.route('**/api/posters', (route) =>
+    route.fulfill({ json: posterFixture() }),
+  );
+  await page.route('**/api/overview', (route) =>
+    route.fulfill({ json: { overview: overviewFixture(), timing_ms: 1 } }),
+  );
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     const config = await response.json();
@@ -460,6 +468,8 @@ test('enabled developer comparison shows successful fixture usage and a partial 
     mimeType: 'image/png',
     buffer: photo,
   });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(page.getByText('1 of 1 overviews ready')).toBeVisible();
   await page
     .locator('summary')
     .filter({ hasText: 'Research controls' })

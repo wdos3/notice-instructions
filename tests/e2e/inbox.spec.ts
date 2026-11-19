@@ -3,6 +3,128 @@ import sharp from 'sharp';
 import { blankProfile } from '../../shared/profile';
 import { overviewFixture } from '../overviewFixture';
 import { demos } from '../../shared/fixtures';
+import { posterFixture } from '../posterFixture';
+
+test('one board produces separate original-resolution crops and a targeted retake preserves its neighbor', async ({
+  page,
+}, info) => {
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  let detections = 0;
+  await page.route('**/api/posters', (route) => {
+    detections++;
+    const scene = posterFixture();
+    scene.scene.posters[0].bounds.right = 0.5;
+    scene.scene.posters.push({
+      ...scene.scene.posters[0],
+      label: 'Right poster',
+      bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
+      retake_reason: 'Small print is blurred.',
+    });
+    return route.fulfill({ json: scene });
+  });
+  const uploaded: Array<{ name: string; width?: number; height?: number }> = [];
+  await page.route('**/api/overview', async (route) => {
+    const request = route.request();
+    const form = await new Request(request.url(), {
+      method: 'POST',
+      headers: request.headers(),
+      body: new Uint8Array(request.postDataBuffer()!),
+    }).formData();
+    const file = form.get('image') as File;
+    const meta = await sharp(Buffer.from(await file.arrayBuffer())).metadata();
+    uploaded.push({ name: file.name, width: meta.width, height: meta.height });
+    if (file.name.includes('poster-2'))
+      return route.fulfill({
+        status: 422,
+        json: {
+          error: {
+            code: 'UNREADABLE_DOCUMENT',
+            message: 'Blur covers the right poster. Please retake it.',
+          },
+        },
+      });
+    const overview = overviewFixture();
+    overview.title = file.name.startsWith('close')
+      ? 'Replacement poster'
+      : 'Left poster';
+    return route.fulfill({ json: { overview, timing_ms: 10 } });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
+  const board = await sharp({
+    create: { width: 800, height: 600, channels: 3, background: '#7cabab' },
+  })
+    .jpeg()
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'board.jpg',
+    mimeType: 'image/jpeg',
+    buffer: board,
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
+  await expect(
+    page.getByRole('button', {
+      name: 'Upload replacement poster',
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(uploaded).toHaveLength(2);
+  expect(
+    uploaded.every((file) => file.width === 300 && file.height === 800),
+  ).toBe(true);
+  if (info.project.name === 'mobile') {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('radio', { name: 'Dark', exact: true }).check();
+    await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('poster-retake-needed.png'),
+    fullPage: true,
+  });
+  await page
+    .getByRole('button', { name: 'Upload replacement poster', exact: true })
+    .click();
+  await page.getByLabel('Upload replacement photo').setInputFiles({
+    name: 'close.jpg',
+    mimeType: 'image/jpeg',
+    buffer: board,
+  });
+  await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
+  await expect(
+    page.locator('article[aria-label="Replacement poster"]'),
+  ).toBeVisible();
+  expect(detections).toBe(1);
+  expect(uploaded).toHaveLength(3);
+  if (info.project.name === 'mobile')
+    await page.setViewportSize({ width: 320, height: 760 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('poster-retake.png'),
+    fullPage: true,
+  });
+});
 
 test('a ranked multi-image inbox shows linked overviews and title-only skipped notices, then reuses full details', async ({
   page,
@@ -22,6 +144,19 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     maximum = 0,
     overviews = 0,
     details = 0;
+  let detections = 0;
+  await page.route('**/api/posters', (route) => {
+    const scene = posterFixture();
+    if (++detections === 3) {
+      scene.scene.posters[0].bounds.right = 0.5;
+      scene.scene.posters.push({
+        ...scene.scene.posters[0],
+        label: 'Uncertain poster',
+        bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
+      });
+    }
+    return route.fulfill({ json: scene });
+  });
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
@@ -46,7 +181,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
         ? 'scholarship'
         : 'research';
     const overview = overviewFixture(kind);
-    if (file.name.startsWith('uncertain')) {
+    if (file.name.includes('poster-2')) {
       overview.title = 'Unclear research notice';
       overview.coverage = 'limited';
       overview.uncertainties = ['The eligibility line is blurry'];
@@ -67,7 +202,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await expect(
     page.getByRole('button', { name: 'Upload Image', exact: true }),
   ).toBeEnabled();
-  const names = ['event', 'scholarship', 'research', 'uncertain'];
+  const names = ['event', 'scholarship', 'research'];
   const files = await Promise.all(
     names.map(async (name, index) => ({
       name: `${name}.png`,
@@ -86,11 +221,11 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   );
   await page.getByLabel('Upload notice image').setInputFiles(files);
   await expect(
-    page.getByRole('button', { name: 'Read 4 notices' }),
+    page.getByRole('button', { name: 'Read 3 notices' }),
   ).toBeEnabled();
   expect(overviews).toBe(0);
   expect(details).toBe(0);
-  await page.getByRole('button', { name: 'Read 4 notices' }).click();
+  await page.getByRole('button', { name: 'Read 3 notices' }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
   expect(maximum).toBeLessThanOrEqual(2);
   expect(overviews).toBe(4);

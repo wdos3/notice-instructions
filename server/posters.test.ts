@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
+import request from 'supertest';
+import { createApp } from './app';
+import { loadConfig } from './config';
+import { validateImage } from './image';
+import { createPosterDetector } from './posters';
+import { normalizePosterScene } from '../shared/posters';
+import { posterFixture } from '../tests/posterFixture';
+import type { ProviderRequest } from './analyzer';
+
+const config = loadConfig({ OPENAI_API_KEY: 'fake', OPENAI_MODEL: 'test' });
+async function source() {
+  const bytes = await sharp({
+    create: { width: 3200, height: 2400, channels: 3, background: '#ccc' },
+  })
+    .jpeg()
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  return validateImage({ buffer: bytes, mimetype: 'image/jpeg' }, config);
+}
+describe('poster detection', () => {
+  it('uses upright image axes and one bounded structured request without mutating the source', async () => {
+    const parse = vi.fn().mockResolvedValue({
+      status: 'completed',
+      model: config.overview.model,
+      output_parsed: posterFixture().scene,
+    });
+    const image = await source();
+    const before = Buffer.from(image.bytes);
+    const result = await createPosterDetector(config, { parse })(
+      image,
+      new AbortController().signal,
+    );
+    const sent = parse.mock.calls[0][0] as ProviderRequest;
+    const meta = await sharp(
+      Buffer.from(sent.input[1].content[1].image_url.split(',')[1], 'base64'),
+    ).metadata();
+    expect(meta).toMatchObject({ width: 1800, height: 2400 });
+    expect(meta.orientation).toBeUndefined();
+    expect(sent.store).toBe(false);
+    expect(sent.max_output_tokens).toBe(config.overview.maxOutputTokens);
+    expect(result.result.scene).toEqual(posterFixture().scene);
+    expect(image.bytes.equals(before)).toBe(true);
+    expect(parse).toHaveBeenCalledOnce();
+  });
+  it('fails closed on malformed bounds without silently reading the board as one notice', async () => {
+    const scene = posterFixture().scene;
+    scene.posters[0].bounds.left = 1;
+    const parse = vi
+      .fn()
+      .mockResolvedValue({ status: 'completed', output_parsed: scene });
+    await expect(
+      createPosterDetector(config, { parse })(
+        await source(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+  });
+  it('retains valid regions beside a whole-photo retake and requires review at exactly 95%', () => {
+    const scene = posterFixture().scene;
+    scene.posters[0].confidence = 0.95;
+    scene.photo_retake_reason = 'The right half is obscured.';
+    const normalized = normalizePosterScene(scene);
+    expect(normalized.posters[0].retake_reason).toContain('boundaries');
+    expect(normalized.photo_retake_reason).toBe(scene.photo_retake_reason);
+    expect(
+      normalizePosterScene({ ...scene, posters: [], photo_retake_reason: null })
+        .photo_retake_reason,
+    ).toContain('No separate poster');
+    expect(() =>
+      normalizePosterScene({
+        ...scene,
+        posters: Array(13).fill(scene.posters[0]),
+      }),
+    ).toThrow();
+  });
+  it('shares guarded upload/security and overview allowances without calling either reader', async () => {
+    const posterDetector = vi
+      .fn()
+      .mockResolvedValue({ result: posterFixture(), cost: null });
+    const overviewReader = vi.fn(),
+      analyzer = vi.fn();
+    const app = createApp({
+      config: { ...config, rateLimitRequests: 1 },
+      posterDetector,
+      overviewReader,
+      analyzer,
+    });
+    const image = await source();
+    await request(app)
+      .post('/api/posters')
+      .attach('image', Buffer.from('bad'), 'a.jpg')
+      .expect(415);
+    expect(posterDetector).not.toHaveBeenCalled();
+    const fresh = createApp({
+      config: { ...config, rateLimitRequests: 1 },
+      posterDetector,
+      overviewReader,
+      analyzer,
+    });
+    await request(fresh)
+      .post('/api/posters')
+      .attach('image', image.bytes, 'a.jpg')
+      .expect(200);
+    await request(fresh)
+      .post('/api/overview')
+      .attach('image', image.bytes, 'a.jpg')
+      .expect(429);
+    expect(posterDetector).toHaveBeenCalledOnce();
+    expect(overviewReader).not.toHaveBeenCalled();
+    expect(analyzer).not.toHaveBeenCalled();
+  });
+});

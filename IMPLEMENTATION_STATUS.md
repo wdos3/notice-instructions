@@ -1,6 +1,18 @@
 # Implementation status
 
-The current release was verified on 2026-11-01 in `C:\Users\Lam\Desktop\Coding\notice-instructions`, with Node.js 24.14.1. Verification and historical releases are distinguished below.
+Current changes and verification are recorded by date below. Earlier sections describe historical releases.
+
+## November 19: several posters in each photo
+
+The inbox accepts up to three original photos and separates up to twelve notice regions per photo before reading them independently. Crops use upright original-resolution pixels; each result retains its source-board association. Continuous multi-sheet notices may share a region, while repeated printed flyers remain separate. Detection failure never silently sends an unsplit board to the single-notice analyzer. The detector shares overview model settings, rate allowance, cancellation, concurrency and spending guards; no dependencies or provider retries were added.
+
+Readable facts survive individual retake requests. A closer camera/upload replacement can replace just one poster, preserving its neighbors, or replace a whole source photo and its derived results. Removing a source cancels its children and pending details. Saved derived notices retain their crops; the established original-byte save behavior remains for a manually adjusted single-poster source. Original board photos remain session-only unless that full original is explicitly saved through the single-poster path.
+
+Contextual inferences are separate from quoted facts and cannot supply ranking evidence. The server and public result schema accept only estimated confidence strictly greater than 0.95. This is a model estimate, not calibrated accuracy. Full instructions continue to require source support. A Korean exclusion/English positive-eligibility contradiction observed during evaluation is now withheld with a warning; existing leave-exception checks remain intact.
+
+All eight supplied board photos were exercised privately. The final detection pass returned 32 regions, including partial edge fragments; 32 bounded crop readings produced 29 usable results and three unreadable-fragment responses. Both DB HiTek sheets were grouped together and separate Neople flyers retained. Crops were visually inspected. These development smoke calls exposed remaining over-detection of fragments, occasional loose boundaries and imperfect source quotations/interpretations; they are not a 95% accuracy evaluation. Retake warnings remain even when useful supported facts survive. No inference candidate was returned in this sample; threshold behavior is covered by controlled tests.
+
+Verification: 717 automated tests passed; the full 102-case desktop/mobile browser suite passed, followed by ten final-build crop/retake/save/offline checks. Lint, formatting, instruction validation, TypeScript and production build passed. Coverage includes actual EXIF-oriented browser cropping, targeted replacements, source removal, saved-original bytes, profile ranking, and existing offline/camera/detail flows. Retake controls were visually checked at 320px with dark mode and extra-large text. Private reports, source photos and model responses remain ignored under `.evaluation/multiposter-nov19/`. Physical phone-camera testing and independently measured extraction accuracy remain outside these checks.
 
 ## November 1: optional profiles and personal relevance
 

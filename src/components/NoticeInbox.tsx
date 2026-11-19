@@ -16,7 +16,11 @@ import {
 } from '../../shared/overview';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
 import { classifyNotice, type PriorityLevel } from '../../shared/priority';
-import { useNoticeInbox, type OpenInboxNotice } from '../useNoticeInbox';
+import {
+  useNoticeInbox,
+  type InboxEntry,
+  type OpenInboxNotice,
+} from '../useNoticeInbox';
 import { MAX_UPLOAD_BYTES } from '../imageUpload';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
@@ -53,6 +57,23 @@ const sectionLabels: Record<OverviewSection, string> = {
   warnings: 'Warnings',
 };
 
+function entryStatus(entry: InboxEntry) {
+  if (entry.result && !entry.overview) return 'Full reading ready';
+  if (entry.state === 'reading')
+    return entry.sourceId ? 'Reading overview…' : 'Finding posters…';
+  const labels: Record<InboxEntry['state'], string> = {
+    selected: 'Image ready',
+    queued: 'Waiting',
+    reading: '',
+    ready: 'Overview ready',
+    detected: 'Posters separated',
+    retake: 'New photo needed',
+    failed: 'Could not read',
+    cancelled: 'Cancelled',
+  };
+  return labels[entry.state];
+}
+
 export function NoticeInbox({
   config,
   offline,
@@ -76,6 +97,8 @@ export function NoticeInbox({
   const [topic, setTopic] = useState('all');
   const [frozenOrder, setFrozenOrder] = useState<string[] | null>(null);
   const [camera, setCamera] = useState(false);
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const replacementInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -95,6 +118,7 @@ export function NoticeInbox({
     start,
     retry,
     applyAdjustment,
+    replace,
     dismissError,
     cancelDetails,
   } = useNoticeInbox({ config, offline, active, model, onOpen, onComparison });
@@ -106,6 +130,8 @@ export function NoticeInbox({
     ['selected', 'cancelled'].includes(entry.state),
   );
   const ready = entries.filter((entry) => entry.overview);
+  const sources = entries.filter((entry) => !entry.sourceId);
+  const posters = entries.filter((entry) => entry.sourceId);
   const hasReady = ready.length > 0;
   useEffect(() => {
     if (!hasReady) {
@@ -184,6 +210,39 @@ export function NoticeInbox({
     (item) => item.decision.level === 'skippable',
   );
   const editingEntry = entries.find((entry) => entry.id === editing);
+  const requestReplacement = (id: string, useCamera: boolean) => {
+    setReplacing(id);
+    if (useCamera) setCamera(true);
+    else replacementInput.current?.click();
+  };
+  const retakeActions = (entry: (typeof entries)[number]) => (
+    <div className="inbox-retake">
+      <p className="inbox-check">New photo needed: {entry.retakeReason}</p>
+      <p className="profile-help">
+        {entry.sourceId
+          ? 'Photograph just this poster, including all edges. Other results will stay.'
+          : 'Replacing this source photo replaces all its poster results.'}
+      </p>
+      <div className="preview-actions">
+        <button
+          className="text-button"
+          type="button"
+          disabled={adding || Boolean(detailId)}
+          onClick={() => requestReplacement(entry.id, true)}
+        >
+          Retake {entry.sourceId ? 'poster' : 'photo'}
+        </button>
+        <button
+          className="text-button"
+          type="button"
+          disabled={adding || Boolean(detailId)}
+          onClick={() => requestReplacement(entry.id, false)}
+        >
+          Upload replacement {entry.sourceId ? 'poster' : 'photo'}
+        </button>
+      </div>
+    </div>
+  );
 
   const card = ({ entry, decision }: (typeof ranked)[number]) => (
     <article
@@ -194,6 +253,10 @@ export function NoticeInbox({
     >
       <img className="inbox-thumbnail" src={entry.thumbnailUrl} alt="" />
       <div className="inbox-card-body">
+        <p className="profile-help">
+          {entry.label} ·{' '}
+          {sources.find((source) => source.id === entry.sourceId)?.file.name}
+        </p>
         <div className="inbox-badges">
           <span className="inbox-badge">
             {decision.level === 'important' ? (
@@ -203,7 +266,7 @@ export function NoticeInbox({
             )}
             {labels[decision.level]}
           </span>
-          {decision.needsCheck && (
+          {(decision.needsCheck || entry.retakeReason) && (
             <span className="inbox-check">Needs checking</span>
           )}
         </div>
@@ -233,6 +296,24 @@ export function NoticeInbox({
             {entry.overview!.overview.title}
           </button>
         </h3>
+        {entry.retakeReason && retakeActions(entry)}
+        {entry
+          .overview!.inferences?.filter((item) => item.confidence > 0.95)
+          .map((item, index) => (
+            <p className="inbox-check" key={index}>
+              Inferred reading: {item.text}{' '}
+              <small>
+                Estimated confidence {(item.confidence * 100).toFixed(1)}% ·{' '}
+                {item.basis}
+              </small>
+            </p>
+          ))}
+        {Boolean(entry.overview!.inferences?.length) && (
+          <p className="profile-help">
+            Confidence is a model estimate, not a measured accuracy guarantee.
+            Inferences do not determine priority.
+          </p>
+        )}
         {decision.level !== 'skippable' && (
           <p className="inbox-overview">
             {overviewPoints(entry.overview!.overview, decision.level).map(
@@ -287,6 +368,18 @@ export function NoticeInbox({
               src={entry.url}
               alt="Original uploaded notice"
             />
+            {entry.sourceId && (
+              <details>
+                <summary>Original board photo</summary>
+                <img
+                  className="inbox-source"
+                  src={
+                    sources.find((source) => source.id === entry.sourceId)?.url
+                  }
+                  alt="Source board photograph for this poster"
+                />
+              </details>
+            )}
             {entry.overview!.overview.points.map((point, index) => (
               <blockquote key={index}>
                 {point.text}
@@ -325,6 +418,19 @@ export function NoticeInbox({
       hidden={!active}
     >
       <input
+        ref={replacementInput}
+        className="visually-hidden"
+        type="file"
+        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+        aria-label="Upload replacement photo"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file && replacing) void replace(replacing, file);
+          event.target.value = '';
+          setReplacing(null);
+        }}
+      />
+      <input
         ref={input}
         className="visually-hidden"
         type="file"
@@ -355,7 +461,10 @@ export function NoticeInbox({
             ? 'Add more notices'
             : 'Drop one or more notices here'}
         </h2>
-        <p>Get a short overview. Open the notices you want to read.</p>
+        <p>
+          Choose up to 3 photos. We separate the posters and give each one its
+          own overview.
+        </p>
         <div className="upload-actions">
           <button
             type="button"
@@ -371,14 +480,17 @@ export function NoticeInbox({
             className="secondary-button"
             ref={cameraButton}
             disabled={!config}
-            onClick={() => setCamera(true)}
+            onClick={() => {
+              setReplacing(null);
+              setCamera(true);
+            }}
           >
             <Camera size={18} />
             Take Photo
           </button>
         </div>
         <span className="file-format">
-          JPG, PNG or WEBP · up to 10 images
+          JPG, PNG or WEBP · up to 3 photos · up to 12 posters per photo
           {config
             ? ` · ${Math.round(config.max_image_bytes / 1024 / 1024)} MB each`
             : ''}
@@ -408,16 +520,24 @@ export function NoticeInbox({
         <>
           <details
             className="inbox-source-queue"
-            open={ready.length < entries.length}
+            open={
+              unsettled ||
+              selected.length > 0 ||
+              entries.some((entry) => entry.retakeReason || entry.error)
+            }
           >
-            <summary>Selected images · {entries.length}</summary>
+            <summary>
+              Selected images · {sources.length}{' '}
+              {sources.length === 1 ? 'photo' : 'photos'} · {posters.length}{' '}
+              {posters.length === 1 ? 'poster' : 'posters'}
+            </summary>
             <div className="inbox-queue" aria-label="Selected images">
               {entries.map((entry) => (
                 <div className="inbox-queued" key={entry.id}>
                   <img
                     src={entry.adjusted?.url ?? entry.thumbnailUrl}
                     alt={
-                      entries.length === 1
+                      !entry.sourceId && sources.length === 1
                         ? 'Preview of the selected notice'
                         : `Preview: ${entry.file.name}`
                     }
@@ -426,24 +546,10 @@ export function NoticeInbox({
                     <strong>
                       {entry.result && !entry.overview
                         ? entry.result.analysis.document.title_english
-                        : entry.file.name}
+                        : (entry.label ?? entry.file.name)}
                     </strong>
-                    <span>
-                      {entry.result && !entry.overview
-                        ? 'Full reading ready'
-                        : entry.state === 'ready'
-                          ? 'Overview ready'
-                          : entry.state === 'reading'
-                            ? 'Reading overview…'
-                            : entry.state === 'queued'
-                              ? 'Waiting'
-                              : entry.state === 'failed'
-                                ? 'Could not read'
-                                : entry.state === 'cancelled'
-                                  ? 'Cancelled'
-                                  : 'Image ready'}
-                    </span>
-                    {entry.error && !entry.overview && (
+                    <span>{entryStatus(entry)}</span>
+                    {entry.error && !entry.overview && !entry.retakeReason && (
                       <p role="alert">{entry.error}</p>
                     )}
                     <div className="preview-actions">
@@ -466,10 +572,12 @@ export function NoticeInbox({
                           disabled={disabled}
                           onClick={() => retry(entry.id)}
                         >
-                          Retry overview
+                          {entry.sourceId
+                            ? 'Retry overview'
+                            : 'Retry poster detection'}
                         </button>
                       )}
-                      {entry.state === 'failed' && (
+                      {entry.state === 'failed' && entry.sourceId && (
                         <button
                           type="button"
                           className="text-button"
@@ -519,13 +627,19 @@ export function NoticeInbox({
                       </p>
                     )}
                   </div>
+                  {entry.retakeReason &&
+                    !entry.overview &&
+                    retakeActions(entry)}
                 </div>
               ))}
             </div>
           </details>
           <div className="inbox-toolbar">
             <p role="status">
-              {ready.length} of {entries.length} overviews ready
+              {ready.length} of {posters.length} overviews ready
+              {entries.some((entry) => entry.state === 'retake')
+                ? ` · ${entries.filter((entry) => entry.state === 'retake').length} need a new photo`
+                : ''}
               {entries.some((entry) => entry.state === 'failed')
                 ? ` · ${entries.filter((entry) => entry.state === 'failed').length} failed`
                 : ''}
@@ -631,7 +745,9 @@ export function NoticeInbox({
             >
               <summary>
                 Can be skipped · {skipped.length}
-                {skipped.some((item) => item.decision.needsCheck)
+                {skipped.some(
+                  (item) => item.decision.needsCheck || item.entry.retakeReason,
+                )
                   ? ' · Reading warnings available'
                   : ''}
               </summary>
@@ -660,17 +776,19 @@ export function NoticeInbox({
               </label>
             )}
             {config.comparison_enabled &&
-              entries.map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className="text-button"
-                  disabled={disabled || Boolean(detailId)}
-                  onClick={() => void open(entry, undefined, 'comparison')}
-                >
-                  Compare models: {entry.file.name}
-                </button>
-              ))}
+              posters
+                .filter((entry) => entry.overview)
+                .map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="text-button"
+                    disabled={disabled || Boolean(detailId)}
+                    onClick={() => void open(entry, undefined, 'comparison')}
+                  >
+                    Compare models: {entry.file.name}
+                  </button>
+                ))}
           </details>
         )}
       <p className="privacy-note">
@@ -681,16 +799,20 @@ export function NoticeInbox({
         <CameraCapture
           onClose={() => {
             setCamera(false);
+            setReplacing(null);
             cameraButton.current?.focus();
           }}
           onPhoto={(file) => {
-            addFiles([file]);
+            if (replacing) void replace(replacing, file);
+            else addFiles([file]);
             setCamera(false);
+            setReplacing(null);
             cameraButton.current?.focus();
           }}
           onUpload={() => {
             setCamera(false);
-            input.current?.click();
+            if (replacing) replacementInput.current?.click();
+            else input.current?.click();
           }}
         />
       )}

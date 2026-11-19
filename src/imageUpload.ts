@@ -1,4 +1,6 @@
 // Leave room for multipart fields under the host's 4.5 MB request limit.
+import { posterBoundsSchema, type PosterBounds } from '../shared/posters';
+
 export const MAX_UPLOAD_BYTES = 4_000_000;
 const MIN_LONG_EDGE = 2400;
 const MAX_PIXELS = 60_000_000;
@@ -49,6 +51,73 @@ async function resizedJpeg(
 /** Keep a collection's thumbnails small without replacing its original files. */
 export function createImagePreview(file: File): Promise<Blob> {
   return resizedJpeg(file, 320, 0.8);
+}
+
+export async function preparePosterUpload(
+  file: File,
+  signal: AbortSignal,
+): Promise<File> {
+  const blob = await resizedJpeg(file, 2400, 0.9, signal);
+  if (blob.size > MAX_UPLOAD_BYTES)
+    throw new Error(
+      'This photo is too large to separate clearly. Take a closer photo.',
+    );
+  return new File([blob], 'posters.jpg', { type: 'image/jpeg' });
+}
+
+/** HTMLImageElement decodes EXIF orientation; use the same upright axes as detection. */
+export async function cropPoster(
+  file: File,
+  input: PosterBounds,
+  index: number,
+  signal: AbortSignal,
+): Promise<File> {
+  const bounds = posterBoundsSchema.parse(input);
+  if (bounds.right <= bounds.left || bounds.bottom <= bounds.top)
+    throw new Error('Invalid poster boundaries.');
+  signal.throwIfAborted();
+  if (
+    bounds.left === 0 &&
+    bounds.top === 0 &&
+    bounds.right === 1 &&
+    bounds.bottom === 1
+  )
+    return file;
+  const url = URL.createObjectURL(file);
+  const photo = new Image();
+  try {
+    photo.src = url;
+    await photo.decode();
+    signal.throwIfAborted();
+    if (
+      !photo.naturalWidth ||
+      !photo.naturalHeight ||
+      photo.naturalWidth * photo.naturalHeight > MAX_PIXELS
+    )
+      throw new Error('This photo is too large to crop. Take a closer photo.');
+    const left = Math.floor(bounds.left * photo.naturalWidth);
+    const top = Math.floor(bounds.top * photo.naturalHeight);
+    const width = Math.ceil(bounds.right * photo.naturalWidth) - left;
+    const height = Math.ceil(bounds.bottom * photo.naturalHeight) - top;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('This browser could not crop the poster.');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(photo, left, top, width, height, 0, 0, width, height);
+    const blob = await encodeJpeg(canvas, 0.94);
+    signal.throwIfAborted();
+    return new File(
+      [blob],
+      `${file.name.replace(/\.[^.]+$/, '')}-poster-${index + 1}.jpg`,
+      { type: 'image/jpeg', lastModified: file.lastModified },
+    );
+  } finally {
+    photo.src = '';
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** Send a small first-pass copy; the full-reading upload remains independent. */

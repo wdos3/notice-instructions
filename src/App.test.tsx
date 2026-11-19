@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { installBrowserFileAPIs } from '../tests/browserFiles';
 import { overviewFixture } from '../tests/overviewFixture';
+import { posterFixture } from '../tests/posterFixture';
 import { demos } from '../shared/fixtures';
 import type { PublicConfig } from '../shared/schema';
 import {
@@ -26,6 +27,8 @@ vi.mock('./imageUpload', async (original) => ({
   ...(await original<typeof import('./imageUpload')>()),
   createImagePreview: vi.fn(async (file: File) => file),
   prepareOverviewUpload: vi.fn(async (file: File) => file),
+  preparePosterUpload: vi.fn(async (file: File) => file),
+  cropPoster: vi.fn(async (file: File) => file),
 }));
 vi.mock('./savedInstructions', () => ({
   saveInstruction: vi.fn(),
@@ -65,6 +68,7 @@ function setupFetch(
 ) {
   fetchMock.mockImplementation(async (url) => {
     if (url === '/api/config') return json(nextConfig);
+    if (url === '/api/posters') return json(posterFixture());
     if (url === '/api/demos')
       return json(
         demos.map(({ id, title, description, image_url }) => ({

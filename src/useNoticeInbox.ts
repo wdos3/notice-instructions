@@ -5,12 +5,18 @@ import type {
   PublicConfig,
 } from '../shared/schema';
 import type { OverviewResult, OverviewSection } from '../shared/overview';
-import { analyzeImage, compareImage, readOverview } from './api';
-import { createImagePreview } from './imageUpload';
+import {
+  analyzeImage,
+  compareImage,
+  detectPosters,
+  readOverview,
+  RequestError,
+} from './api';
+import { createImagePreview, cropPoster } from './imageUpload';
+import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
 import { noticeFeedbackKey } from './profile';
 
-const MAX_IMAGES = 10;
-const MAX_BATCH_BYTES = 100 * 1024 * 1024;
+const MAX_BATCH_BYTES = 75 * 1024 * 1024;
 export type InboxEntry = {
   id: string;
   file: File;
@@ -18,12 +24,64 @@ export type InboxEntry = {
   hash: string;
   thumbnailUrl: string;
   adjusted?: { file: File; url: string };
-  state: 'selected' | 'queued' | 'reading' | 'ready' | 'failed' | 'cancelled';
+  sourceId?: string;
+  label?: string;
+  bounds?: PosterBounds;
+  retakeReason?: string;
+  state:
+    | 'selected'
+    | 'queued'
+    | 'reading'
+    | 'ready'
+    | 'failed'
+    | 'cancelled'
+    | 'detected'
+    | 'retake';
   overview?: OverviewResult;
   result?: AnalysisResult;
   error?: string;
   feedbackKey?: string;
 };
+function releaseEntry(entry: InboxEntry) {
+  URL.revokeObjectURL(entry.url);
+  URL.revokeObjectURL(entry.thumbnailUrl);
+  if (entry.adjusted) URL.revokeObjectURL(entry.adjusted.url);
+}
+
+async function prepareSource(original: File, maxBytes: number) {
+  const supportedName = /\.(jpe?g|png|webp)$/i.test(original.name);
+  if (
+    (!['image/jpeg', 'image/png', 'image/webp'].includes(original.type) &&
+      (original.type || !supportedName)) ||
+    /\.(heic|heif)$/i.test(original.name)
+  )
+    throw new Error(
+      'Choose a JPG, JPEG, PNG, or WEBP image. HEIC photos must be exported as JPG.',
+    );
+  if (!original.size || original.size > maxBytes)
+    throw new Error(
+      `Choose a nonempty image up to ${Math.round(maxBytes / 1024 / 1024)} MB.`,
+    );
+  const file = original.type
+    ? original
+    : new File([original], original.name, {
+        type: /\.png$/i.test(original.name)
+          ? 'image/png'
+          : /\.webp$/i.test(original.name)
+            ? 'image/webp'
+            : 'image/jpeg',
+        lastModified: original.lastModified,
+      });
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    await file.arrayBuffer(),
+  );
+  const hash = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  const thumbnail = await createImagePreview(file);
+  return { file, hash, thumbnail };
+}
 export type OpenInboxNotice = {
   id: string;
   file: File;
@@ -89,11 +147,7 @@ export function useNoticeInbox({
       mounted.current = false;
       for (const job of activeJobs.values()) job.controller.abort();
       detail.current?.abort();
-      for (const entry of current.current) {
-        URL.revokeObjectURL(entry.url);
-        URL.revokeObjectURL(entry.thumbnailUrl);
-        if (entry.adjusted) URL.revokeObjectURL(entry.adjusted.url);
-      }
+      for (const entry of current.current) releaseEntry(entry);
     };
   }, []);
   useEffect(() => {
@@ -116,22 +170,117 @@ export function useNoticeInbox({
       (item) => item.state === 'queued',
     )) {
       if (jobs.current.size >= (config?.overview_concurrency ?? 2)) break;
+      if (jobs.current.has(entry.id)) continue;
       const controller = new AbortController();
-      const promise = readOverview(
-        entry.adjusted?.file ?? entry.file,
-        controller.signal,
-      )
-        .then((result) => {
+      const promise = (async () => {
+        if (entry.sourceId) {
+          const result = await readOverview(
+            entry.adjusted?.file ?? entry.file,
+            controller.signal,
+          );
           if (!controller.signal.aborted && mounted.current)
             patch(entry.id, {
               overview: result,
               state: 'ready',
+              retakeReason: result.retake_reason ?? entry.retakeReason,
               error: undefined,
             });
-        })
+          return;
+        }
+        const result = await detectPosters(
+          entry.adjusted?.file ?? entry.file,
+          controller.signal,
+        );
+        const children: InboxEntry[] = [];
+        try {
+          for (const [index, poster] of result.scene.posters.entries()) {
+            const file = await cropPoster(
+              entry.adjusted?.file ?? entry.file,
+              poster.bounds,
+              index,
+              controller.signal,
+            );
+            const thumbnail = await createImagePreview(file);
+            controller.signal.throwIfAborted();
+            // Preserve the established Save-original behavior for one manually
+            // adjusted notice. Multi-poster crops are their own source images.
+            const adjusted =
+              file === entry.adjusted?.file && result.scene.posters.length === 1
+                ? { file, url: URL.createObjectURL(file) }
+                : undefined;
+            const original = adjusted ? entry.file : file;
+            children.push({
+              id: crypto.randomUUID(),
+              file: original,
+              adjusted,
+              hash: '',
+              url: URL.createObjectURL(original),
+              thumbnailUrl: URL.createObjectURL(thumbnail),
+              sourceId: entry.id,
+              label: poster.label,
+              bounds: poster.bounds,
+              state: 'queued',
+              retakeReason: poster.retake_reason ?? undefined,
+            });
+          }
+          controller.signal.throwIfAborted();
+          if (!mounted.current) return;
+          update((items) => [
+            ...items.map((item) =>
+              item.id === entry.id
+                ? {
+                    ...item,
+                    state: 'detected' as const,
+                    retakeReason: result.scene.photo_retake_reason ?? undefined,
+                    error: result.scene.more_posters
+                      ? 'More than 12 posters were found. Add closer photos of the remaining posters after removing a source photo.'
+                      : undefined,
+                  }
+                : item,
+            ),
+            ...children,
+          ]);
+        } finally {
+          // Aborted/failed preparations never leave orphaned image URLs.
+          if (
+            controller.signal.aborted ||
+            !mounted.current ||
+            !current.current.some((item) => item.id === children[0]?.id)
+          )
+            children.forEach(releaseEntry);
+        }
+      })()
         .catch((cause) => {
+          if (
+            !controller.signal.aborted &&
+            mounted.current &&
+            cause instanceof RequestError &&
+            cause.code === 'RATE_LIMIT'
+          ) {
+            setRunning(false);
+            setError(
+              'Reading paused at the request limit. Your results are kept. Wait a minute, then retry the failed poster or read the remaining notices.',
+            );
+            update((items) =>
+              items.map((item) =>
+                item.state === 'queued' ? { ...item, state: 'selected' } : item,
+              ),
+            );
+          }
           if (!controller.signal.aborted && mounted.current)
-            patch(entry.id, { state: 'failed', error: message(cause) });
+            patch(entry.id, {
+              state:
+                cause instanceof RequestError &&
+                cause.code === 'UNREADABLE_DOCUMENT'
+                  ? 'retake'
+                  : 'failed',
+              error: message(cause),
+              retakeReason:
+                cause instanceof RequestError &&
+                cause.code === 'UNREADABLE_DOCUMENT'
+                  ? message(cause)
+                  : undefined,
+            });
         })
         .finally(() => {
           jobs.current.delete(entry.id);
@@ -149,6 +298,7 @@ export function useNoticeInbox({
     offline,
     detailId,
     patch,
+    update,
     config?.overview_concurrency,
   ]);
 
@@ -169,60 +319,29 @@ export function useNoticeInbox({
         for (const original of files) {
           try {
             if (!mounted.current) return;
-            const supportedName = /\.(jpe?g|png|webp)$/i.test(original.name);
             if (
-              (!['image/jpeg', 'image/png', 'image/webp'].includes(
-                original.type,
-              ) &&
-                (original.type || !supportedName)) ||
-              /\.(heic|heif)$/i.test(original.name)
-            ) {
-              setError(
-                `${original.name}: Choose a JPG, JPEG, PNG, or WEBP image. HEIC photos must be exported as JPG.`,
-              );
-              continue;
-            }
-            if (!original.size || original.size > config.max_image_bytes) {
-              setError(
-                `${original.name}: Choose a nonempty image up to ${Math.round(config.max_image_bytes / 1024 / 1024)} MB.`,
-              );
-              continue;
-            }
-            if (
-              current.current.length >= MAX_IMAGES ||
-              current.current.reduce((sum, item) => sum + item.file.size, 0) +
+              current.current.filter((item) => !item.sourceId).length >=
+                MAX_PHOTOS ||
+              current.current
+                .filter((item) => !item.sourceId)
+                .reduce((sum, item) => sum + item.file.size, 0) +
                 original.size >
                 MAX_BATCH_BYTES
             ) {
               setError(
-                'Use up to 10 images and 100 MB per collection. Remove a notice before adding more.',
+                'Use up to 3 photos and 75 MB per collection. Remove a source photo before adding more.',
               );
               break;
             }
-            const digest = await crypto.subtle.digest(
-              'SHA-256',
-              await original.arrayBuffer(),
+            const { file, hash, thumbnail } = await prepareSource(
+              original,
+              config.max_image_bytes,
             );
             if (!mounted.current) return;
-            const hash = Array.from(new Uint8Array(digest), (byte) =>
-              byte.toString(16).padStart(2, '0'),
-            ).join('');
             if (current.current.some((item) => item.hash === hash)) {
               setError(`${original.name} is already in this collection.`);
               continue;
             }
-            const file = original.type
-              ? original
-              : new File([original], original.name, {
-                  type: /\.png$/i.test(original.name)
-                    ? 'image/png'
-                    : /\.webp$/i.test(original.name)
-                      ? 'image/webp'
-                      : 'image/jpeg',
-                  lastModified: original.lastModified,
-                });
-            const thumbnail = await createImagePreview(file);
-            if (!mounted.current) return;
             update((items) => [
               ...items,
               {
@@ -252,11 +371,60 @@ export function useNoticeInbox({
       });
   };
   const remove = (entry: InboxEntry) => {
-    jobs.current.get(entry.id)?.controller.abort();
-    URL.revokeObjectURL(entry.url);
-    URL.revokeObjectURL(entry.thumbnailUrl);
-    if (entry.adjusted) URL.revokeObjectURL(entry.adjusted.url);
-    update((items) => items.filter((item) => item.id !== entry.id));
+    const removed = current.current.filter(
+      (item) => item.id === entry.id || item.sourceId === entry.id,
+    );
+    if (removed.some((item) => item.id === detailId)) detail.current?.abort();
+    for (const item of removed) {
+      jobs.current.get(item.id)?.controller.abort();
+      releaseEntry(item);
+    }
+    update((items) => items.filter((item) => !removed.includes(item)));
+  };
+  const replace = async (id: string, original: File) => {
+    if (!config) return;
+    const entry = current.current.find((item) => item.id === id);
+    if (!entry) return;
+    addCount.current += 1;
+    setAdding(true);
+    try {
+      const prepared = await prepareSource(original, config.max_image_bytes);
+      if (
+        !mounted.current ||
+        !current.current.some(
+          (item) => item.id === id && item.file === entry.file,
+        )
+      )
+        return;
+      const removed = current.current.filter(
+        (item) => item.id === id || item.sourceId === id,
+      );
+      for (const item of removed) {
+        jobs.current.get(item.id)?.controller.abort();
+        releaseEntry(item);
+      }
+      update((items) =>
+        items
+          .filter((item) => !removed.includes(item))
+          .concat({
+            id: crypto.randomUUID(),
+            file: prepared.file,
+            hash: prepared.hash,
+            url: URL.createObjectURL(prepared.file),
+            thumbnailUrl: URL.createObjectURL(prepared.thumbnail),
+            sourceId: entry.sourceId,
+            label: entry.label,
+            state: 'queued',
+          }),
+      );
+      setRunning(true);
+    } catch (cause) {
+      if (mounted.current)
+        setError(`The replacement photo could not be added. ${message(cause)}`);
+    } finally {
+      addCount.current -= 1;
+      if (mounted.current) setAdding(addCount.current > 0);
+    }
   };
   const stop = () => {
     setRunning(false);
@@ -276,6 +444,7 @@ export function useNoticeInbox({
     target?: OverviewSection,
     kind: 'instructions' | 'comparison' = 'instructions',
   ) => {
+    if (!entry.sourceId) return;
     if (detail.current) return;
     listScroll.current = window.scrollY;
     if (entry.result && kind === 'instructions') {
@@ -355,7 +524,11 @@ export function useNoticeInbox({
     const entry = current.current.find((item) => item.id === id);
     if (!entry) return;
     if (entry.adjusted) URL.revokeObjectURL(entry.adjusted.url);
-    patch(id, { adjusted: { file, url: URL.createObjectURL(file) } });
+    patch(id, {
+      adjusted: { file, url: URL.createObjectURL(file) },
+      result: undefined,
+      feedbackKey: undefined,
+    });
   };
   return {
     entries,
@@ -369,6 +542,7 @@ export function useNoticeInbox({
     start,
     retry,
     applyAdjustment,
+    replace,
     dismissError: () => setError(null),
     cancelDetails: () => detail.current?.abort(),
   };

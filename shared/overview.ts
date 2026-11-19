@@ -87,9 +87,26 @@ export const overviewSchema = z.strictObject({
   uncertainties: z.array(z.string().trim().min(1).max(240)).max(12),
 });
 export type Overview = z.infer<typeof overviewSchema>;
+export const inferredReadingSchema = z.strictObject({
+  text: z.string().trim().min(1).max(240),
+  basis: z.string().trim().min(1).max(400),
+  confidence: z.number().min(0).max(1),
+});
+// Inferences remain outside confirmed points and cannot supply ranking evidence.
+export const overviewReadingSchema = overviewSchema.extend({
+  inferences: z.array(inferredReadingSchema).max(4),
+  retake_reason: z.string().trim().min(1).max(240).nullable(),
+});
 export const overviewResultSchema = z.strictObject({
   overview: overviewSchema,
   timing_ms: z.number().nonnegative(),
+  inferences: z
+    .array(
+      inferredReadingSchema.extend({ confidence: z.number().gt(0.95).max(1) }),
+    )
+    .max(4)
+    .optional(),
+  retake_reason: z.string().trim().min(1).max(240).nullable().optional(),
 });
 export type OverviewResult = z.infer<typeof overviewResultSchema>;
 
@@ -119,6 +136,23 @@ export function normalizeOverview(input: unknown): Overview {
       topics.findIndex((other) => other.category === topic.category) === index,
   );
   const metadataIssues: string[] = [];
+  for (const [index, point] of value.points.entries()) {
+    if (
+      point.section === 'eligibility' &&
+      /제외/u.test(point.source_quote) &&
+      !pointIssue(point) &&
+      !/\b(?:exclud\w*|exclus\w*|except\w*|ineligible|not|cannot|can't|unless)\b/i.test(
+        point.text,
+      )
+    ) {
+      point.text =
+        'The stated eligibility includes exclusions. Check the full conditions before applying.';
+      if (value.audience?.point === index) value.audience = null;
+      metadataIssues.push(
+        'An eligibility quotation contains an exclusion missing from its English reading. The unverified eligibility claim was withheld.',
+      );
+    }
+  }
   value.topics = value.topics.filter((topic) => {
     if (
       topic.category !== 'funding' ||

@@ -10,7 +10,8 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoticeInbox } from './components/NoticeInbox';
-import { analyzeImage, readOverview } from './api';
+import { analyzeImage, detectPosters, readOverview, RequestError } from './api';
+import { posterFixture } from '../tests/posterFixture';
 import { blankProfile } from '../shared/profile';
 import { demos } from '../shared/fixtures';
 import { overviewFixture } from '../tests/overviewFixture';
@@ -21,8 +22,16 @@ vi.mock('./imageUpload', async (original) => ({
   ...(await original<typeof import('./imageUpload')>()),
   createImagePreview: vi.fn(async (file: File) => file),
   prepareOverviewUpload: vi.fn(async (file: File) => file),
+  cropPoster: vi.fn(
+    async (file: File, _bounds: unknown, index: number) =>
+      new File([file], `${file.name}-poster-${index + 1}.jpg`, {
+        type: 'image/jpeg',
+      }),
+  ),
 }));
-vi.mock('./api', () => ({
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  detectPosters: vi.fn(),
   readOverview: vi.fn(),
   analyzeImage: vi.fn(),
   compareImage: vi.fn(),
@@ -63,6 +72,7 @@ beforeEach(() => {
       static revokeObjectURL = vi.fn();
     },
   );
+  vi.mocked(detectPosters).mockImplementation(async () => posterFixture());
   vi.mocked(readOverview).mockImplementation(async (source) => ({
     overview: overviewFixture(
       source.name.startsWith('event')
@@ -87,6 +97,151 @@ afterEach(() => {
 });
 
 describe('multiple-notice inbox', () => {
+  it('cancels requested details when their parent photo is removed and ignores a late result', async () => {
+    let resolve!: (value: Awaited<ReturnType<typeof analyzeImage>>) => void;
+    vi.mocked(analyzeImage).mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const p = props();
+    render(<NoticeInbox {...p} />);
+    await add(['board.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByText('1 of 1 overviews ready');
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    await waitFor(() => expect(analyzeImage).toHaveBeenCalledOnce());
+    const signal = vi.mocked(analyzeImage).mock.calls[0][1];
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove board.png', hidden: true }),
+    );
+    expect(signal.aborted).toBe(true);
+    await act(async () =>
+      resolve({ analysis: demos[0].analysis, debug: null, synthetic: false }),
+    );
+    expect(p.onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByText('Your notices')).not.toBeInTheDocument();
+  });
+  it('replaces an unreadable whole photo while retaining results from another source', async () => {
+    vi.mocked(detectPosters).mockImplementation(async (source) =>
+      source.name === 'blur.png'
+        ? {
+            scene: {
+              posters: [],
+              photo_retake_reason: 'The whole photo is blurred.',
+              more_posters: false,
+            },
+            timing_ms: 1,
+          }
+        : posterFixture(),
+    );
+    render(<NoticeInbox {...props()} />);
+    await add(['blur.png', 'clear.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read 2 notices' }));
+    await screen.findByText('1 of 1 overviews ready');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Upload replacement photo' }),
+    );
+    fireEvent.change(screen.getByLabelText('Upload replacement photo'), {
+      target: { files: [file('new.png')] },
+    });
+    await screen.findByText('2 of 2 overviews ready');
+    expect(detectPosters).toHaveBeenCalledTimes(3);
+    expect(readOverview).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+  });
+  it('limits original photos to three while allowing multiple independent posters per photo', async () => {
+    const scene = posterFixture();
+    scene.scene.posters.push({
+      ...scene.scene.posters[0],
+      label: 'Second poster',
+      bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
+      retake_reason: 'Small print is blurred.',
+    });
+    vi.mocked(detectPosters).mockResolvedValue(scene);
+    const p = props();
+    p.profile.categories.research = 'priority';
+    render(<NoticeInbox {...p} />);
+    fireEvent.change(screen.getByLabelText('Upload notice image'), {
+      target: { files: ['a.png', 'b.png', 'c.png', 'd.png'].map(file) },
+    });
+    await screen.findByText(/Use up to 3 photos/);
+    expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Read 3 notices' }));
+    await screen.findByText('6 of 6 overviews ready');
+    expect(detectPosters).toHaveBeenCalledTimes(3);
+    expect(readOverview).toHaveBeenCalledTimes(6);
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+    expect(screen.getAllByText(/New photo needed/)).toHaveLength(3);
+  });
+  it('replaces one unreadable poster without detecting again or discarding its readable neighbor', async () => {
+    const scene = posterFixture();
+    scene.scene.posters.push({
+      ...scene.scene.posters[0],
+      label: 'Blurry poster',
+    });
+    vi.mocked(detectPosters).mockResolvedValue(scene);
+    vi.mocked(readOverview).mockImplementation(async (source) => {
+      if (source.name.includes('poster-2'))
+        throw new RequestError(
+          'Blur covers this poster.',
+          'UNREADABLE_DOCUMENT',
+        );
+      return { overview: overviewFixture('event'), timing_ms: 1 };
+    });
+    render(<NoticeInbox {...props()} />);
+    await add(['board.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByRole('button', { name: 'Upload replacement poster' });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Upload replacement poster' }),
+    );
+    fireEvent.change(screen.getByLabelText('Upload replacement photo'), {
+      target: { files: [file('closeup.png')] },
+    });
+    await screen.findByText('2 of 2 overviews ready');
+    expect(detectPosters).toHaveBeenCalledOnce();
+    expect(readOverview).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: 'Upload replacement poster' }),
+    ).not.toBeInTheDocument();
+  });
+  it('never falls back to unsplit board reading when detection fails', async () => {
+    vi.mocked(detectPosters).mockRejectedValue(
+      new Error('Could not separate the posters.'),
+    );
+    render(<NoticeInbox {...props()} />);
+    await add(['board.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByRole('button', { name: 'Retry poster detection' });
+    expect(
+      screen.queryByRole('button', { name: 'Read full notice' }),
+    ).not.toBeInTheDocument();
+    expect(readOverview).not.toHaveBeenCalled();
+    expect(analyzeImage).not.toHaveBeenCalled();
+  });
+  it('ignores late detection after removing its source photo', async () => {
+    let resolve!: (scene: ReturnType<typeof posterFixture>) => void;
+    vi.mocked(detectPosters).mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    render(<NoticeInbox {...props()} />);
+    await add(['board.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await waitFor(() => expect(detectPosters).toHaveBeenCalledOnce());
+    const signal = vi.mocked(detectPosters).mock.calls[0][1];
+    fireEvent.click(screen.getByRole('button', { name: 'Remove board.png' }));
+    expect(signal.aborted).toBe(true);
+    await act(async () => resolve(posterFixture()));
+    expect(screen.queryByText('Your notices')).not.toBeInTheDocument();
+    expect(readOverview).not.toHaveBeenCalled();
+  });
   it('keeps full reading an explicit cached option when a quick overview fails', async () => {
     vi.mocked(readOverview).mockRejectedValue(
       new Error('The short reading did not finish'),
@@ -205,7 +360,9 @@ describe('multiple-notice inbox', () => {
     await screen.findByText('2 of 3 overviews ready · 1 failed');
     fireEvent.click(screen.getByRole('button', { name: 'Retry overview' }));
     await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(4));
-    expect(vi.mocked(readOverview).mock.calls[3][0].name).toBe('a.png');
+    expect(vi.mocked(readOverview).mock.calls[3][0].name).toBe(
+      'a.png-poster-1.jpg',
+    );
   });
   it('opens a linked fact through one explicit full request and caches it for reopening', async () => {
     const p = props();

@@ -13,6 +13,7 @@ import {
   prepareImageUpload,
   prepareOverviewUpload,
   createImagePreview,
+  cropPoster,
 } from './imageUpload';
 
 const largePhoto = () =>
@@ -53,6 +54,44 @@ afterEach(() => {
 });
 
 describe('phone photo upload preparation', () => {
+  it('crops original-resolution upright pixels and preserves exact full-frame originals', async () => {
+    const file = new File(['source'], 'board.jpg', { type: 'image/jpeg' });
+    const signal = new AbortController().signal;
+    expect(
+      await cropPoster(
+        file,
+        { left: 0, top: 0, right: 1, bottom: 1 },
+        0,
+        signal,
+      ),
+    ).toBe(file);
+    await cropPoster(
+      file,
+      { left: 0.25, top: 0.1, right: 0.75, bottom: 0.9 },
+      1,
+      signal,
+    );
+    const context = vi.mocked(HTMLCanvasElement.prototype.getContext).mock
+      .results[0].value as CanvasRenderingContext2D;
+    expect(context.drawImage).toHaveBeenCalledWith(
+      expect.anything(),
+      1000,
+      300,
+      2000,
+      2400,
+      0,
+      0,
+      2000,
+      2400,
+    );
+    expect(encode.mock.contexts[0]).toMatchObject({
+      width: 2000,
+      height: 2400,
+    });
+    await expect(
+      cropPoster(file, { left: -0.1, top: 0, right: 1, bottom: 1 }, 0, signal),
+    ).rejects.toThrow();
+  });
   it('prepares a bounded overview even from a small file without changing the original', async () => {
     const original = new File(['original bytes'], 'notice.webp', {
       type: 'image/webp',

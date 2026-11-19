@@ -77,6 +77,27 @@
 .inbox-queued strong,
 .inbox-queued span {
   display: block;
+  overflow-wrap: anywhere;
+}
+.inbox-retake {
+  border: 1px solid var(--potential-border);
+  border-radius: 8px;
+  padding: 0.65rem;
+  margin-block: 0.65rem;
+}
+.inbox-retake p {
+  margin: 0.35rem 0;
+}
+.inbox-retake .preview-actions {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+}
+.inbox-queued > .inbox-retake {
+  grid-column: 1 / -1;
+}
+.inbox-check small {
+  display: block;
+  font-weight: normal;
 }
 .inbox-queued span,
 .inbox-reason,

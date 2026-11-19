@@ -8,6 +8,25 @@ import { blankProfile } from './profile';
 import { overviewFixture } from '../tests/overviewFixture';
 
 describe('compact overview contracts', () => {
+  it('withholds a positive eligibility claim when its Korean quote instead gives an exclusion', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Fourth-year undergraduates are eligible.',
+      source_quote: '학부 4학년 재학생, 석사 진학 예정자 제외',
+    };
+    input.audience = {
+      levels: ['undergraduate'],
+      restriction: 'only_listed_levels',
+      other_conditions: false,
+      point: 2,
+    };
+    const result = normalizeOverview(input);
+    expect(result.points[2].text).toContain('exclusions');
+    expect(result.audience).toBeNull();
+    expect(result.uncertainties.join(' ')).toContain('withheld');
+    expect(normalizeOverview(result)).toEqual(result);
+  });
   it('preserves quoted Korean content without inventing dates and is idempotent', () => {
     const input = overviewFixture();
     const before = structuredClone(input);

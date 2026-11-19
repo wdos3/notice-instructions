@@ -5,6 +5,7 @@ import path from 'node:path';
 import { zodTextFormat } from 'openai/helpers/zod';
 import {
   normalizeOverview,
+  overviewReadingSchema,
   overviewSchema,
   type OverviewResult,
 } from '../shared/overview.js';
@@ -128,7 +129,9 @@ export function createOverviewReader(
               ],
             },
           ],
-          text: { format: zodTextFormat(overviewSchema, 'notice_overview') },
+          text: {
+            format: zodTextFormat(overviewReadingSchema, 'notice_overview'),
+          },
           store: false,
           max_output_tokens: config.overview.maxOutputTokens,
           ...(config.overview.reasoningEffort
@@ -170,8 +173,15 @@ export function createOverviewReader(
       );
     }
     let overview;
+    let reading;
     try {
-      overview = normalizeOverview(response.output_parsed);
+      reading = overviewReadingSchema.parse(response.output_parsed);
+      overview = normalizeOverview(overviewSchema.strip().parse(reading));
+      if (reading.inferences.some((item) => item.confidence <= 0.95))
+        overview.uncertainties = [
+          ...overview.uncertainties,
+          'Some ambiguous text was withheld because estimated confidence did not exceed 95%.',
+        ].slice(0, 12);
     } catch (cause) {
       throw new AppError(
         'MALFORMED_RESPONSE',
@@ -197,7 +207,12 @@ export function createOverviewReader(
       );
     const usage = readUsage(response.usage);
     return {
-      result: { overview, timing_ms: Math.round(performance.now() - started) },
+      result: {
+        overview,
+        timing_ms: Math.round(performance.now() - started),
+        inferences: reading.inferences.filter((item) => item.confidence > 0.95),
+        retake_reason: reading.retake_reason,
+      },
       usage,
       cost:
         response.model === config.overview.model

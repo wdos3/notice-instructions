@@ -1,0 +1,161 @@
+import OpenAI from 'openai';
+import sharp from 'sharp';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { zodTextFormat } from 'openai/helpers/zod';
+import {
+  posterSceneSchema,
+  normalizePosterScene,
+  type PosterSceneResult,
+} from '../shared/posters.js';
+import type { AppConfig } from './config.js';
+import type { AnalysisProvider } from './analyzer.js';
+import type { ValidatedImage } from './image.js';
+import { AppError, providerError } from './errors.js';
+import { calculateCost, readUsage } from './cost.js';
+
+export type PosterDetector = (
+  image: ValidatedImage,
+  signal: AbortSignal,
+) => Promise<{
+  result: PosterSceneResult;
+  cost: number | null;
+}>;
+
+export async function loadPosterInstructions() {
+  try {
+    const prompt = await readFile(
+      path.resolve(process.cwd(), 'PosterInstruction.md'),
+      'utf8',
+    );
+    if (!prompt.trim() || prompt.length > 16000 || prompt.includes('\0'))
+      throw new Error('Invalid poster instructions.');
+    return prompt;
+  } catch (cause) {
+    throw new AppError(
+      'INSTRUCTIONS_CONFIGURATION',
+      'Poster detection instructions are unavailable.',
+      503,
+      { cause },
+    );
+  }
+}
+
+export function createPosterDetector(
+  config: AppConfig,
+  injected?: AnalysisProvider,
+): PosterDetector {
+  const client =
+    !injected && config.apiKey
+      ? new OpenAI({
+          apiKey: config.apiKey,
+          timeout: config.overview.timeoutMs,
+          maxRetries: 0,
+        })
+      : null;
+  const provider =
+    injected ??
+    (client
+      ? ({
+          parse: (request, options) => client.responses.parse(request, options),
+        } satisfies AnalysisProvider)
+      : null);
+  return async (image, signal) => {
+    if (!provider || !config.apiKey || !config.overview.model)
+      throw new AppError(
+        'LIVE_NOT_CONFIGURED',
+        'Poster detection is unavailable. Ask the developer to check the server configuration.',
+        503,
+      );
+    signal.throwIfAborted();
+    const started = performance.now();
+    const prompt = await loadPosterInstructions();
+    const bytes = await sharp(image.bytes, {
+      limitInputPixels: config.maxImagePixels,
+    })
+      .rotate()
+      .resize({
+        width: 2400,
+        height: 2400,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .flatten({ background: '#fff' })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    signal.throwIfAborted();
+    let response;
+    try {
+      response = await provider.parse(
+        {
+          model: config.overview.model,
+          input: [
+            { role: 'system', content: prompt },
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_text',
+                  text: 'Locate and assess each separate notice. Coordinates refer to this upright image.',
+                },
+                {
+                  type: 'input_image',
+                  image_url: `data:image/jpeg;base64,${bytes.toString('base64')}`,
+                  detail: config.imageDetail,
+                },
+              ],
+            },
+          ],
+          text: { format: zodTextFormat(posterSceneSchema, 'poster_scene') },
+          store: false,
+          max_output_tokens: config.overview.maxOutputTokens,
+          ...(config.overview.reasoningEffort
+            ? { reasoning: { effort: config.overview.reasoningEffort } }
+            : {}),
+          ...(config.serviceTier ? { service_tier: config.serviceTier } : {}),
+        },
+        { signal },
+      );
+    } catch (cause) {
+      if (signal.aborted)
+        throw new AppError(
+          'REQUEST_CANCELLED',
+          'Poster detection was cancelled.',
+          499,
+          { cause },
+        );
+      throw providerError(cause);
+    }
+    signal.throwIfAborted();
+    if (response.status !== 'completed')
+      throw new AppError(
+        'INCOMPLETE_RESPONSE',
+        'Poster detection did not finish. Retry this photo or take a closer photo.',
+        502,
+      );
+    let scene;
+    try {
+      scene = normalizePosterScene(response.output_parsed);
+    } catch (cause) {
+      throw new AppError(
+        'MALFORMED_RESPONSE',
+        'Poster boundaries could not be verified. Retry this photo.',
+        502,
+        { cause },
+      );
+    }
+    return {
+      result: { scene, timing_ms: Math.round(performance.now() - started) },
+      cost:
+        response.model === config.overview.model
+          ? calculateCost(
+              readUsage(response.usage),
+              config.pricing[config.overview.model],
+              typeof response.service_tier === 'string'
+                ? response.service_tier
+                : null,
+            )
+          : null,
+    };
+  };
+}

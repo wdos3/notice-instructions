@@ -1,8 +1,12 @@
 import { type Page } from '@playwright/test';
 import { overviewFixture } from '../overviewFixture';
+import { posterFixture } from '../posterFixture';
 
 /** Existing full-reading regressions explicitly pass through a synthetic overview. */
 export async function openUploadedNotice(page: Page) {
+  await page.route('**/api/posters', (route) =>
+    route.fulfill({ json: posterFixture() }),
+  );
   await page.route('**/api/overview', (route) =>
     route.fulfill({ json: { overview: overviewFixture(), timing_ms: 10 } }),
   );

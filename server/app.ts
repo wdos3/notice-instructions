@@ -20,6 +20,11 @@ import {
 } from '../shared/schema.js';
 import { createDocumentAnalyzer, type DocumentAnalyzer } from './analyzer.js';
 import { createOverviewReader, type OverviewReader } from './overview.js';
+import { createPosterDetector, type PosterDetector } from './posters.js';
+import {
+  normalizePosterScene,
+  posterSceneResultSchema,
+} from '../shared/posters.js';
 import { overviewResultSchema, normalizeOverview } from '../shared/overview.js';
 import {
   createProfileInterpreter,
@@ -47,6 +52,7 @@ export interface AppOptions {
   config: AppConfig;
   analyzer?: DocumentAnalyzer;
   overviewReader?: OverviewReader;
+  posterDetector?: PosterDetector;
   profileInterpreter?: ProfileInterpreter;
   productionDirectory?: string;
   trustedProxyHops?: number;
@@ -79,6 +85,7 @@ export function createApp({
   config,
   analyzer = createDocumentAnalyzer(config),
   overviewReader = createOverviewReader(config),
+  posterDetector = createPosterDetector(config),
   profileInterpreter = createProfileInterpreter(config),
   productionDirectory,
   trustedProxyHops = 0,
@@ -412,6 +419,33 @@ export function createApp({
     },
   );
 
+  app.post(
+    '/api/posters',
+    ensureSameOrigin,
+    overviewLimiter,
+    ensureLive,
+    checkLength,
+    processUpload(async (request, response) => {
+      if (request.body?.model !== undefined)
+        throw new AppError(
+          'MODEL_NOT_ALLOWED',
+          'The poster model is configured by the developer.',
+          400,
+        );
+      const image = await validateImage(request.file, config);
+      const result = await limitedWork(
+        request,
+        (signal) => posterDetector(image, signal),
+        'overview',
+      );
+      response.json(
+        posterSceneResultSchema.parse({
+          ...result,
+          scene: normalizePosterScene(result.scene),
+        }),
+      );
+    }),
+  );
   app.post(
     '/api/overview',
     ensureSameOrigin,

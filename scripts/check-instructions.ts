@@ -3,6 +3,7 @@ import { loadConfig } from '../server/config.js';
 import { loadInstructions } from '../server/instructions.js';
 import { loadProfileInstructions } from '../server/profile.js';
 import { loadOverviewInstructions } from '../server/overview.js';
+import { loadPosterInstructions } from '../server/posters.js';
 
 dotenv.config({ quiet: true });
 
@@ -13,6 +14,10 @@ try {
   const instructions = await loadInstructions(supportedLanguages);
   const profileInstructions = await loadProfileInstructions();
   const overviewInstructions = await loadOverviewInstructions();
+  const posterInstructions = await loadPosterInstructions();
+  console.info(
+    `PosterInstruction.md valid: ${posterInstructions.length} characters. No API call made.`,
+  );
   console.info(
     `OverviewInstruction.md valid: ${overviewInstructions.length} characters. No API call made.`,
   );
