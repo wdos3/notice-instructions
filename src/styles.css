@@ -67,7 +67,7 @@
   padding: 0.8rem;
   border-radius: 12px;
 }
-.inbox-queued img {
+.inbox-queued .inbox-thumbnail {
   width: 64px;
   height: 88px;
   object-fit: contain;
@@ -204,6 +204,30 @@
   object-fit: contain;
   border-radius: 6px;
   background: var(--image-backdrop);
+}
+.notice-photo-button {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.notice-photo-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.notice-photo-button > svg {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: 3px;
+  color: var(--ink);
+  background: var(--surface);
 }
 .inbox-card-body {
   min-width: 0;
@@ -2061,6 +2085,40 @@ mark[data-numeric-value] {
   display: block;
   max-width: none;
   height: auto;
+}
+:root:has(.notice-photo-dialog[open]) {
+  overflow: hidden;
+}
+.notice-photo-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(1100px, calc(100% - 20px));
+  max-width: calc(100% - 20px);
+  height: 94dvh;
+  box-sizing: border-box;
+}
+.notice-photo-dialog .source-dialog-heading {
+  margin: 0;
+  flex-shrink: 0;
+}
+.notice-photo-dialog h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.notice-photo-dialog > p,
+.notice-photo-dialog .source-zoom {
+  margin: 0;
+}
+.photo-preview-toggle {
+  align-self: start;
+  min-height: 44px;
+}
+.notice-photo-dialog .source-image-viewport {
+  flex: 1;
+  min-height: 80px;
+  max-height: none;
 }
 @media print {
   .source-check,

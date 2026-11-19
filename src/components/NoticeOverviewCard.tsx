@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CircleAlert,
   Clock3,
+  Expand,
   Info,
   LoaderCircle,
   MapPin,
@@ -80,6 +81,7 @@ export function NoticeOverviewCard({
   disabled,
   loading,
   onOpen,
+  onPreview,
   onCancel,
   retakeControls,
 }: {
@@ -90,6 +92,7 @@ export function NoticeOverviewCard({
   disabled: boolean;
   loading: boolean;
   onOpen: (target?: OverviewSection) => void;
+  onPreview: () => void;
   onCancel: () => void;
   retakeControls: ReactNode;
 }) {
@@ -167,7 +170,16 @@ export function NoticeOverviewCard({
       <div
         className={`inbox-card-intro${showSummary ? '' : ' inbox-title-only'}`}
       >
-        <img className="inbox-thumbnail" src={entry.thumbnailUrl} alt="" />
+        <button
+          type="button"
+          className="notice-photo-button inbox-thumbnail"
+          aria-label={`Enlarge photo: ${overview.title}`}
+          aria-haspopup="dialog"
+          onClick={onPreview}
+        >
+          <img src={entry.thumbnailUrl} alt="" />
+          <Expand size={14} aria-hidden="true" />
+        </button>
         <div className="inbox-card-body">
           <h3>
             <button

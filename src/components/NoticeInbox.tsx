@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Camera,
+  Expand,
   LoaderCircle,
   SlidersHorizontal,
   Upload,
@@ -20,6 +21,7 @@ import { MAX_UPLOAD_BYTES } from '../imageUpload';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
+import { NoticePhotoPreview } from './NoticePhotoPreview';
 
 const weights: Record<PriorityLevel, number> = {
   important: 0,
@@ -81,6 +83,7 @@ export function NoticeInbox({
   const [replacing, setReplacing] = useState<string | null>(null);
   const replacementInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -195,6 +198,7 @@ export function NoticeInbox({
     (item) => item.decision.level === 'skippable',
   );
   const editingEntry = entries.find((entry) => entry.id === editing);
+  const previewEntry = entries.find((entry) => entry.id === previewing);
   const requestReplacement = (id: string, useCamera: boolean) => {
     setReplacing(id);
     if (useCamera) setCamera(true);
@@ -243,6 +247,7 @@ export function NoticeInbox({
       disabled={Boolean(detailId) || (!entry.result && disabled)}
       loading={detailId === entry.id}
       onOpen={(target) => void open(entry, target)}
+      onPreview={() => setPreviewing(entry.id)}
       onCancel={cancelDetails}
       retakeControls={entry.retakeReason ? retakeActions(entry) : null}
     />
@@ -370,14 +375,23 @@ export function NoticeInbox({
             <div className="inbox-queue" aria-label="Selected images">
               {entries.map((entry) => (
                 <div className="inbox-queued" key={entry.id}>
-                  <img
-                    src={entry.adjusted?.url ?? entry.thumbnailUrl}
-                    alt={
-                      !entry.sourceId && sources.length === 1
-                        ? 'Preview of the selected notice'
-                        : `Preview: ${entry.file.name}`
-                    }
-                  />
+                  <button
+                    type="button"
+                    className="notice-photo-button inbox-thumbnail"
+                    aria-label={`Enlarge photo: ${entry.label ?? entry.file.name}`}
+                    aria-haspopup="dialog"
+                    onClick={() => setPreviewing(entry.id)}
+                  >
+                    <img
+                      src={entry.adjusted?.url ?? entry.thumbnailUrl}
+                      alt={
+                        !entry.sourceId && sources.length === 1
+                          ? 'Preview of the selected notice'
+                          : `Preview: ${entry.file.name}`
+                      }
+                    />
+                    <Expand size={14} aria-hidden="true" />
+                  </button>
                   <div>
                     <strong>
                       {entry.result && !entry.overview
@@ -673,6 +687,22 @@ export function NoticeInbox({
             applyAdjustment(editingEntry.id, file);
             setEditing(null);
           }}
+        />
+      )}
+      {active && previewEntry && (
+        <NoticePhotoPreview
+          key={previewEntry.id}
+          title={
+            previewEntry.overview?.overview.title ??
+            previewEntry.label ??
+            previewEntry.file.name
+          }
+          url={previewEntry.adjusted?.url ?? previewEntry.url}
+          originalUrl={
+            sources.find((source) => source.id === previewEntry.sourceId)?.url
+          }
+          retakeReason={previewEntry.retakeReason}
+          onClose={() => setPreviewing(null)}
         />
       )}
     </section>

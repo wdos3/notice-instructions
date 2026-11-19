@@ -8,6 +8,11 @@ import { posterFixture } from '../posterFixture';
 test('compact overview cards use icon facts, inline priority and collapsed filters without empty fields', async ({
   page,
 }, info) => {
+  let modelCalls = 0;
+  page.on('request', (request) => {
+    if (/\/api\/(posters|overview|analyze|compare)$/.test(request.url()))
+      modelCalls++;
+  });
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
@@ -100,6 +105,20 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
     mimeType: 'image/png',
     buffer: image,
   });
+  const selectedPhoto = page.getByRole('button', {
+    name: 'Enlarge photo: two-synthetic-posters.png',
+    exact: true,
+  });
+  await selectedPhoto.click();
+  await expect(
+    page.getByRole('dialog', { name: 'Photo preview' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Show original photo' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close photo preview' }).click();
+  await expect(selectedPhoto).toBeFocused();
+  expect(modelCalls).toBe(0);
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
   await expect(page.getByText(/New photo needed/)).toHaveCount(0);
@@ -167,6 +186,47 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   await page
     .locator('.inbox-results')
     .screenshot({ path: info.outputPath('compact-overviews-dark-large.png') });
+  const previewButton = important.getByRole('button', {
+    name: `Enlarge photo: ${safety.title}`,
+    exact: true,
+  });
+  await page.context().setOffline(true);
+  await previewButton.click();
+  const preview = page.getByRole('dialog', { name: 'Photo preview' });
+  await expect(preview).toBeVisible();
+  const poster = preview.getByRole('img', { name: 'Enlarged notice photo' });
+  await expect(poster).toHaveJSProperty('naturalWidth', 400);
+  await expect(poster).toHaveJSProperty('naturalHeight', 600);
+  await expect(
+    preview.getByRole('button', { name: 'Close photo preview' }),
+  ).toBeFocused();
+  await preview.getByRole('slider', { name: 'Zoom' }).fill('250');
+  await expect(preview.getByText('250%', { exact: true })).toBeVisible();
+  expect(
+    await preview
+      .locator('.source-image-viewport')
+      .evaluate((element) => element.scrollWidth > element.clientWidth),
+  ).toBe(true);
+  await preview.getByRole('button', { name: 'Show original photo' }).click();
+  await expect(
+    preview.getByRole('img', { name: 'Original board photo' }),
+  ).toHaveJSProperty('naturalWidth', 800);
+  await expect(preview.getByText('100%', { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: 'Show poster crop' }).click();
+  await expect(poster).toHaveJSProperty('naturalWidth', 400);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await preview.screenshot({
+    path: info.outputPath('photo-preview-dark-large.png'),
+  });
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(previewButton).toBeFocused();
+  expect(modelCalls).toBe(3);
+  await page.context().setOffline(false);
 });
 
 test('one board produces separate original-resolution crops and a targeted retake preserves its neighbor', async ({
@@ -262,6 +322,26 @@ test('one board produces separate original-resolution crops and a targeted retak
     path: info.outputPath('poster-retake-needed.png'),
     fullPage: true,
   });
+  await page
+    .getByRole('button', { name: 'Enlarge photo: Right poster', exact: true })
+    .click();
+  const preview = page.getByRole('dialog', { name: 'Photo preview' });
+  await expect(
+    preview.getByText('Blur covers the right poster. Please retake it.'),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole('img', { name: 'Enlarged notice photo' }),
+  ).toHaveJSProperty('naturalWidth', 300);
+  await expect(
+    preview.getByRole('img', { name: 'Enlarged notice photo' }),
+  ).toHaveJSProperty('naturalHeight', 800);
+  await preview.getByRole('button', { name: 'Show original photo' }).click();
+  await expect(
+    preview.getByRole('img', { name: 'Original board photo' }),
+  ).toHaveJSProperty('naturalWidth', 600);
+  await preview.getByRole('button', { name: 'Close photo preview' }).click();
+  await expect(preview).toHaveCount(0);
+  expect(uploaded).toHaveLength(2);
   await page
     .getByRole('button', { name: 'Upload replacement poster', exact: true })
     .click();
