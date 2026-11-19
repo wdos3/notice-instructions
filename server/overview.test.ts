@@ -111,6 +111,7 @@ describe('small independent overview reader', () => {
       OPENAI_API_KEY: 'fake',
       OPENAI_MODEL: 'model',
       RATE_LIMIT_REQUESTS: '1',
+      OVERVIEW_RATE_LIMIT_REQUESTS: '1',
     });
     const overviewReader = vi.fn().mockResolvedValue({
       result: { overview: overviewFixture(), timing_ms: 1 },

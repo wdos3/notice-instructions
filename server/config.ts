@@ -42,6 +42,7 @@ export interface AppConfig {
   maxOutputTokens: number;
   rateLimitWindowMs: number;
   rateLimitRequests: number;
+  overviewRateLimitRequests: number;
   maxConcurrentAnalyses: number;
   pricing: Record<string, ModelPricing>;
 }
@@ -215,6 +216,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.RATE_LIMIT_REQUESTS,
       10,
       'RATE_LIMIT_REQUESTS',
+    ),
+    // Three photos can require 3 detections plus 36 separate poster readings.
+    overviewRateLimitRequests: positiveInteger(
+      env.OVERVIEW_RATE_LIMIT_REQUESTS,
+      40,
+      'OVERVIEW_RATE_LIMIT_REQUESTS',
     ),
     maxConcurrentAnalyses: positiveInteger(
       env.MAX_CONCURRENT_ANALYSES,

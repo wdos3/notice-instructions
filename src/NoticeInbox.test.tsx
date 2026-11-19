@@ -411,6 +411,57 @@ describe('multiple-notice inbox', () => {
     );
     expect(readOverview).toHaveBeenCalledTimes(3);
   });
+  it.each(['retry', 'remaining'])(
+    'pauses on a real rate limit, preserves completed readings and clears the pause on %s',
+    async (action) => {
+      const pending: Array<{
+        resolve: (value: OverviewResult) => void;
+        reject: (error: Error) => void;
+      }> = [];
+      vi.mocked(readOverview).mockImplementation(
+        () =>
+          new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      );
+      render(<NoticeInbox {...props()} />);
+      await add(['a.png', 'b.png', 'c.png']);
+      fireEvent.click(screen.getByRole('button', { name: 'Read 3 notices' }));
+      await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(2));
+      await act(async () =>
+        pending[0].reject(
+          new RequestError('Wait a moment before trying again.', 'RATE_LIMIT'),
+        ),
+      );
+      await screen.findByText(/Reading paused at the request limit/);
+      await act(async () =>
+        pending[1].resolve({
+          overview: overviewFixture('scholarship'),
+          timing_ms: 1,
+        }),
+      );
+      await screen.findByRole('article');
+      expect(readOverview).toHaveBeenCalledTimes(2);
+      expect(detectPosters).toHaveBeenCalledTimes(3);
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: action === 'retry' ? 'Retry overview' : 'Read notice',
+        }),
+      );
+      await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(3));
+      expect(
+        screen.queryByText(/Reading paused at the request limit/),
+      ).not.toBeInTheDocument();
+      expect(vi.mocked(readOverview).mock.calls[2][0].name).toBe(
+        action === 'retry' ? 'a.png-poster-1.jpg' : 'c.png-poster-1.jpg',
+      );
+      await act(async () =>
+        pending[2].resolve({
+          overview: overviewFixture('event'),
+          timing_ms: 1,
+        }),
+      );
+      expect(screen.getAllByRole('article')).toHaveLength(2);
+    },
+  );
   it('runs only two overview requests and isolates a failed image with an explicit single-image retry', async () => {
     const pending: Array<{
       resolve: (value: OverviewResult) => void;

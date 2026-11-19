@@ -187,10 +187,10 @@ export function createApp({
     );
   });
 
-  const createLimiter = () =>
+  const createLimiter = (limit: number) =>
     rateLimit({
       windowMs: config.rateLimitWindowMs,
-      limit: config.rateLimitRequests,
+      limit,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       handler: (_request, response) => {
@@ -204,10 +204,10 @@ export function createApp({
         });
       },
     });
-  const limiter = createLimiter();
+  const limiter = createLimiter(config.rateLimitRequests);
   // A batch of overviews must not consume the separate detail/profile minute allowance.
   // Both stages still share the global call, concurrency and budget guard.
-  const overviewLimiter = createLimiter();
+  const overviewLimiter = createLimiter(config.overviewRateLimitRequests);
   let activeAnalyses = 0;
   const checkLength: RequestHandler = (request, _response, next) => {
     const length = Number(request.get('content-length'));

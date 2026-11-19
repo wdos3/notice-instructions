@@ -507,6 +507,7 @@ export function useNoticeInbox({
     }
   };
   const start = () => {
+    setError(null);
     update((items) =>
       items.map((entry) =>
         ['selected', 'cancelled'].includes(entry.state)
@@ -517,6 +518,7 @@ export function useNoticeInbox({
     setRunning(true);
   };
   const retry = (id: string) => {
+    setError(null);
     patch(id, { state: 'queued', error: undefined });
     setRunning(true);
   };

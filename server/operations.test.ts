@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config';
 import { createAnalysisGuard, loadOperationsConfig } from './operations';
+import { MAX_PHOTOS, MAX_POSTERS_PER_PHOTO } from '../shared/posters';
 
 const app = loadConfig({
   RATE_LIMIT_REQUESTS: '100',
@@ -8,6 +9,33 @@ const app = loadConfig({
 });
 
 describe('provider-call limits', () => {
+  it('allows one supported overview batch, enforces both stage limits and resets the minute window', async () => {
+    const config = loadConfig({});
+    let time = Date.parse('2026-11-19T00:00:00Z');
+    const guard = createAnalysisGuard(config, loadOperationsConfig({}), {
+      now: () => time,
+    });
+    const batchCalls = MAX_PHOTOS * (MAX_POSTERS_PER_PHOTO + 1);
+    for (let index = 0; index < batchCalls; index++)
+      await (await guard.acquire('client', 'overview')).finish(0);
+    for (
+      let index = batchCalls;
+      index < config.overviewRateLimitRequests;
+      index++
+    )
+      await (await guard.acquire('client', 'overview')).finish(0);
+    await expect(guard.acquire('client', 'overview')).rejects.toMatchObject({
+      code: 'RATE_LIMIT',
+    });
+    for (let index = 0; index < config.rateLimitRequests; index++)
+      await (await guard.acquire('client', 'detail')).finish(0);
+    await expect(guard.acquire('client', 'detail')).rejects.toMatchObject({
+      code: 'RATE_LIMIT',
+    });
+    time += config.rateLimitWindowMs;
+    await (await guard.acquire('client', 'overview')).finish(0);
+    await (await guard.acquire('client', 'detail')).finish(0);
+  });
   it('keeps Redis stage rate keys separate without splitting global concurrency, daily calls or budget', async () => {
     const send = vi.fn<typeof fetch>().mockImplementation(
       async () =>
@@ -26,15 +54,18 @@ describe('provider-call limits', () => {
     await guard.acquire('client', 'overview');
     await guard.acquire('client', 'detail');
     const commands = send.mock.calls.map(
-      (call) => JSON.parse(call[1]!.body as string) as string[],
+      (call) => JSON.parse(call[1]!.body as string) as unknown[],
     );
     expect(commands[0][3]).toBe(commands[1][3]);
     expect(commands[0][4]).not.toBe(commands[1][4]);
     expect(commands[0].slice(5, 7)).toEqual(commands[1].slice(5, 7));
+    expect(commands[0][9]).toBe(app.overviewRateLimitRequests);
+    expect(commands[1][9]).toBe(app.rateLimitRequests);
   });
   it('separates overview/detail minute windows but shares the daily call allowance', async () => {
     const config = loadConfig({
       RATE_LIMIT_REQUESTS: '1',
+      OVERVIEW_RATE_LIMIT_REQUESTS: '1',
       MAX_CONCURRENT_ANALYSES: '2',
     });
     const guard = createAnalysisGuard(

@@ -5,8 +5,13 @@ import { createApp } from './app';
 import { loadConfig } from './config';
 import { validateImage } from './image';
 import { createPosterDetector } from './posters';
-import { normalizePosterScene } from '../shared/posters';
+import {
+  normalizePosterScene,
+  MAX_PHOTOS,
+  MAX_POSTERS_PER_PHOTO,
+} from '../shared/posters';
 import { posterFixture } from '../tests/posterFixture';
+import { overviewFixture } from '../tests/overviewFixture';
 import type { ProviderRequest } from './analyzer';
 
 const config = loadConfig({ OPENAI_API_KEY: 'fake', OPENAI_MODEL: 'test' });
@@ -20,6 +25,41 @@ async function source() {
   return validateImage({ buffer: bytes, mimetype: 'image/jpeg' }, config);
 }
 describe('poster detection', () => {
+  it('admits a complete three-photo overview batch without consuming the separate detail allowance', async () => {
+    const posterDetector = vi
+      .fn()
+      .mockResolvedValue({ result: posterFixture(), cost: null });
+    const overviewReader = vi.fn().mockResolvedValue({
+      result: { overview: overviewFixture(), timing_ms: 1 },
+      cost: null,
+    });
+    const analyzer = vi.fn().mockRejectedValue(new Error('not used'));
+    const app = createApp({ config, posterDetector, overviewReader, analyzer });
+    const bytes = await sharp({
+      create: { width: 48, height: 64, channels: 3, background: '#ccc' },
+    })
+      .jpeg()
+      .toBuffer();
+    for (let photo = 0; photo < MAX_PHOTOS; photo++) {
+      await request(app)
+        .post('/api/posters')
+        .attach('image', bytes, 'board.jpg')
+        .expect(200);
+      for (let poster = 0; poster < MAX_POSTERS_PER_PHOTO; poster++)
+        await request(app)
+          .post('/api/overview')
+          .attach('image', bytes, 'poster.jpg')
+          .expect(200);
+    }
+    expect(posterDetector).toHaveBeenCalledTimes(MAX_PHOTOS);
+    expect(overviewReader).toHaveBeenCalledTimes(
+      MAX_PHOTOS * MAX_POSTERS_PER_PHOTO,
+    );
+    const detail = await request(app).post('/api/analyze');
+    expect(detail.status).toBe(400);
+    expect(detail.body.error.code).toBe('IMAGE_REQUIRED');
+    expect(analyzer).not.toHaveBeenCalled();
+  });
   it('uses upright image axes and one bounded structured request without mutating the source', async () => {
     const parse = vi.fn().mockResolvedValue({
       status: 'completed',
@@ -82,7 +122,7 @@ describe('poster detection', () => {
     const overviewReader = vi.fn(),
       analyzer = vi.fn();
     const app = createApp({
-      config: { ...config, rateLimitRequests: 1 },
+      config: { ...config, overviewRateLimitRequests: 1 },
       posterDetector,
       overviewReader,
       analyzer,
@@ -94,7 +134,7 @@ describe('poster detection', () => {
       .expect(415);
     expect(posterDetector).not.toHaveBeenCalled();
     const fresh = createApp({
-      config: { ...config, rateLimitRequests: 1 },
+      config: { ...config, overviewRateLimitRequests: 1 },
       posterDetector,
       overviewReader,
       analyzer,

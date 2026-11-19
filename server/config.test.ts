@@ -3,6 +3,23 @@ import { loadConfig } from './config';
 import { calculateCost, readUsage } from './cost';
 
 describe('server configuration', () => {
+  it('sizes overview limits for a full photo batch and supports separate validated overrides', () => {
+    const defaults = loadConfig({});
+    expect(defaults.overviewRateLimitRequests).toBe(40);
+    expect(defaults.rateLimitRequests).toBe(10);
+    const custom = loadConfig({
+      OVERVIEW_RATE_LIMIT_REQUESTS: '17',
+      RATE_LIMIT_REQUESTS: '3',
+    });
+    expect(custom.overviewRateLimitRequests).toBe(17);
+    expect(custom.rateLimitRequests).toBe(3);
+    expect(() => loadConfig({ OVERVIEW_RATE_LIMIT_REQUESTS: '0' })).toThrow(
+      'OVERVIEW_RATE_LIMIT_REQUESTS',
+    );
+    expect(() => loadConfig({ OVERVIEW_RATE_LIMIT_REQUESTS: '1.5' })).toThrow(
+      'OVERVIEW_RATE_LIMIT_REQUESTS',
+    );
+  });
   it('inherits the configured model/effort for overviews and supports independent measured overrides', () => {
     const inherited = loadConfig({
       OPENAI_MODEL: 'model-a',

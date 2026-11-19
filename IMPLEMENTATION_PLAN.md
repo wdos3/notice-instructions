@@ -1,5 +1,9 @@
 # VisNotice implementation plan
 
+## November 19: photo-batch request allowance
+
+Give poster detection and overview readings their own configurable 40-request minute allowance, sized for the supported three photos with twelve posters each. Keep the detail/profile allowance at ten, and retain shared concurrency, daily call and budget controls. Apply the same stage-specific limits to HTTP admission and local/shared provider guards. Preserve manual resumption after a genuine rate-limit pause and clear the stale pause message when the user resumes. Reproduce a full simulated batch, test limit boundaries and both guard backends, then verify existing flows and the hosted release without extra private-photo model calls.
+
 ## November 19: compact phone overview cards
 
 Replace the large overview presentation with a small priority/topic header, poster thumbnail/title, at most three icon-led date/time/location facts, and a short inline explanation of the priority. Retain impact text for important notices and omit nonessential paragraphs where key facts suffice. Remove the dedicated “Why this level?” disclosure and repetitive filename/eligibility/participation boilerplate. Keep source images, quotations, reading warnings, retakes and explicitly labeled inferences accessible independently of the priority explanation. Preserve ranking, filtering, cached details and the collapsed skipped group; collapse filter controls initially to save phone space.

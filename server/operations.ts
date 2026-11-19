@@ -202,6 +202,10 @@ export function createAnalysisGuard(
       const bucket = Math.floor(time / app.rateLimitWindowMs);
       const clientKey = keyForClient(client);
       const rateKey = `${clientKey}:${stage}`;
+      const rateLimit =
+        stage === 'overview'
+          ? app.overviewRateLimitRequests
+          : app.rateLimitRequests;
       const lease = randomUUID();
       const concurrentKey = `${prefix}:active`;
       const budgetKey = `${prefix}:budget:${day}`;
@@ -218,7 +222,7 @@ export function createAnalysisGuard(
           [
             time,
             lease,
-            app.rateLimitRequests,
+            rateLimit,
             app.maxConcurrentAnalyses,
             config.dailyCalls,
             config.budgetMicros ?? 0,
@@ -254,7 +258,7 @@ export function createAnalysisGuard(
         ends: (bucket + 1) * app.rateLimitWindowMs,
       };
       const ledger = days.get(day) ?? { calls: 0, micros: 0 };
-      if (rate.count >= app.rateLimitRequests) return denied(1);
+      if (rate.count >= rateLimit) return denied(1);
       if (leases.size >= app.maxConcurrentAnalyses) return denied(2);
       if (ledger.calls >= config.dailyCalls) return denied(3);
       if (

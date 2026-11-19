@@ -2,6 +2,12 @@
 
 Current changes and verification are recorded by date below. Earlier sections describe historical releases.
 
+## November 19: photo batches and request limits
+
+Poster detection and per-poster readings previously shared the ten-request detail allowance. One supported photo can need thirteen requests, and three can need thirty-nine, so a normal batch could pause partway through. `OVERVIEW_RATE_LIMIT_REQUESTS` now defaults to forty per minute, independently of the unchanged ten-request detail/profile allowance. Both HTTP admission and local/shared provider guards use the corresponding stage limit. Two concurrent requests, daily calls, budget reservations and explicit retry behavior remain unchanged. Retrying or resuming also clears the previous global pause message while retaining individual failed items and completed readings.
+
+Verification: the new full-batch HTTP regression failed with a 429 before the fix and admitted three detections plus thirty-six simulated readings afterward. All 730 automated tests, twelve relevant desktop/mobile browser cases, TypeScript, lint, formatting, instruction validation and production build passed. Tests cover minute boundaries, Redis rate arguments, shared daily/concurrency/budget guards, manual retry/resumption and retained results. No private photos or additional paid model calls were needed.
+
 ## November 19: compact phone overview
 
 Overview cards now show a compact priority/topic header, thumbnail/title, at most three calendar/clock/location values, and a brief inline priority explanation. The “Why this level?” disclosure and repeated filename/eligibility boilerplate are removed. Important notices retain impact text; potentially important cards omit extra context when key facts suffice. Filters start collapsed. Source photographs, original quotations, eligibility notes, reading warnings and labeled inferences remain under **Source & checks**; retake requests and replacement controls remain visible. Reading checks are independent of priority, and the Needs checking filter includes retake-only results.
