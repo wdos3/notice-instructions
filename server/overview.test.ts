@@ -29,7 +29,12 @@ const response = () => ({
   status: 'completed',
   model: 'quick-model',
   service_tier: 'default',
-  output_parsed: { ...overviewFixture(), inferences: [], retake_reason: null },
+  output_parsed: {
+    ...overviewFixture(),
+    compact_facts: [],
+    inferences: [],
+    retake_reason: null,
+  },
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
@@ -158,7 +163,10 @@ describe('small independent overview reader', () => {
     expect(Math.max(metadata.width!, metadata.height!)).toBe(1800);
     expect(source.bytes.equals(before)).toBe(true);
     expect(parse).toHaveBeenCalledTimes(1);
-    expect(result.result.overview).toEqual(overviewFixture());
+    expect(result.result.overview).toEqual({
+      ...overviewFixture(),
+      compact_facts: [],
+    });
   });
   it.each(['malformed', 'incomplete', 'unsupported', 'unreadable'])(
     'rejects %s responses without full-analysis fallback',

@@ -2,6 +2,14 @@
 
 Current changes and verification are recorded by date below. Earlier sections describe historical releases.
 
+## November 19: compact phone overview
+
+Overview cards now show a compact priority/topic header, thumbnail/title, at most three calendar/clock/location values, and a brief inline priority explanation. The “Why this level?” disclosure and repeated filename/eligibility boilerplate are removed. Important notices retain impact text; potentially important cards omit extra context when key facts suffice. Filters start collapsed. Source photographs, original quotations, eligibility notes, reading warnings and labeled inferences remain under **Source & checks**; retake requests and replacement controls remain visible. Reading checks are independent of priority, and the Needs checking filter includes retake-only results.
+
+Fresh overview output includes bounded compact values referencing existing quoted points. Normalization withholds invalid section/index references, duplicate kinds, unsupported years and date/time pairs citing different points; it orders supported values as date, time and place. These structural checks do not prove image or translation accuracy. Legacy readings remain compatible and keep their original fact sentences. No date/time sentence splitting, new dependencies, extra automatic requests or priority-policy changes were introduced.
+
+Verification: 725 automated tests and all 104 desktop/mobile browser cases passed. Coverage includes the three icon types, direct section links and cached details, absent fields, source checks, filters, retakes and existing saved/offline/camera flows. The same two retained real poster readings produced cards 20–36% shorter at 390px and 32–38% shorter at 320px with extra-large text. Light/dark layouts were visually inspected with no horizontal overflow. Two bounded development readings exercised the compact schema; one unsupported location was withheld and an unprinted year remained uncertain. The final title wording was refined afterward; another live reading is pending explicit photo-sharing permission. Private evidence stays under `.evaluation/compact-overview-nov19/`. These checks do not constitute physical-phone testing or independently measured extraction accuracy.
+
 ## November 19: several posters in each photo
 
 The inbox accepts up to three original photos and separates up to twelve notice regions per photo before reading them independently. Crops use upright original-resolution pixels; each result retains its source-board association. Continuous multi-sheet notices may share a region, while repeated printed flyers remain separate. Detection failure never silently sends an unsplit board to the single-notice analyzer. The detector shares overview model settings, rate allowance, cancellation, concurrency and spending guards; no dependencies or provider retries were added.

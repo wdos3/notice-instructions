@@ -24,6 +24,13 @@ export const overviewSectionSchema = z.enum([
   'warnings',
 ]);
 export type OverviewSection = z.infer<typeof overviewSectionSchema>;
+export const compactOverviewFactSchema = z.strictObject({
+  kind: z.enum(['date', 'time', 'location']),
+  text: z.string().trim().min(1).max(80),
+  point: z.number().int().min(0).max(5),
+});
+const compactOverviewFactsSchema = z.array(compactOverviewFactSchema).max(3);
+const compactFactOrder = { date: 0, time: 1, location: 2 };
 export const overviewSchema = z.strictObject({
   status: z.enum([
     'readable',
@@ -85,6 +92,7 @@ export const overviewSchema = z.strictObject({
     'existing_duty',
   ]),
   uncertainties: z.array(z.string().trim().min(1).max(240)).max(12),
+  compact_facts: compactOverviewFactsSchema.optional(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 export const inferredReadingSchema = z.strictObject({
@@ -94,6 +102,7 @@ export const inferredReadingSchema = z.strictObject({
 });
 // Inferences remain outside confirmed points and cannot supply ranking evidence.
 export const overviewReadingSchema = overviewSchema.extend({
+  compact_facts: compactOverviewFactsSchema,
   inferences: z.array(inferredReadingSchema).max(4),
   retake_reason: z.string().trim().min(1).max(240).nullable(),
 });
@@ -181,10 +190,44 @@ export function normalizeOverview(input: unknown): Overview {
     const issue = pointIssue(point);
     return issue ? [`${point.section}: ${issue}`] : [];
   });
+  if (value.compact_facts) {
+    const kinds = new Set<string>();
+    const date = value.compact_facts.find((fact) => fact.kind === 'date');
+    value.compact_facts = value.compact_facts
+      .filter((fact) => {
+        const point = value.points[fact.point];
+        const valid =
+          point &&
+          point.section ===
+            (fact.kind === 'location' ? 'locations' : 'deadlines') &&
+          !pointIssue(point) &&
+          !quotationIssue({
+            text: fact.text,
+            source_quote: point.source_quote,
+          }) &&
+          !kinds.has(fact.kind) &&
+          !(fact.kind === 'time' && date && date.point !== fact.point);
+        if (!valid) {
+          metadataIssues.push(
+            'A compact date, time or location could not be matched to its quoted evidence and was withheld. Check the complete source.',
+          );
+          return false;
+        }
+        kinds.add(fact.kind);
+        return true;
+      })
+      .sort((a, b) => compactFactOrder[a.kind] - compactFactOrder[b.kind]);
+  }
   value.uncertainties = [
     ...new Set([...value.uncertainties, ...metadataIssues, ...issues]),
   ].slice(0, 12);
   return value;
+}
+
+export function readableOverviewPoints(overview: Overview) {
+  return overview.points
+    .map((point, index) => ({ ...point, index }))
+    .filter((point) => !pointIssue(point));
 }
 
 export function overviewPoints(
@@ -192,9 +235,7 @@ export function overviewPoints(
   level: PriorityDecision['level'],
 ) {
   if (level === 'skippable') return [];
-  const readable = overview.points
-    .map((point, index) => ({ ...point, index }))
-    .filter((point) => !pointIssue(point));
+  const readable = readableOverviewPoints(overview);
   const context = readable.find((point) => point.section === 'context');
   const rest = readable.filter((point) => point !== context);
   const ordered = [

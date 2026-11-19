@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Camera,
-  CircleAlert,
-  Info,
   LoaderCircle,
+  SlidersHorizontal,
   Upload,
   X,
 } from 'lucide-react';
 import type { ComparisonResult, PublicConfig } from '../../shared/schema';
-import {
-  classifyOverview,
-  overviewPoints,
-  type OverviewSection,
-} from '../../shared/overview';
+import { classifyOverview } from '../../shared/overview';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
 import { classifyNotice, type PriorityLevel } from '../../shared/priority';
 import {
@@ -24,12 +19,8 @@ import {
 import { MAX_UPLOAD_BYTES } from '../imageUpload';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
+import { NoticeOverviewCard } from './NoticeOverviewCard';
 
-const labels: Record<PriorityLevel, string> = {
-  important: 'Important',
-  potential: 'Potentially important',
-  skippable: 'Can be skipped',
-};
 const weights: Record<PriorityLevel, number> = {
   important: 0,
   potential: 1,
@@ -46,16 +37,6 @@ const lowerRelevanceRules = new Set([
   'partial-avoidance',
   'audience-exclusion-needs-review',
 ]);
-const sectionLabels: Record<OverviewSection, string> = {
-  context: 'About this notice',
-  deadlines: 'Dates',
-  eligibility: 'Eligibility',
-  action_flow: 'Steps',
-  benefits: 'Benefits',
-  locations: 'Location',
-  contact: 'Contact',
-  warnings: 'Warnings',
-};
 
 function entryStatus(entry: InboxEntry) {
   if (entry.result && !entry.overview) return 'Full reading ready';
@@ -167,7 +148,13 @@ export function NoticeInbox({
         )
           decision = { ...full, level: 'important' };
       }
-      return { entry, index, decision };
+      const needsCheck =
+        decision.needsCheck ||
+        Boolean(entry.retakeReason) ||
+        entry.overview!.overview.uncertainties.length > 0 ||
+        Boolean(entry.overview!.inferences?.length) ||
+        Boolean(entry.result?.analysis.uncertainties.length);
+      return { entry, index, decision, needsCheck };
     })
     .sort(
       (a, b) =>
@@ -196,11 +183,9 @@ export function NoticeInbox({
       (previous) => previous ?? priorityRanked.map((item) => item.entry.id),
     );
   const filtered = ranked.filter(
-    ({ entry, decision }) =>
+    ({ entry, decision, needsCheck }) =>
       (filter === 'all' ||
-        (filter === 'check'
-          ? decision.needsCheck
-          : decision.level === filter)) &&
+        (filter === 'check' ? needsCheck : decision.level === filter)) &&
       (topic === 'all' ||
         entry.overview!.overview.topics.some(
           (item) => item.category === topic,
@@ -244,172 +229,19 @@ export function NoticeInbox({
     </div>
   );
 
-  const card = ({ entry, decision }: (typeof ranked)[number]) => (
-    <article
-      className={`inbox-card inbox-${decision.level}`}
+  const card = ({ entry, decision, needsCheck }: (typeof ranked)[number]) => (
+    <NoticeOverviewCard
       key={entry.id}
-      data-priority={decision.level}
-      aria-label={entry.overview!.overview.title}
-    >
-      <img className="inbox-thumbnail" src={entry.thumbnailUrl} alt="" />
-      <div className="inbox-card-body">
-        <p className="profile-help">
-          {entry.label} ·{' '}
-          {sources.find((source) => source.id === entry.sourceId)?.file.name}
-        </p>
-        <div className="inbox-badges">
-          <span className="inbox-badge">
-            {decision.level === 'important' ? (
-              <CircleAlert size={15} />
-            ) : (
-              <Info size={15} />
-            )}
-            {labels[decision.level]}
-          </span>
-          {(decision.needsCheck || entry.retakeReason) && (
-            <span className="inbox-check">Needs checking</span>
-          )}
-        </div>
-        <p className="profile-help">
-          Eligibility:{' '}
-          {entry.overview!.overview.audience
-            ? 'check the stated conditions'
-            : 'not established'}
-        </p>
-        {entry.overview!.overview.follow_up === 'optional_steps' && (
-          <p className="profile-help">
-            Next steps apply only if you choose to join.
-          </p>
-        )}
-        {entry.overview!.overview.follow_up === 'existing_duty' && (
-          <p className="inbox-check">
-            Existing participants: check your duties.
-          </p>
-        )}
-        <h3>
-          <button
-            className="inbox-title"
-            type="button"
-            disabled={Boolean(detailId) || (!entry.result && disabled)}
-            onClick={() => void open(entry)}
-          >
-            {entry.overview!.overview.title}
-          </button>
-        </h3>
-        {entry.retakeReason && retakeActions(entry)}
-        {entry
-          .overview!.inferences?.filter((item) => item.confidence > 0.95)
-          .map((item, index) => (
-            <p className="inbox-check" key={index}>
-              Inferred reading: {item.text}{' '}
-              <small>
-                Estimated confidence {(item.confidence * 100).toFixed(1)}% ·{' '}
-                {item.basis}
-              </small>
-            </p>
-          ))}
-        {Boolean(entry.overview!.inferences?.length) && (
-          <p className="profile-help">
-            Confidence is a model estimate, not a measured accuracy guarantee.
-            Inferences do not determine priority.
-          </p>
-        )}
-        {decision.level !== 'skippable' && (
-          <p className="inbox-overview">
-            {overviewPoints(entry.overview!.overview, decision.level).map(
-              (point) => (
-                <button
-                  key={point.index}
-                  type="button"
-                  disabled={Boolean(detailId) || (!entry.result && disabled)}
-                  title={`View ${sectionLabels[point.section].toLowerCase()}`}
-                  onClick={() => void open(entry, point.section)}
-                >
-                  {point.text}
-                  {/[.!?]$/.test(point.text) ? '' : '.'}
-                </button>
-              ),
-            )}
-          </p>
-        )}
-        {decision.level !== 'skippable' && (
-          <button
-            className="text-button"
-            type="button"
-            disabled={Boolean(detailId) || (!entry.result && disabled)}
-            onClick={() => void open(entry)}
-          >
-            View details <ArrowRight size={16} />
-          </button>
-        )}
-        <details className="inbox-reason">
-          <summary>Why this level?</summary>
-          <p>{decision.explanation}</p>
-          {(entry.result
-            ? entry.result.analysis.uncertainties.map((item) => item.reason)
-            : entry.overview!.overview.uncertainties
-          ).map((issue, index) => (
-            <p className="inbox-check" key={index}>
-              {issue}
-            </p>
-          ))}
-          <p className="muted">
-            {entry.result
-              ? 'Full reading available in this session.'
-              : 'Short first reading · Full instructions are generated when opened.'}
-          </p>
-          <button type="button" className="text-button" onClick={onEditProfile}>
-            Edit priorities
-          </button>
-          <details>
-            <summary>Source photo & quoted facts</summary>
-            <img
-              className="inbox-source"
-              src={entry.url}
-              alt="Original uploaded notice"
-            />
-            {entry.sourceId && (
-              <details>
-                <summary>Original board photo</summary>
-                <img
-                  className="inbox-source"
-                  src={
-                    sources.find((source) => source.id === entry.sourceId)?.url
-                  }
-                  alt="Source board photograph for this poster"
-                />
-              </details>
-            )}
-            {entry.overview!.overview.points.map((point, index) => (
-              <blockquote key={index}>
-                {point.text}
-                <small lang={entry.overview!.overview.language ?? undefined}>
-                  {point.source_quote}
-                </small>
-              </blockquote>
-            ))}
-          </details>
-        </details>
-        {detailId === entry.id && (
-          <div className="processing-state" role="status">
-            <LoaderCircle className="spin" size={20} />
-            <span>Preparing full instructions…</span>
-            <button
-              type="button"
-              className="text-button"
-              onClick={cancelDetails}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-        {entry.error && (
-          <p role="alert" className="inbox-check">
-            {entry.error}
-          </p>
-        )}
-      </div>
-    </article>
+      entry={entry}
+      decision={decision}
+      needsCheck={needsCheck}
+      source={sources.find((source) => source.id === entry.sourceId)}
+      disabled={Boolean(detailId) || (!entry.result && disabled)}
+      loading={detailId === entry.id}
+      onOpen={(target) => void open(entry, target)}
+      onCancel={cancelDetails}
+      retakeControls={entry.retakeReason ? retakeActions(entry) : null}
+    />
   );
   return (
     <section
@@ -689,43 +521,57 @@ export function NoticeInbox({
               Edit priorities
             </button>
           </div>
-          <div className="inbox-filters">
-            <label>
-              Show
-              <select
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="all">All notices</option>
-                <option value="important">Important</option>
-                <option value="potential">Potentially important</option>
-                <option value="skippable">Can be skipped</option>
-                <option value="check">Needs checking</option>
-              </select>
-            </label>
-            <label>
-              Topic
-              <select
-                value={topic}
-                onChange={(event) => setTopic(event.target.value)}
-              >
-                <option value="all">All topics</option>
-                {[
-                  ...new Set(
-                    ready.flatMap((entry) =>
-                      entry.overview!.overview.topics.map(
-                        (item) => item.category,
+          <details className="inbox-filter-panel">
+            <summary>
+              <span>
+                {orderChanged ? 'Priority order held' : 'Sorted by priority'}
+              </span>
+              <span className="inbox-filter-label">
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                Filters
+                {filter !== 'all' || topic !== 'all'
+                  ? ` (${Number(filter !== 'all') + Number(topic !== 'all')})`
+                  : ''}
+              </span>
+            </summary>
+            <div className="inbox-filters">
+              <label>
+                Show
+                <select
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                >
+                  <option value="all">All notices</option>
+                  <option value="important">Important</option>
+                  <option value="potential">Potentially important</option>
+                  <option value="skippable">Can be skipped</option>
+                  <option value="check">Needs checking</option>
+                </select>
+              </label>
+              <label>
+                Topic
+                <select
+                  value={topic}
+                  onChange={(event) => setTopic(event.target.value)}
+                >
+                  <option value="all">All topics</option>
+                  {[
+                    ...new Set(
+                      ready.flatMap((entry) =>
+                        entry.overview!.overview.topics.map(
+                          (item) => item.category,
+                        ),
                       ),
                     ),
-                  ),
-                ].map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+                  ].map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </details>
           {filtered.length === 0 && <p>No notices match these filters.</p>}
           <div
             className="inbox-list"
@@ -745,9 +591,7 @@ export function NoticeInbox({
             >
               <summary>
                 Can be skipped · {skipped.length}
-                {skipped.some(
-                  (item) => item.decision.needsCheck || item.entry.retakeReason,
-                )
+                {skipped.some((item) => item.needsCheck)
                   ? ' · Reading warnings available'
                   : ''}
               </summary>

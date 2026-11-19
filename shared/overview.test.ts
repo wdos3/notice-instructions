@@ -8,6 +8,82 @@ import { blankProfile } from './profile';
 import { overviewFixture } from '../tests/overviewFixture';
 
 describe('compact overview contracts', () => {
+  it('keeps short date/time/location values linked to quoted facts without changing topic evidence', () => {
+    const input = overviewFixture();
+    input.points[1] = {
+      section: 'deadlines',
+      text: 'Apply by September 20 at 18:00',
+      source_quote: '신청 9월 20일 18:00까지',
+    };
+    input.points.push({
+      section: 'locations',
+      text: 'Visit the student hall',
+      source_quote: '학생회관',
+    });
+    input.compact_facts = [
+      { kind: 'time', text: '18:00', point: 1 },
+      { kind: 'location', text: 'Student hall', point: 4 },
+      { kind: 'date', text: 'Apply by Sep 20', point: 1 },
+    ];
+    const result = normalizeOverview(input);
+    expect(result.compact_facts).toEqual([
+      input.compact_facts[2],
+      input.compact_facts[0],
+      input.compact_facts[1],
+    ]);
+    expect(result.topics).toEqual(input.topics);
+    expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('withholds a compact year absent from the quote while retaining the supported overview', () => {
+    const input = overviewFixture();
+    input.compact_facts = [{ kind: 'date', text: 'Sep 20, 2026', point: 1 }];
+    const result = normalizeOverview(input);
+    expect(result.compact_facts).toEqual([]);
+    expect(result.points).toEqual(input.points);
+    expect(result.uncertainties.join(' ')).toContain(
+      'compact date, time or location',
+    );
+    expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('does not pair one deadline date with another event’s time', () => {
+    const input = overviewFixture();
+    input.points.push({
+      section: 'deadlines',
+      text: 'Training starts at 10:00',
+      source_quote: '교육 시작 10:00',
+    });
+    input.compact_facts = [
+      { kind: 'date', text: 'Apply by Sep 20', point: 1 },
+      { kind: 'time', text: '10:00', point: 4 },
+    ];
+    const result = normalizeOverview(input);
+    expect(result.compact_facts).toEqual([input.compact_facts[0]]);
+    expect(result.uncertainties.join(' ')).toContain('withheld');
+  });
+  it.each(['missing-reference', 'wrong-section', 'duplicate-kind'] as const)(
+    'withholds an unsupported compact fact: %s',
+    (kind) => {
+      const input = overviewFixture();
+      input.compact_facts =
+        kind === 'duplicate-kind'
+          ? [
+              { kind: 'date', text: 'Sep 20', point: 1 },
+              { kind: 'date', text: 'Sep 1–20', point: 1 },
+            ]
+          : [
+              {
+                kind: 'location',
+                text: 'Student hall',
+                point: kind === 'missing-reference' ? 5 : 0,
+              },
+            ];
+      const result = normalizeOverview(input);
+      expect(result.compact_facts).toHaveLength(
+        kind === 'duplicate-kind' ? 1 : 0,
+      );
+      expect(result.uncertainties.join(' ')).toContain('withheld');
+    },
+  );
   it('withholds a positive eligibility claim when its Korean quote instead gives an exclusion', () => {
     const input = overviewFixture();
     input.points[2] = {

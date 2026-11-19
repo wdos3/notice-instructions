@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
   act,
 } from '@testing-library/react';
@@ -97,6 +98,79 @@ afterEach(() => {
 });
 
 describe('multiple-notice inbox', () => {
+  it('shows compact icon facts and an inline priority reason, with source checks independent of a why disclosure', async () => {
+    const overview = overviewFixture();
+    overview.points[0].text =
+      'A paid research placement is recruiting student assistants.';
+    overview.points[1] = {
+      section: 'deadlines',
+      text: 'Apply by September 20 at 18:00',
+      source_quote: '신청 9월 20일 18:00까지',
+    };
+    overview.points.push({
+      section: 'locations',
+      text: 'Visit the student hall',
+      source_quote: '학생회관',
+    });
+    overview.compact_facts = [
+      { kind: 'date', text: 'Apply by Sep 20', point: 1 },
+      { kind: 'time', text: '18:00', point: 1 },
+      { kind: 'location', text: 'Student hall', point: 4 },
+    ];
+    vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 1 });
+    const p = props();
+    p.profile.categories.research = 'priority';
+    render(<NoticeInbox {...p} />);
+    await add(['research.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    const card = await screen.findByRole('article');
+    expect(within(card).getByText('Important', { exact: true })).toBeVisible();
+    expect(within(card).getByText('Matches a current priority.')).toBeVisible();
+    expect(
+      within(card).getByText(overview.points[0].text, { selector: 'p' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Why this level?')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Next steps apply only if you choose to join.'),
+    ).not.toBeInTheDocument();
+    for (const name of ['Apply by Sep 20', '18:00', 'Student hall']) {
+      const button = within(card).getByRole('button', { name });
+      expect(button.querySelector('svg')).not.toBeNull();
+    }
+    expect(analyzeImage).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByText('Source & checks'));
+    expect(
+      within(card).getByText('Eligibility: check the stated conditions.'),
+    ).toBeVisible();
+    expect(within(card).getByText('신청 9월 20일 18:00까지')).toBeVisible();
+    expect(analyzeImage).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole('button', { name: '18:00' }));
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledOnce());
+    expect(p.onOpen.mock.calls[0][0].target).toBe('deadlines');
+    fireEvent.click(within(card).getByRole('button', { name: 'Student hall' }));
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledTimes(2));
+    expect(p.onOpen.mock.calls[1][0].target).toBe('locations');
+    expect(analyzeImage).toHaveBeenCalledOnce();
+  });
+  it('includes a retake-only card in the needs-checking filter', async () => {
+    vi.mocked(readOverview).mockResolvedValue({
+      overview: overviewFixture(),
+      timing_ms: 1,
+      retake_reason: 'The lower edge is clipped.',
+    });
+    const p = props();
+    p.profile.categories.research = 'priority';
+    render(<NoticeInbox {...p} />);
+    await add(['research.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByText('1 of 1 overviews ready');
+    fireEvent.click(screen.getByText('Filters', { exact: true }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), {
+      target: { value: 'check' },
+    });
+    expect(screen.getByRole('article')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retake poster' })).toBeVisible();
+  });
   it('cancels requested details when their parent photo is removed and ignores a late result', async () => {
     let resolve!: (value: Awaited<ReturnType<typeof analyzeImage>>) => void;
     vi.mocked(analyzeImage).mockImplementation(
@@ -313,13 +387,13 @@ describe('multiple-notice inbox', () => {
       'potential',
       'skippable',
     ]);
-    expect(articles[0].querySelectorAll('.inbox-overview button')).toHaveLength(
-      3,
+    expect(articles[0].querySelectorAll('.inbox-facts button')).toHaveLength(1);
+    expect(articles[1].querySelectorAll('.inbox-facts button')).toHaveLength(1);
+    expect(articles[2].querySelector('.inbox-facts')).toBeNull();
+    expect(articles[0].querySelector('.inbox-priority-note')).toHaveTextContent(
+      'Matches a current priority',
     );
-    expect(articles[1].querySelectorAll('.inbox-overview button')).toHaveLength(
-      1,
-    );
-    expect(articles[2].querySelector('.inbox-overview')).toBeNull();
+    expect(screen.queryByText('Why this level?')).not.toBeInTheDocument();
     expect(articles[2].closest('details')).not.toHaveAttribute('open');
     expect(analyzeImage).not.toHaveBeenCalled();
     p.profile = {
@@ -400,7 +474,7 @@ describe('multiple-notice inbox', () => {
     expect(
       view.container.querySelector('[data-priority="skippable"]'),
     ).toBeNull();
-    fireEvent.click(screen.getByText('Why this level?'));
+    fireEvent.click(screen.getByText('Source & checks (1)'));
     expect(
       screen.getByText('The last eligibility line is unreadable'),
     ).toBeVisible();

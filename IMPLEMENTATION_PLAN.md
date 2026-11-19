@@ -1,5 +1,11 @@
 # VisNotice implementation plan
 
+## November 19: compact phone overview cards
+
+Replace the large overview presentation with a small priority/topic header, poster thumbnail/title, at most three icon-led date/time/location facts, and a short inline explanation of the priority. Retain impact text for important notices and omit nonessential paragraphs where key facts suffice. Remove the dedicated “Why this level?” disclosure and repetitive filename/eligibility/participation boilerplate. Keep source images, quotations, reading warnings, retakes and explicitly labeled inferences accessible independently of the priority explanation. Preserve ranking, filtering, cached details and the collapsed skipped group; collapse filter controls initially to save phone space.
+
+Use optional source-linked compact facts on the existing overview result, required for fresh model output and bounded to one date, time and location. Values reference existing quoted points; reject unsupported years, invalid references and mismatched date/time pairs. Existing readings retain an honest icon-led sentence fallback without guessing how to split their prose. Do not add requests or dependencies. Compare phone card dimensions and layouts with retained real readings, check date/time/location linking and absent/uncertain fields, then run focused and full checks plus desktop/mobile visual review. Publish to the existing GitHub/Vercel project and verify the hosted build and flow.
+
 ## November 19: multiple posters per photo
 
 Accept at most three original photos (75 MiB total). Detect up to twelve distinct poster regions per photo with a bounded structured vision request sharing existing overview request, concurrency and spending controls. Crop from upright original pixels locally, then use the existing independent overview/ranking/detail workflow per crop. Retain source-photo association and visible crop previews. Group clearly continuous multi-sheet notices; keep repeated printed posters as separate regions. Disclose additional posters beyond the bound.

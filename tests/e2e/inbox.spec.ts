@@ -5,6 +5,163 @@ import { overviewFixture } from '../overviewFixture';
 import { demos } from '../../shared/fixtures';
 import { posterFixture } from '../posterFixture';
 
+test('compact overview cards use icon facts, inline priority and collapsed filters without empty fields', async ({
+  page,
+}, info) => {
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  const scene = posterFixture();
+  scene.scene.posters[0].bounds.right = 0.5;
+  scene.scene.posters.push({
+    ...scene.scene.posters[0],
+    bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
+    label: 'Optional service',
+  });
+  await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
+  const safety = overviewFixture();
+  safety.title = 'Fire Safety System Construction';
+  safety.language = 'en';
+  safety.points = [
+    {
+      section: 'context',
+      text: 'Fire alarms may sound during construction at Adam Hall.',
+      source_quote: 'Fire alarms may sound during construction at Adam Hall.',
+    },
+    {
+      section: 'deadlines',
+      text: 'Construction is on September 19, 2026, from 9:00 AM to 12:00 PM.',
+      source_quote: 'September 19, 2026, 9:00 AM–12:00 PM',
+    },
+    {
+      section: 'locations',
+      text: 'The construction affects Adam Hall.',
+      source_quote: 'Adam Hall',
+    },
+  ];
+  safety.topics = [{ category: 'support', point: 0 }];
+  safety.purpose = 'change';
+  safety.purpose_point = 0;
+  safety.audience = null;
+  safety.compact_facts = [
+    { kind: 'date', text: 'Sep 19, 2026', point: 1 },
+    { kind: 'time', text: '9:00 AM–12:00 PM', point: 1 },
+    { kind: 'location', text: 'Adam Hall', point: 2 },
+  ];
+  const service = overviewFixture();
+  service.title = 'Sogam Bot Beta Service';
+  service.language = 'en';
+  service.points = [
+    {
+      section: 'context',
+      text: 'Try the university’s new chatbot service.',
+      source_quote: 'Try the university’s new chatbot service.',
+    },
+  ];
+  service.topics = [{ category: 'support', point: 0 }];
+  service.audience = null;
+  service.purpose_point = 0;
+  service.follow_up = 'optional_steps';
+  service.compact_facts = [];
+  await page.route('**/api/overview', async (route) => {
+    const request = route.request();
+    const form = await new Request(request.url(), {
+      method: 'POST',
+      headers: request.headers(),
+      body: new Uint8Array(request.postDataBuffer()!),
+    }).formData();
+    await route.fulfill({
+      json: {
+        overview: (form.get('image') as File).name.includes('poster-2')
+          ? service
+          : safety,
+        timing_ms: 1,
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
+  const image = await sharp({
+    create: { width: 800, height: 600, channels: 3, background: '#eee' },
+  })
+    .png()
+    .toBuffer();
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'two-synthetic-posters.png',
+    mimeType: 'image/png',
+    buffer: image,
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  await expect(page.getByText('Why this level?', { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole('combobox', { name: 'Show', exact: true }),
+  ).toBeHidden();
+  const important = page.getByRole('article', {
+    name: safety.title,
+    exact: true,
+  });
+  const optional = page.getByRole('article', {
+    name: service.title,
+    exact: true,
+  });
+  await expect(important.getByText('Important', { exact: true })).toBeVisible();
+  await expect(
+    important.getByText('Requirement or change.', { exact: true }),
+  ).toBeVisible();
+  await expect(important.locator('.inbox-summary')).toHaveText(
+    safety.points[0].text,
+  );
+  for (const text of ['Sep 19, 2026', '9:00 AM–12:00 PM', 'Adam Hall'])
+    await expect(
+      important.getByRole('button', { name: text, exact: true }).locator('svg'),
+    ).toBeVisible();
+  await expect(optional.locator('.inbox-facts')).toHaveCount(0);
+  await expect(
+    optional.getByText('Optional participation.', { exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page
+    .locator('.inbox-results')
+    .screenshot({ path: info.outputPath('compact-overviews.png') });
+  await page.getByText('Filters', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Show', exact: true })
+    .selectOption('important');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(important).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Show', exact: true })
+    .selectOption('all');
+  await page.getByText('Filters', { exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dark', exact: true }).check();
+  await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page
+    .locator('.inbox-results')
+    .screenshot({ path: info.outputPath('compact-overviews-dark-large.png') });
+});
+
 test('one board produces separate original-resolution crops and a targeted retake preserves its neighbor', async ({
   page,
 }, info) => {
@@ -235,10 +392,10 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
     'important',
   );
   await expect(
-    page.locator('.inbox-important .inbox-overview button'),
-  ).toHaveCount(6);
-  await expect(page.locator('.inbox-potential .inbox-overview')).toHaveCount(1);
-  await expect(page.locator('.inbox-skippable .inbox-overview')).toHaveCount(0);
+    page.locator('.inbox-important .inbox-facts button'),
+  ).toHaveCount(2);
+  await expect(page.locator('.inbox-potential .inbox-facts')).toHaveCount(1);
+  await expect(page.locator('.inbox-skippable .inbox-facts')).toHaveCount(0);
   await expect(page.locator('.inbox-skipped')).not.toHaveAttribute('open');
   await expect(
     page.locator('span.inbox-check').filter({ hasText: 'Needs checking' }),
@@ -270,6 +427,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await page
     .getByRole('button', { name: 'Back to notices', exact: true })
     .click();
+  await page.getByText('Filters', { exact: true }).click();
   await page
     .getByRole('combobox', { name: 'Show', exact: true })
     .selectOption('important');
