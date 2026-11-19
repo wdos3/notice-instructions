@@ -38,6 +38,70 @@ const response = () => ({
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
+  it.each([
+    { year: 2026, quote: '11월 28일 (토) 오후 3시', point: 1, keep: true },
+    { year: 2027, quote: '1월 11일 ~ 1월 15일', point: 1, keep: true },
+    { year: 2031, quote: '11월 28일', point: 1, keep: false },
+    { year: 2031, quote: '11월 28일', point: 1, keep: true, contextYear: 2031 },
+    { year: 2026, quote: '2027년 11월 28일', point: 1, keep: false },
+    { year: 2026, quote: '11월 28일', point: 0, keep: false },
+  ])(
+    'keeps a separately labeled plausible year without changing confirmed dates: %j',
+    async ({ year, quote, point, keep, contextYear }) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-19T16:00:00Z'));
+      try {
+        const overview = overviewFixture();
+        if (contextYear)
+          overview.points[0].source_quote = `${contextYear}년 행사 안내`;
+        overview.points[1] = {
+          section: 'deadlines',
+          text:
+            year === 2027
+              ? 'Course dates: January 11–15'
+              : 'Seminar: November 28 at 3 PM',
+          source_quote: quote,
+        };
+        const value = {
+          ...response(),
+          output_parsed: {
+            ...overview,
+            compact_facts: [],
+            inferences: [
+              {
+                text: `Likely year: ${year}`,
+                basis: 'The printed schedule and recent posting context.',
+                confidence: 0.99,
+                date_year: { point, year },
+              },
+            ],
+            retake_reason: null,
+          },
+        };
+        const parse = vi.fn().mockResolvedValue(value);
+        const result = await createOverviewReader(config, { parse })(
+          await image(),
+          new AbortController().signal,
+        );
+        const sent = parse.mock.calls[0][0] as ProviderRequest;
+        expect(sent.input[1].content[0].text).toContain(
+          '2026-11-20 in Asia/Seoul',
+        );
+        expect(sent.input[1].content[0].text).toContain(
+          '2026-09-20 through 2026-11-20',
+        );
+        expect(result.result.overview.points).toEqual(overview.points);
+        expect(result.result.inferences).toHaveLength(keep ? 1 : 0);
+        if (keep)
+          expect(result.result.inferences![0].basis).toContain(
+            'Reference: 2026-11-20',
+          );
+        expect(parse).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
   it('keeps supported facts beside a retake and withholds inferences at or below 95%', async () => {
     const value = {
       ...response(),
@@ -48,6 +112,7 @@ describe('small independent overview reader', () => {
           text: 'Contextual reading',
           basis: 'Partly readable heading',
           confidence,
+          date_year: null,
         })),
       },
     };
@@ -154,7 +219,7 @@ describe('small independent overview reader', () => {
     expect(sent.max_output_tokens).toBe(1600);
     expect(sent.store).toBe(false);
     expect(sent.input[1].content).toHaveLength(2);
-    expect(sent.input[0].content.length).toBeLessThan(8000);
+    expect(sent.input[0].content.length).toBeLessThan(10000);
     expect(JSON.stringify(sent.text.format.schema)).not.toContain(
       'action_groups',
     );

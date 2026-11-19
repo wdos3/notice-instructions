@@ -126,6 +126,7 @@ export function NoticeOverviewCard({
               : 'detail',
         text: `${point.text}${/[.!?]$/.test(point.text) ? '' : '.'}`,
         target: point.section,
+        point: point.index,
       }));
   const showSummary =
     summary &&
@@ -199,6 +200,12 @@ export function NoticeOverviewCard({
       {decision.level !== 'skippable' && facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
           {facts.map((fact) => {
+            const dateYear =
+              fact.kind === 'date' || fact.kind === 'schedule'
+                ? inferences.find(
+                    (item) => item.date_year?.point === fact.point,
+                  )?.date_year?.year
+                : undefined;
             const Icon =
               fact.kind === 'date'
                 ? CalendarDays
@@ -217,7 +224,17 @@ export function NoticeOverviewCard({
                   onClick={() => onOpen(fact.target)}
                 >
                   <Icon size={16} aria-hidden="true" />
-                  <span>{fact.text}</span>
+                  <span>
+                    {fact.text}
+                    {dateYear && (
+                      <>
+                        {' '}
+                        <small className="inbox-inferred-year">
+                          {dateYear} · year inferred
+                        </small>
+                      </>
+                    )}
+                  </span>
                 </button>
               </li>
             );

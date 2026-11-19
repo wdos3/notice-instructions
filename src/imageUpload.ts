@@ -3,7 +3,6 @@ import { posterBoundsSchema, type PosterBounds } from '../shared/posters';
 import {
   EDGE_ANALYSIS_SIZE,
   preprocessingGeometry,
-  type PhotoTransform,
   type PhotoPreprocessing,
 } from './photoPreprocess';
 import { renderPagePerspective } from './perspective';
@@ -63,8 +62,8 @@ async function resizedJpeg(
   mode: 'resize' | 'preprocess' = 'resize',
 ): Promise<{
   blob: Blob;
-  transform: PhotoTransform;
-  preprocessing: PhotoPreprocessing | null;
+  width: number;
+  height: number;
 }> {
   signal?.throwIfAborted();
   const url = URL.createObjectURL(file);
@@ -82,7 +81,6 @@ async function resizedJpeg(
         'This image is too large to open. Choose a smaller photo.',
       );
     let preprocessing: PhotoPreprocessing | null = null;
-    let transform: PhotoTransform = [1, 0, 0, 1, 0, 0];
     if (mode === 'preprocess') {
       const preview = document.createElement('canvas');
       const previewScale = Math.min(
@@ -140,9 +138,9 @@ async function resizedJpeg(
         preprocessing.corners,
         signal,
       );
-      const result = await encodeJpeg(page.canvas, quality);
+      const result = await encodeJpeg(page, quality);
       signal?.throwIfAborted();
-      return { blob: result, transform: page.transform, preprocessing };
+      return { blob: result, width: page.width, height: page.height };
     }
     if (geometry && preprocessing) {
       context.setTransform(...geometry.pixels);
@@ -156,11 +154,10 @@ async function resizedJpeg(
       );
       context.clip();
       context.drawImage(photo, 0, 0);
-      transform = geometry.normalized;
     } else context.drawImage(photo, 0, 0, canvas.width, canvas.height);
     const result = await encodeJpeg(canvas, quality);
     signal?.throwIfAborted();
-    return { blob: result, transform, preprocessing };
+    return { blob: result, width: canvas.width, height: canvas.height };
   } finally {
     photo.src = '';
     URL.revokeObjectURL(url);
@@ -177,24 +174,19 @@ export async function preparePosterUpload(
   signal: AbortSignal,
 ): Promise<{
   file: File;
-  transform: PhotoTransform;
-  preprocessing: PhotoPreprocessing | null;
+  width: number;
+  height: number;
 }> {
-  const { blob, transform, preprocessing } = await resizedJpeg(
-    file,
-    2400,
-    0.9,
-    signal,
-    'preprocess',
-  );
+  // Preserve the board's geometry; different posters can have different tilts.
+  const { blob, width, height } = await resizedJpeg(file, 2400, 0.9, signal);
   if (blob.size > MAX_UPLOAD_BYTES)
     throw new Error(
       'This photo is too large to separate clearly. Take a closer photo.',
     );
   return {
     file: new File([blob], 'posters.jpg', { type: 'image/jpeg' }),
-    transform,
-    preprocessing,
+    width,
+    height,
   };
 }
 

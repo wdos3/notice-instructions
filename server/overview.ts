@@ -15,6 +15,7 @@ import type { ValidatedImage } from './image.js';
 import { AppError, providerError } from './errors.js';
 import { calculateCost, readUsage } from './cost.js';
 import { isSupportedLanguage } from './languages.js';
+import { noticeDateContext } from './noticeDateContext.js';
 
 export type OverviewReader = (
   image: ValidatedImage,
@@ -80,6 +81,7 @@ export function createOverviewReader(
       );
     const started = performance.now();
     const prompt = await loadOverviewInstructions();
+    const dateContext = noticeDateContext();
     // The first pass reads one smaller image, without the full analyzer's detail crops.
     const metadata = await sharp(image.bytes).metadata();
     const alreadyPrepared =
@@ -119,7 +121,7 @@ export function createOverviewReader(
               content: [
                 {
                   type: 'input_text',
-                  text: `Give a short, source-backed inbox overview only. Enabled source languages: ${config.supportedLanguages.join(', ')}.`,
+                  text: `Give a short, source-backed inbox overview only. Enabled source languages: ${config.supportedLanguages.join(', ')}. ${dateContext.prompt}`,
                 },
                 {
                   type: 'input_image',
@@ -177,7 +179,11 @@ export function createOverviewReader(
     try {
       reading = overviewReadingSchema.parse(response.output_parsed);
       overview = normalizeOverview(overviewSchema.strip().parse(reading));
-      if (reading.inferences.some((item) => item.confidence <= 0.95))
+      if (
+        reading.inferences.some(
+          (item) => item.confidence <= 0.95 && !item.date_year,
+        )
+      )
         overview.uncertainties = [
           ...overview.uncertainties,
           'Some ambiguous text was withheld because estimated confidence did not exceed 95%.',
@@ -210,7 +216,29 @@ export function createOverviewReader(
       result: {
         overview,
         timing_ms: Math.round(performance.now() - started),
-        inferences: reading.inferences.filter((item) => item.confidence > 0.95),
+        inferences: reading.inferences
+          .filter((item) => {
+            if (item.confidence <= 0.95) return false;
+            if (!item.date_year) return true;
+            const point = overview.points[item.date_year.point];
+            const year = item.date_year.year;
+            const printedContextYear = overview.points.some((candidate) =>
+              new RegExp(`\\b${year}\\b`, 'u').test(candidate.source_quote),
+            );
+            return (
+              point?.section === 'deadlines' &&
+              !/\b(?:19|20)\d{2}\b/u.test(point.source_quote) &&
+              (Math.abs(year - dateContext.year) <= 1 || printedContextYear)
+            );
+          })
+          .map((item) =>
+            item.date_year
+              ? {
+                  ...item,
+                  basis: `${item.basis.slice(0, 230)} Reference: ${dateContext.date} (Asia/Seoul); assumed posted within two months.`,
+                }
+              : item,
+          ),
         retake_reason: reading.retake_reason,
       },
       usage,

@@ -98,6 +98,42 @@ afterEach(() => {
 });
 
 describe('multiple-notice inbox', () => {
+  it('shows an inferred year beside its quoted date without making it a reading conflict', async () => {
+    const overview = overviewFixture();
+    overview.audience = null;
+    overview.points[1] = {
+      section: 'deadlines',
+      text: 'Seminar on November 28 at 3 PM',
+      source_quote: '11월 28일 오후 3시',
+    };
+    overview.compact_facts = [{ kind: 'date', text: 'Nov 28', point: 1 }];
+    vi.mocked(readOverview).mockResolvedValue({
+      overview,
+      timing_ms: 1,
+      inferences: [
+        {
+          text: 'Likely seminar year: 2026',
+          basis: 'Recent poster and printed weekday.',
+          confidence: 0.99,
+          date_year: { point: 1, year: 2026 },
+        },
+      ],
+    });
+    render(<NoticeInbox {...props()} />);
+    await add(['seminar.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    const card = await screen.findByRole('article');
+    expect(
+      within(card).getByRole('button', { name: /Nov 28 2026 · year inferred/ }),
+    ).toBeVisible();
+    expect(within(card).queryByText('Needs checking')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByText('Source & checks'));
+    expect(within(card).getByText('11월 28일 오후 3시')).toBeVisible();
+    expect(
+      within(card).getByText(/Inferred reading: Likely seminar year/),
+    ).toBeVisible();
+    expect(analyzeImage).not.toHaveBeenCalled();
+  });
   it('shows compact icon facts and an inline priority reason, with source checks independent of a why disclosure', async () => {
     const overview = overviewFixture();
     overview.points[0].text =

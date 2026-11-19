@@ -232,6 +232,11 @@
 .inbox-card-body {
   min-width: 0;
 }
+.inbox-inferred-year {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8em;
+}
 .inbox-card h3 {
   font-size: 1rem;
   line-height: 1.35;

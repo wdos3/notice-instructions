@@ -24,8 +24,106 @@ async function lineCenters(bytes: Buffer, fraction: number) {
   return centers;
 }
 
+test('ignores an edge strip and straightens two isolated posters independently with a labeled inferred year', async ({
+  page,
+}) => {
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  const scene = posterFixture();
+  scene.scene.posters[0].bounds.right = 0.5;
+  scene.scene.posters[0].label = 'Left poster';
+  scene.scene.posters.push({
+    ...scene.scene.posters[0],
+    label: 'Right poster',
+    bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
+  });
+  scene.scene.posters.push({
+    ...scene.scene.posters[0],
+    label: 'Incidental Azure strip',
+    bounds: { left: 0, top: 0.1, right: 0.02, bottom: 0.9 },
+    retake_reason: 'Most of this poster is cut off.',
+  });
+  let overviewCalls = 0;
+  await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
+  await page.route('**/api/overview', async (route) => {
+    overviewCalls++;
+    const request = route.request();
+    const form = await new Request(request.url(), {
+      method: 'POST',
+      headers: request.headers(),
+      body: new Uint8Array(request.postDataBuffer()!),
+    }).formData();
+    const bytes = Buffer.from(await (form.get('image') as File).arrayBuffer());
+    const left = await lineCenters(bytes, 0.3),
+      right = await lineCenters(bytes, 0.7);
+    expect(left.length).toBeGreaterThanOrEqual(4);
+    expect(right).toHaveLength(left.length);
+    for (let index = 0; index < left.length; index++)
+      expect(Math.abs(left[index] - right[index])).toBeLessThanOrEqual(2);
+    const overview = overviewFixture();
+    overview.title = (form.get('image') as File).name.includes('poster-1')
+      ? 'Left seminar'
+      : 'Right seminar';
+    overview.audience = null;
+    overview.points[1] = {
+      section: 'deadlines',
+      text: 'Seminar on November 28',
+      source_quote: '11월 28일 (토)',
+    };
+    overview.compact_facts = [{ kind: 'date', text: 'Nov 28', point: 1 }];
+    await route.fulfill({
+      json: {
+        overview,
+        timing_ms: 1,
+        retake_reason: null,
+        inferences: [
+          {
+            text: 'Likely year: 2026',
+            basis: 'Recent posting assumption and Saturday November 28.',
+            confidence: 0.99,
+            date_year: { point: 1, year: 2026 },
+          },
+        ],
+      },
+    });
+  });
+  const lines = Array.from(
+    { length: 7 },
+    (_, index) =>
+      `<path d="M100 ${200 + index * 70}H700" stroke="black" stroke-width="3"/>`,
+  ).join('');
+  const buffer = await sharp(
+    Buffer.from(
+      `<svg width="1600" height="800"><rect width="1600" height="800" fill="white"/><g transform="rotate(4 400 400)">${lines}</g><g transform="translate(800 0)"><g transform="rotate(-4 400 400)">${lines}</g></g></svg>`,
+    ),
+  )
+    .png()
+    .toBuffer();
+  await page.goto('/');
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'opposite-tilts.png',
+    mimeType: 'image/png',
+    buffer,
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  await expect(page.getByText(/year inferred/)).toHaveCount(2);
+  await expect(
+    page.getByRole('article').getByText('Needs checking', { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Retake poster', exact: true }),
+  ).toHaveCount(0);
+  expect(overviewCalls).toBe(2);
+});
+
 for (const variant of ['tilt', 'perspective'] as const)
-  test(`straightens a clear ${variant} page before the first model request and retains its original source`, async ({
+  test(`straightens a clear ${variant} poster only for its overview and retains the board geometry`, async ({
     page,
   }, info) => {
     await page.route('**/api/config', async (route) => {
@@ -36,6 +134,7 @@ for (const variant of ['tilt', 'perspective'] as const)
       });
     });
     let detectionImage: Buffer | undefined;
+    let overviewImage: Buffer | undefined;
     await page.route('**/api/posters', async (route) => {
       const request = route.request();
       const form = await new Request(request.url(), {
@@ -48,15 +147,24 @@ for (const variant of ['tilt', 'perspective'] as const)
       );
       await route.fulfill({ json: posterFixture() });
     });
-    await page.route('**/api/overview', (route) =>
-      route.fulfill({
+    await page.route('**/api/overview', async (route) => {
+      const request = route.request();
+      const form = await new Request(request.url(), {
+        method: 'POST',
+        headers: request.headers(),
+        body: new Uint8Array(request.postDataBuffer()!),
+      }).formData();
+      overviewImage = Buffer.from(
+        await (form.get('image') as File).arrayBuffer(),
+      );
+      await route.fulfill({
         json: {
           overview: overviewFixture(),
           retake_reason: null,
           timing_ms: 1,
         },
-      }),
-    );
+      });
+    });
     const rules = Array.from(
       { length: 7 },
       (_, index) =>
@@ -107,8 +215,13 @@ for (const variant of ['tilt', 'perspective'] as const)
       .getByRole('button', { name: 'Read notice', exact: true })
       .click();
     await expect(page.getByText('1 of 1 overviews ready')).toBeVisible();
-    const left = await lineCenters(detectionImage!, 0.3),
-      right = await lineCenters(detectionImage!, 0.7);
+    const boardLeft = await lineCenters(detectionImage!, 0.3);
+    const boardRight = await lineCenters(detectionImage!, 0.7);
+    expect(
+      Math.max(...boardLeft.map((y, index) => Math.abs(y - boardRight[index]))),
+    ).toBeGreaterThan(2);
+    const left = await lineCenters(overviewImage!, 0.3),
+      right = await lineCenters(overviewImage!, 0.7);
     expect(left.length).toBeGreaterThanOrEqual(4);
     expect(right.length).toBe(left.length);
     for (let index = 0; index < left.length; index++)

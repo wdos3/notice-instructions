@@ -155,7 +155,7 @@ export function NoticeInbox({
         decision.needsCheck ||
         Boolean(entry.retakeReason) ||
         entry.overview!.overview.uncertainties.length > 0 ||
-        Boolean(entry.overview!.inferences?.length) ||
+        Boolean(entry.overview!.inferences?.some((item) => !item.date_year)) ||
         Boolean(entry.result?.analysis.uncertainties.length);
       return { entry, index, decision, needsCheck };
     })

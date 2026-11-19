@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { findPageOutline } from './pageOutline';
-import { invertPerspective, rectangleToPage } from './perspective';
-import { boundsToOriginal } from './photoPreprocess';
+import { rectangleToPage } from './perspective';
 
 function photographedPage(caption = false) {
   const width = 240,
@@ -33,25 +32,18 @@ it('finds a complete page and maps its four corners to a rectangle', () => {
     before = image.data.slice();
   const corners = findPageOutline(image.data, image.width, image.height);
   expect(corners).not.toBeNull();
-  const transform = invertPerspective(rectangleToPage(corners!));
+  const transform = rectangleToPage(corners!);
   for (let index = 0; index < 4; index++) {
-    const { x, y } = corners![index],
+    const x = index === 1 || index === 2 ? 1 : 0,
+      y = index >= 2 ? 1 : 0,
       denominator = transform[6] * x + transform[7] * y + transform[8];
     expect(
       (transform[0] * x + transform[1] * y + transform[2]) / denominator,
-    ).toBeCloseTo(index === 1 || index === 2 ? 1 : 0);
+    ).toBeCloseTo(corners![index].x);
     expect(
       (transform[3] * x + transform[4] * y + transform[5]) / denominator,
-    ).toBeCloseTo(index >= 2 ? 1 : 0);
+    ).toBeCloseTo(corners![index].y);
   }
-  const bounds = boundsToOriginal(
-    { left: 0, top: 0, right: 1, bottom: 1 },
-    transform,
-  );
-  expect(bounds.left).toBeLessThan(0.09);
-  expect(bounds.top).toBeLessThan(0.08);
-  expect(bounds.right).toBeGreaterThan(0.86);
-  expect(bounds.bottom).toBeGreaterThan(0.92);
   expect(image.data).toEqual(before);
 });
 it('preserves outside captions instead of cropping to the largest paper', () => {

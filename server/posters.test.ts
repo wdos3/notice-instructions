@@ -97,6 +97,24 @@ describe('poster detection', () => {
       ),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
+  it('filters the recorded edge strip in upright pixel proportions before returning posters', async () => {
+    const scene = posterFixture().scene;
+    scene.posters.push({
+      ...scene.posters[0],
+      label: 'Partial Microsoft Azure notice at left edge',
+      bounds: { left: 0, top: 0.537, right: 0.049, bottom: 0.929 },
+    });
+    const parse = vi
+      .fn()
+      .mockResolvedValue({ status: 'completed', output_parsed: scene });
+    const result = await createPosterDetector(config, { parse })(
+      await source(),
+      new AbortController().signal,
+    );
+    expect(result.result.scene.posters).toEqual([scene.posters[0]]);
+    expect(result.result.scene.photo_retake_reason).toBeNull();
+    expect(parse).toHaveBeenCalledOnce();
+  });
   it('keeps boundary confidence separate from text readability and retains explicit missing-content warnings', () => {
     const scene = posterFixture().scene;
     scene.posters[0].confidence = 0.95;

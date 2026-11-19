@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzePhotoEdges,
-  boundsToOriginal,
   preprocessingGeometry,
   type PhotoPreprocessing,
 } from './photoPreprocess';
@@ -97,7 +96,7 @@ describe('conservative local photo preprocessing', () => {
     });
     expect(result.applied).toBe(false);
   });
-  it('maps detector coordinates back to the original crop and rejects padding-only regions', () => {
+  it('renders a clear empty-border crop at its retained size', () => {
     const plan: PhotoPreprocessing = {
       applied: true,
       crop: { left: 0.1, top: 0.2, right: 0.9, bottom: 0.85 },
@@ -107,18 +106,13 @@ describe('conservative local photo preprocessing', () => {
       reason: 'test',
     };
     const geometry = preprocessingGeometry(1000, 800, 400, plan);
-    const bounds = boundsToOriginal(
-      { left: 0, top: 0, right: 1, bottom: 1 },
-      geometry.normalized,
-    );
-    for (const key of ['left', 'top', 'right', 'bottom'] as const)
-      expect(bounds[key]).toBeCloseTo(plan.crop[key]);
-    expect(() =>
-      boundsToOriginal(
-        { left: 0, top: 0, right: 0.1, bottom: 0.1 },
-        [1, 0, 0, 1, 0.6, 0.6],
-      ),
-    ).toThrow('outside');
+    expect(geometry.width).toBe(400);
+    expect(geometry.height).toBe(260);
+    const [a, b, c, d, e, f] = geometry.pixels;
+    expect(a * 100 + c * 160 + e).toBeCloseTo(0);
+    expect(b * 100 + d * 160 + f).toBeCloseTo(0);
+    expect(a * 900 + c * 680 + e).toBeCloseTo(400);
+    expect(b * 900 + d * 680 + f).toBeCloseTo(260);
   });
   it.each([-6, 6])(
     'expands the output to preserve every corner at %s degrees',
@@ -132,24 +126,18 @@ describe('conservative local photo preprocessing', () => {
         reason: 'test',
       };
       const geometry = preprocessingGeometry(1200, 800, 800, plan);
-      const [a, b, c, d, e, f] = geometry.normalized;
+      const [a, b, c, d, e, f] = geometry.pixels;
       for (const [x, y] of [
         [0, 0],
-        [1, 0],
-        [1, 1],
-        [0, 1],
+        [1200, 0],
+        [1200, 800],
+        [0, 800],
       ]) {
         expect(a * x + c * y + e).toBeGreaterThanOrEqual(-1e-8);
-        expect(a * x + c * y + e).toBeLessThanOrEqual(1 + 1e-8);
+        expect(a * x + c * y + e).toBeLessThanOrEqual(geometry.width + 1e-8);
         expect(b * x + d * y + f).toBeGreaterThanOrEqual(-1e-8);
-        expect(b * x + d * y + f).toBeLessThanOrEqual(1 + 1e-8);
+        expect(b * x + d * y + f).toBeLessThanOrEqual(geometry.height + 1e-8);
       }
-      expect(
-        boundsToOriginal(
-          { left: 0, top: 0, right: 1, bottom: 1 },
-          geometry.normalized,
-        ),
-      ).toEqual(plan.crop);
     },
   );
 });

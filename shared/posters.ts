@@ -30,13 +30,33 @@ export const posterSceneResultSchema = z.strictObject({
 });
 export type PosterSceneResult = z.infer<typeof posterSceneResultSchema>;
 
-export function normalizePosterScene(input: unknown) {
+export type PosterImageSize = { width: number; height: number };
+
+/** Reject photo-edge slivers, not ordinary clipped posters or narrow interior flyers. */
+function isEdgeFragment(bounds: PosterBounds, image: PosterImageSize) {
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
+  const pixelWidth = width * image.width;
+  const pixelHeight = height * image.height;
+  const verticalEdge = bounds.left <= 0.01 || bounds.right >= 0.99;
+  const horizontalEdge = bounds.top <= 0.01 || bounds.bottom >= 0.99;
+  return (
+    (verticalEdge && width <= 0.1 && pixelHeight / pixelWidth >= 5) ||
+    (horizontalEdge && height <= 0.1 && pixelWidth / pixelHeight >= 5)
+  );
+}
+
+export function normalizePosterScene(input: unknown, image?: PosterImageSize) {
   const scene = posterSceneSchema.parse(input);
   for (const poster of scene.posters) {
     const { left, top, right, bottom } = poster.bounds;
     if (right <= left || bottom <= top)
       throw new Error('A detected poster has invalid boundaries.');
   }
+  if (image)
+    scene.posters = scene.posters.filter(
+      (poster) => !isEdgeFragment(poster.bounds, image),
+    );
   if (!scene.posters.length && !scene.photo_retake_reason)
     scene.photo_retake_reason =
       'No separate poster could be identified. Try a closer photo of one notice.';

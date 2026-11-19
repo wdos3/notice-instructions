@@ -60,6 +60,17 @@ afterEach(() => {
 });
 
 describe('phone photo upload preparation', () => {
+  it('keeps board geometry and does not start edge analysis before detection', async () => {
+    const worker = vi.fn();
+    vi.stubGlobal('Worker', worker);
+    const result = await preparePosterUpload(
+      new File(['source'], 'board.jpg', { type: 'image/jpeg' }),
+      new AbortController().signal,
+    );
+    expect(worker).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ width: 2400, height: 1800 });
+    expect(result.file.name).toBe('posters.jpg');
+  });
   it('keeps the original framing if the browser blocks a local worker', async () => {
     vi.stubGlobal(
       'Worker',
@@ -69,13 +80,15 @@ describe('phone photo upload preparation', () => {
         }
       },
     );
-    const result = await preparePosterUpload(
+    const result = await prepareOverviewUpload(
       new File(['source'], 'board.jpg', { type: 'image/jpeg' }),
       new AbortController().signal,
     );
-    expect(result.transform).toEqual([1, 0, 0, 1, 0, 0]);
-    expect(result.preprocessing).toBeNull();
-    expect(result.file.name).toBe('posters.jpg');
+    expect(result.name).toBe('board-overview.jpg');
+    expect(encode.mock.instances[0]).toMatchObject({
+      width: 1800,
+      height: 1350,
+    });
     expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
   });
   it('terminates local edge analysis promptly when cancelled', async () => {
@@ -91,7 +104,7 @@ describe('phone photo upload preparation', () => {
       },
     );
     await expect(
-      preparePosterUpload(
+      prepareOverviewUpload(
         new File(['source'], 'board.jpg', { type: 'image/jpeg' }),
         controller.signal,
       ),

@@ -9,7 +9,6 @@ import {
   posterSceneResultSchema,
 } from '../shared/posters';
 import { normalizeOverview, overviewResultSchema } from '../shared/overview';
-import { boundsToOriginal } from './photoPreprocess';
 import {
   interpretationSchema,
   validateInterpretation,
@@ -167,11 +166,7 @@ export async function detectPosters(file: File, signal: AbortSignal) {
     signal,
   });
   signal.throwIfAborted();
-  const scene = normalizePosterScene(result.scene);
-  scene.posters = scene.posters.map((poster) => ({
-    ...poster,
-    bounds: boundsToOriginal(poster.bounds, prepared.transform),
-  }));
+  const scene = normalizePosterScene(result.scene, prepared);
   return { ...result, scene };
 }
 export async function compareImage(

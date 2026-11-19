@@ -12,27 +12,6 @@ export type PerspectiveTransform = [
   number,
 ];
 
-export function invertPerspective(
-  m: PerspectiveTransform,
-): PerspectiveTransform {
-  const [a, b, c, d, e, f, g, h, i] = m;
-  const determinant =
-    a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10)
-    throw new Error('Invalid perspective transform.');
-  return [
-    e * i - f * h,
-    c * h - b * i,
-    b * f - c * e,
-    f * g - d * i,
-    a * i - c * g,
-    c * d - a * f,
-    d * h - e * g,
-    b * g - a * h,
-    a * e - b * d,
-  ].map((value) => value / determinant) as PerspectiveTransform;
-}
-
 /** Maps a unit rectangle to the source page, in clockwise corner order. */
 export function rectangleToPage([
   p0,
@@ -132,5 +111,5 @@ export async function renderPagePerspective(
   }
   signal?.throwIfAborted();
   context.putImageData(image, 0, 0);
-  return { canvas: output, transform: invertPerspective(m) };
+  return output;
 }

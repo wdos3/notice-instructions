@@ -95,15 +95,26 @@ export const overviewSchema = z.strictObject({
   compact_facts: compactOverviewFactsSchema.optional(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
+const inferredDateYearSchema = z.strictObject({
+  point: z.number().int().min(0).max(5),
+  year: z.number().int().min(1900).max(2100),
+});
 export const inferredReadingSchema = z.strictObject({
   text: z.string().trim().min(1).max(240),
   basis: z.string().trim().min(1).max(400),
   confidence: z.number().min(0).max(1),
+  date_year: inferredDateYearSchema.nullable().optional(),
 });
 // Inferences remain outside confirmed points and cannot supply ranking evidence.
 export const overviewReadingSchema = overviewSchema.extend({
   compact_facts: compactOverviewFactsSchema,
-  inferences: z.array(inferredReadingSchema).max(4),
+  inferences: z
+    .array(
+      inferredReadingSchema.extend({
+        date_year: inferredDateYearSchema.nullable(),
+      }),
+    )
+    .max(4),
   retake_reason: z.string().trim().min(1).max(240).nullable(),
 });
 export const overviewResultSchema = z.strictObject({

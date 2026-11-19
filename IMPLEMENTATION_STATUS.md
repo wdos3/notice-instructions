@@ -2,6 +2,18 @@
 
 Current changes and verification are recorded by date below. Earlier sections describe historical releases.
 
+## November 20: poster-only straightening, edge fragments and recent-year context
+
+Board detection now preserves the original upright framing, with ordinary upload resizing only. Straightening, empty-border trimming and clear-page perspective correction run on isolated poster copies for overview reading. Original photo/crop pixels remain available for previews and saving. The obsolete inverse detector-coordinate mapping was removed.
+
+The recorded Azure strip was accepted under the former rule allowing meaningful partial text: its vertical branding/slogan occupied 4.9% of a 3000px-wide photo, with no geometric rejection beyond positive bounds. The source hashes of the two newly supplied board photos match the earlier recordings. Revised detection instructions require a self-contained notice identity/message and exclude side banners, branding, footers and incidental QR fragments. A shared deterministic server/browser guard rejects photo-edge slivers at most 10% thick with actual pixel aspect ratio at least 5:1, within a 1% edge tolerance. Ordinary partial posters and interior narrow flyers remain eligible. Local replay removed five edge fragments across the eight recorded boards; this is a replay of previous outputs, not a model benchmark.
+
+Overview requests now supply today's Asia/Seoul date and a two-calendar-month posting assumption. Supported likely years remain separate from source quotations and ranking evidence and appear beside the date as **year inferred**; that inference alone does not mark the notice Needs checking. The reference date is retained with its basis. Future course dates can cross into January; printed years take precedence. Full-instruction calendar fields retain their printed-evidence contract.
+
+Exactly three approved model calls, without retries, returned three main notices for `_06.jpg`, two main notices for `_04.jpg`, and a 2026 year inference for the November 28 Saturday seminar, with no missing-year warning or retake. The raw detector outputs themselves excluded the strips, before the geometric guard. These checks verify this sample only, not general detection or inference accuracy. Private inputs, outputs and replay evidence stay under `.evaluation/fragment-fix-nov20/`.
+
+Validation: 772 automated tests, eight inbox desktop/mobile cases and six updated preprocessing browser cases passed. Coverage includes two oppositely tilted posters on one board, unchanged board geometry, independent crop correction, worker cancellation/failure, original source hashes, edge slivers in all directions and actual pixel proportions, inferred-year display, confidence filtering, year rollover and printed-year precedence.
+
 ## November 19: local cropping and straightening before model requests
 
 Detector and overview uploads now receive conservative local preprocessing. A bounded 768px preview is analyzed in a background worker. A complete dominant light page on a uniform surround can be cropped and rectified from four corners, with padding and rejection of clipped boundaries or outside captions. Multiple consistent long edges can justify mild roll correction; ambiguous geometry keeps the existing view. Only clearly empty borders may be trimmed. Canvas resampling does not reconstruct text. Detector coordinates are inverted back to upright original pixels before crop extraction. Original files, saved-source behavior, manual editing, request limits and model prompts remain unchanged. No dependency, service or automatic model request was added. Worker cancellation terminates processing; unavailable local processing retains the original framing.

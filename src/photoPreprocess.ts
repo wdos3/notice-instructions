@@ -1,14 +1,9 @@
 import type { PosterBounds } from '../shared/posters';
 import { findPageOutline } from './pageOutline';
-import {
-  invertPerspective,
-  type PageCorners,
-  type PerspectiveTransform,
-} from './perspective';
+import type { PageCorners } from './perspective';
 
 export const EDGE_ANALYSIS_SIZE = 768;
 export type AffineTransform = [number, number, number, number, number, number];
-export type PhotoTransform = AffineTransform | PerspectiveTransform;
 export type PhotoPreprocessing = {
   applied: boolean;
   crop: PosterBounds;
@@ -264,59 +259,5 @@ export function preprocessingGeometry(
     outputWidth / 2 - scale * (cosine * cx - sine * cy),
     outputHeight / 2 - scale * (sine * cx + cosine * cy),
   ];
-  const normalized: AffineTransform = [
-    (pixels[0] * width) / outputWidth,
-    (pixels[1] * width) / outputHeight,
-    (pixels[2] * height) / outputWidth,
-    (pixels[3] * height) / outputHeight,
-    pixels[4] / outputWidth,
-    pixels[5] / outputHeight,
-  ];
-  return { width: outputWidth, height: outputHeight, pixels, normalized };
-}
-
-/** Detector bounds belong to the upload; crops must still use original upright pixels. */
-export function boundsToOriginal(
-  bounds: PosterBounds,
-  transform: PhotoTransform,
-): PosterBounds {
-  const inverse = invertPerspective(
-    transform.length === 6
-      ? [
-          transform[0],
-          transform[2],
-          transform[4],
-          transform[1],
-          transform[3],
-          transform[5],
-          0,
-          0,
-          1,
-        ]
-      : transform,
-  );
-  const corners = [
-    [bounds.left, bounds.top],
-    [bounds.right, bounds.top],
-    [bounds.right, bounds.bottom],
-    [bounds.left, bounds.bottom],
-  ].map(([x, y]) => {
-    const denominator = inverse[6] * x + inverse[7] * y + inverse[8];
-    if (Math.abs(denominator) < 1e-10)
-      throw new Error('Invalid photo transform.');
-    return {
-      x: (inverse[0] * x + inverse[1] * y + inverse[2]) / denominator,
-      y: (inverse[3] * x + inverse[4] * y + inverse[5]) / denominator,
-    };
-  });
-  const clamp = (value: number) => Math.max(0, Math.min(1, value));
-  const result = {
-    left: clamp(Math.min(...corners.map((p) => p.x))),
-    top: clamp(Math.min(...corners.map((p) => p.y))),
-    right: clamp(Math.max(...corners.map((p) => p.x))),
-    bottom: clamp(Math.max(...corners.map((p) => p.y))),
-  };
-  if (result.right <= result.left || result.bottom <= result.top)
-    throw new Error('A detected poster lies outside the source photo.');
-  return result;
+  return { width: outputWidth, height: outputHeight, pixels };
 }

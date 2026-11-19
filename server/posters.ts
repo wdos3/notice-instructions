@@ -70,7 +70,7 @@ export function createPosterDetector(
     signal.throwIfAborted();
     const started = performance.now();
     const prompt = await loadPosterInstructions();
-    const bytes = await sharp(image.bytes, {
+    const prepared = await sharp(image.bytes, {
       limitInputPixels: config.maxImagePixels,
     })
       .rotate()
@@ -82,7 +82,8 @@ export function createPosterDetector(
       })
       .flatten({ background: '#fff' })
       .jpeg({ quality: 90 })
-      .toBuffer();
+      .toBuffer({ resolveWithObject: true });
+    const bytes = prepared.data;
     signal.throwIfAborted();
     let response;
     try {
@@ -135,7 +136,7 @@ export function createPosterDetector(
       );
     let scene;
     try {
-      scene = normalizePosterScene(response.output_parsed);
+      scene = normalizePosterScene(response.output_parsed, prepared.info);
     } catch (cause) {
       throw new AppError(
         'MALFORMED_RESPONSE',
