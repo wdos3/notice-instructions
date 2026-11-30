@@ -15,52 +15,105 @@ function trigrams(text: string) {
   );
 }
 
-function similarity(left: Set<string>, right: Set<string>) {
-  const common = [...left].filter((value) => right.has(value)).length;
-  return common / (left.size + right.size - common || 1);
+function sharedTrigrams(left: Set<string>, right: Set<string>) {
+  return [...left].filter((value) => right.has(value)).length;
+}
+
+function capturedNumbers(text: string, pattern: RegExp) {
+  return new Set([...text.matchAll(pattern)].map((match) => Number(match[1])));
+}
+
+function conflictingNumbers(left: Set<number>, right: Set<number>) {
+  return (
+    left.size > 0 && right.size > 0 && ![...left].some((n) => right.has(n))
+  );
 }
 
 function fingerprint(overview: Overview) {
-  const quotes = [
-    ...new Set(
-      overview.points
-        .map((point) => normalized(point.source_quote))
-        .filter((text) => text.length > 3),
-    ),
-  ].sort();
-  const body = quotes.join('|');
-  const title = normalized(overview.title);
+  const points = overview.points
+    .map((point) => ({ ...point, quote: normalized(point.source_quote) }))
+    .filter((point) => point.quote.length > 3);
+  const quotes = [...new Set(points.map(({ quote }) => quote))].sort();
+  const context = points.filter((point) => point.section === 'context');
+  const contextText = context
+    .map((point) => point.source_quote)
+    .join('\n')
+    .normalize('NFKC');
+  const cohortText = points
+    .filter(
+      (point) => point.section === 'context' || point.section === 'deadlines',
+    )
+    .map((point) => point.source_quote)
+    .join('\n')
+    .normalize('NFKC');
   return {
-    title,
-    body,
+    body: quotes.join('|'),
     details: overview.points
       .filter((point) => point.section !== 'context')
       .map((point) => normalized(point.text))
       .sort()
       .join('|'),
-    quotes: quotes.length,
-    grams: trigrams(body),
-    titleGrams: trigrams(title),
-    numbers: (title.match(/\d+/gu) ?? []).sort().join(','),
+    quotes,
+    context: context.map(({ quote }) => ({ quote, grams: trigrams(quote) })),
+    keyQuotes: points
+      .filter(
+        (point) => point.section !== 'context' && point.section !== 'warnings',
+      )
+      .map(({ quote }) => quote)
+      .filter((quote) => quote.length >= 8),
+    // Keep quote boundaries out of the similarity score. The same line can
+    // be attached to a different field or included in a longer excerpt.
+    grams: new Set(quotes.flatMap((quote) => [...trigrams(quote)])),
+    years: capturedNumbers(
+      contextText,
+      /\b((?:19|20)\d{2})\b(?!\s*(?:[./-]\s*\d|년\s*\d{1,2}\s*월))/gu,
+    ),
+    cohorts: capturedNumbers(
+      cohortText,
+      /\b(\d{1,3})\s*기(?=$|[^\p{L}\p{N}]|모집)/gu,
+    ),
   };
 }
 
-function related(
-  left: ReturnType<typeof fingerprint>,
-  right: ReturnType<typeof fingerprint>,
-) {
+type Fingerprint = ReturnType<typeof fingerprint>;
+
+function related(left: Fingerprint, right: Fingerprint) {
   if (
-    left.numbers !== right.numbers ||
+    conflictingNumbers(left.years, right.years) ||
+    conflictingNumbers(left.cohorts, right.cohorts) ||
     Math.min(left.body.length, right.body.length) < 32 ||
-    (Math.min(left.quotes, right.quotes) < 2 &&
+    (Math.min(left.quotes.length, right.quotes.length) < 2 &&
       Math.min(left.body.length, right.body.length) < 80)
   )
     return false;
   if (left.body === right.body) return true;
-  const content = similarity(left.grams, right.grams);
-  return left.title === right.title
-    ? content >= 0.78
-    : similarity(left.titleGrams, right.titleGrams) >= 0.9 && content >= 0.9;
+
+  const shared = sharedTrigrams(left.grams, right.grams);
+  // Require strong coverage of the shorter reading as well as overall overlap,
+  // so that a short block of boilerplate does not match a much longer notice.
+  if (
+    shared < 0.88 * Math.min(left.grams.size, right.grams.size) ||
+    shared < 0.7 * (left.grams.size + right.grams.size - shared)
+  )
+    return false;
+
+  const sameContext = left.context.some((a) =>
+    right.context.some(
+      (b) =>
+        a.quote === b.quote ||
+        sharedTrigrams(a.grams, b.grams) >=
+          Math.max(8, 0.45 * Math.min(a.grams.size, b.grams.size)),
+    ),
+  );
+  return (
+    sameContext &&
+    (left.keyQuotes.some((key) =>
+      right.quotes.some((quote) => quote.includes(key)),
+    ) ||
+      right.keyQuotes.some((key) =>
+        left.quotes.some((quote) => quote.includes(key)),
+      ))
+  );
 }
 
 /** Presentation groups only: never merge facts, priority decisions or source records. */
@@ -70,7 +123,7 @@ export function groupSimilarNotices<T>(
 ) {
   const groups: Array<{
     members: T[];
-    fingerprints: ReturnType<typeof fingerprint>[];
+    fingerprints: Fingerprint[];
   }> = [];
   for (const item of items) {
     const identity = fingerprint(overview(item));
