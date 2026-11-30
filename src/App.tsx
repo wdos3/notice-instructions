@@ -8,6 +8,7 @@ import {
   LoaderCircle,
   Route,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
@@ -70,6 +71,11 @@ function ErrorNotice({
 export default function App() {
   const appearance = useAppearance();
   const personal = useUserProfile();
+  const prioritiesSet =
+    personal.profile.goals.length > 0 ||
+    Object.values(personal.profile.categories).some(
+      (value) => value !== 'unset',
+    );
   const [openProfile, setOpenProfile] = useState(false);
   const editProfile = () => {
     setOpenProfile(true);
@@ -422,6 +428,29 @@ export default function App() {
                 <br />
                 <em>in a notice.</em>
               </h1>
+              <section className="home-priorities" aria-label="Your priorities">
+                <SlidersHorizontal size={22} aria-hidden="true" />
+                <div>
+                  <h2>
+                    {prioritiesSet
+                      ? 'Your priorities are ready'
+                      : 'What matters to you?'}
+                  </h2>
+                  <p>
+                    {prioritiesSet
+                      ? 'Notices are ranked using your interests and goals.'
+                      : 'Choose interests and goals to personalize which notices appear first. You can skip this.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={editProfile}
+                >
+                  {prioritiesSet ? 'Edit priorities' : 'Set up priorities'}
+                  <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </section>
             </section>
           )}
           <NoticeInbox

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Camera,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ComparisonResult, PublicConfig } from '../../shared/schema';
 import { classifyOverview } from '../../shared/overview';
+import { groupSimilarNotices } from '../../shared/noticeGroups';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
 import { classifyNotice, type PriorityLevel } from '../../shared/priority';
 import {
@@ -22,6 +23,7 @@ import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
 import { NoticePhotoPreview } from './NoticePhotoPreview';
+import { NoticeBundle } from './NoticeBundle';
 
 const weights: Record<PriorityLevel, number> = {
   important: 0,
@@ -237,9 +239,13 @@ export function NoticeInbox({
     </div>
   );
 
-  const card = ({ entry, decision, needsCheck }: (typeof ranked)[number]) => (
+  const card = (
+    { entry, decision, needsCheck }: (typeof ranked)[number],
+    relatedNotices?: ReactNode,
+    key = entry.id,
+  ) => (
     <NoticeOverviewCard
-      key={entry.id}
+      key={key}
       entry={entry}
       decision={decision}
       needsCheck={needsCheck}
@@ -250,8 +256,40 @@ export function NoticeInbox({
       onPreview={() => setPreviewing(entry.id)}
       onCancel={cancelDetails}
       retakeControls={entry.retakeReason ? retakeActions(entry) : null}
+      relatedNotices={relatedNotices}
     />
   );
+  const groupedCards = (items: typeof ranked) =>
+    groupSimilarNotices(items, (item) => item.entry.overview!.overview).map(
+      (group) => {
+        if (group.members.length === 1) return card(group.members[0]);
+        const representative = [...group.members].sort(
+          (a, b) =>
+            weights[a.decision.level] - weights[b.decision.level] ||
+            Number(Boolean(a.entry.retakeReason)) -
+              Number(Boolean(b.entry.retakeReason)) ||
+            Number(a.needsCheck) - Number(b.needsCheck) ||
+            b.entry.overview!.overview.points.length -
+              a.entry.overview!.overview.points.length,
+        )[0];
+        const retakes = group.members.filter(
+          (member) => member.entry.retakeReason,
+        ).length;
+        return card(
+          {
+            ...representative,
+            needsCheck: group.members.some((member) => member.needsCheck),
+          },
+          <NoticeBundle
+            count={group.members.length}
+            retakes={retakes}
+            readingsDiffer={group.readingsDiffer}
+            renderVersions={() => group.members.map((member) => card(member))}
+          />,
+          group.members[0].entry.id,
+        );
+      },
+    );
   return (
     <section
       className="notice-inbox"
@@ -596,9 +634,9 @@ export function NoticeInbox({
             onPointerDown={freezeOrder}
             onFocus={freezeOrder}
           >
-            {filtered
-              .filter((item) => item.decision.level !== 'skippable')
-              .map(card)}
+            {groupedCards(
+              filtered.filter((item) => item.decision.level !== 'skippable'),
+            )}
           </div>
           {skipped.length > 0 && (
             <details
@@ -613,7 +651,7 @@ export function NoticeInbox({
                   ? ' · Reading warnings available'
                   : ''}
               </summary>
-              {skipped.map(card)}
+              {groupedCards(skipped)}
             </details>
           )}
         </div>

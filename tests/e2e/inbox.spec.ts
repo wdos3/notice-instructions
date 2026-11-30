@@ -352,8 +352,9 @@ test('one board produces separate original-resolution crops and a targeted retak
   });
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
   await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
+  await page.locator('.inbox-related > summary').click();
   await expect(
-    page.locator('article[aria-label="Replacement poster"]'),
+    page.locator('.inbox-related article[aria-label="Replacement poster"]'),
   ).toBeVisible();
   expect(detections).toBe(1);
   expect(uploaded).toHaveLength(3);
@@ -479,6 +480,9 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   expect(details).toBe(0);
   await page.getByRole('button', { name: 'Read 3 notices' }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
+  const bundle = page.locator('.inbox-related > summary');
+  await expect(bundle).toContainText('1 photo needs checking');
+  await bundle.click();
   const partial = page.getByRole('article', {
     name: 'Unclear research notice',
     exact: true,
@@ -491,6 +495,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await expect(
     partial.getByRole('button', { name: 'View details', exact: true }),
   ).toBeEnabled();
+  await bundle.click();
   await expect(page.getByText(/New photo needed/)).toHaveCount(0);
   expect(maximum).toBeLessThanOrEqual(2);
   expect(overviews).toBe(4);
@@ -501,7 +506,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   );
   await expect(
     page.locator('.inbox-important .inbox-facts button'),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
   await expect(page.locator('.inbox-potential .inbox-facts')).toHaveCount(1);
   await expect(page.locator('.inbox-skippable .inbox-facts')).toHaveCount(0);
   await expect(page.locator('.inbox-skipped')).not.toHaveAttribute('open');
@@ -539,7 +544,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await page
     .getByRole('combobox', { name: 'Show', exact: true })
     .selectOption('important');
-  await expect(page.locator('.inbox-list > article')).toHaveCount(2);
+  await expect(page.locator('.inbox-list > article')).toHaveCount(1);
   await page
     .locator('article[aria-label="Student research recruitment"]')
     .getByRole('button', { name: 'View details', exact: true })

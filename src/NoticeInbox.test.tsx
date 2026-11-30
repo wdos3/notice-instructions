@@ -64,6 +64,15 @@ async function add(names: string[]) {
     ),
   );
 }
+async function expandBundle(count: number) {
+  const summary = screen.getByText(`${count} similar posters`, { exact: true });
+  fireEvent.click(summary);
+  const group = summary.closest('details')!;
+  await waitFor(() =>
+    expect(within(group).getAllByRole('article')).toHaveLength(count),
+  );
+  return group;
+}
 beforeEach(() => {
   installBrowserFileAPIs();
   vi.stubGlobal(
@@ -98,6 +107,58 @@ afterEach(() => {
 });
 
 describe('multiple-notice inbox', () => {
+  it('bundles duplicate important notices while retaining every source and independent full reading', async () => {
+    const p = props();
+    p.profile.categories.research = 'priority';
+    render(<NoticeInbox {...p} />);
+    await add(['first.png', 'second.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read 2 notices' }));
+    await screen.findByText('2 of 2 overviews ready');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(
+      within(screen.getByRole('article')).getAllByText('Important', {
+        exact: true,
+      }),
+    ).toHaveLength(1);
+    const group = await expandBundle(2);
+    expect(analyzeImage).not.toHaveBeenCalled();
+    const sources = within(group).getAllByRole('article');
+    fireEvent.click(
+      within(sources[0]).getByRole('button', { name: 'View details' }),
+    );
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledOnce());
+    fireEvent.click(
+      within(sources[1]).getByRole('button', { name: 'View details' }),
+    );
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledTimes(2));
+    expect(p.onOpen.mock.calls[0][0].id).not.toBe(p.onOpen.mock.calls[1][0].id);
+    expect(readOverview).toHaveBeenCalledTimes(2);
+  });
+  it('marks differing dates in a related group without combining either reading', async () => {
+    vi.mocked(readOverview).mockImplementation(async (source) => {
+      const overview = overviewFixture();
+      if (source.name.startsWith('updated')) {
+        overview.points[1] = {
+          section: 'deadlines',
+          text: 'Apply September 1–21',
+          source_quote: '신청 9월 1일~21일',
+        };
+      }
+      return { overview, timing_ms: 1 };
+    });
+    render(<NoticeInbox {...props()} />);
+    await add(['original.png', 'updated.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read 2 notices' }));
+    await screen.findByText('2 of 2 overviews ready');
+    expect(screen.getByText('Readings differ · compare')).toBeVisible();
+    const group = await expandBundle(2);
+    const cards = within(group).getAllByRole('article');
+    for (const card of cards)
+      fireEvent.click(within(card).getByText('Source & checks'));
+    expect(within(cards[0]).getByText('신청 9월 1일~20일')).toBeVisible();
+    expect(within(cards[1]).getByText('신청 9월 1일~21일')).toBeVisible();
+    expect(analyzeImage).not.toHaveBeenCalled();
+  });
   it('shows an inferred year beside its quoted date without making it a reading conflict', async () => {
     const overview = overviewFixture();
     overview.audience = null;
@@ -317,7 +378,7 @@ describe('multiple-notice inbox', () => {
     await screen.findByText('2 of 2 overviews ready');
     expect(detectPosters).toHaveBeenCalledTimes(3);
     expect(readOverview).toHaveBeenCalledTimes(2);
-    expect(screen.getAllByRole('article')).toHaveLength(2);
+    await expandBundle(2);
   });
   it('limits original photos to three while allowing multiple independent posters per photo', async () => {
     const scene = posterFixture();
@@ -340,8 +401,10 @@ describe('multiple-notice inbox', () => {
     await screen.findByText('6 of 6 overviews ready');
     expect(detectPosters).toHaveBeenCalledTimes(3);
     expect(readOverview).toHaveBeenCalledTimes(6);
-    expect(screen.getAllByRole('article')).toHaveLength(6);
-    expect(screen.getAllByText(/A clearer photo may help/)).toHaveLength(3);
+    const group = await expandBundle(6);
+    expect(within(group).getAllByText(/A clearer photo may help/)).toHaveLength(
+      3,
+    );
   });
   it('replaces one unreadable poster without detecting again or discarding its readable neighbor', async () => {
     const scene = posterFixture();
@@ -372,7 +435,7 @@ describe('multiple-notice inbox', () => {
     await screen.findByText('2 of 2 overviews ready');
     expect(detectPosters).toHaveBeenCalledOnce();
     expect(readOverview).toHaveBeenCalledTimes(3);
-    expect(screen.getAllByRole('article')).toHaveLength(2);
+    await expandBundle(2);
     expect(
       screen.queryByRole('button', { name: 'Upload replacement poster' }),
     ).not.toBeInTheDocument();

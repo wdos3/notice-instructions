@@ -1671,6 +1671,10 @@ export function InstructionResult({
   const factIdPrefix = useId();
   const reviewId = useId();
   const root = useRef<HTMLDivElement>(null);
+  const summaryBlock = useRef<HTMLElement>(null);
+  const pinnedSummary = useRef<HTMLElement>(null);
+  const pinnedHeight = useRef(0);
+  const [summaryPinned, setSummaryPinned] = useState(false);
   const [source, setSource] = useState<SourceSelection | null>(null);
   const identity = useNoticeFeedbackKey(analysis, Boolean(onFeedback));
   const feedback = identity.key
@@ -1723,7 +1727,11 @@ export function InstructionResult({
       if (parent instanceof HTMLDetailsElement) parent.open = true;
       parent = parent.parentElement;
     }
-    target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    const insideSummary = summaryBlock.current?.contains(target);
+    if (insideSummary) {
+      setSummaryPinned(false);
+      summaryBlock.current?.scrollIntoView?.({ block: 'start' });
+    } else target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     target.setAttribute('tabindex', '-1');
     target.focus({ preventScroll: true });
   }, []);
@@ -1759,6 +1767,70 @@ export function InstructionResult({
           : importantRule === 'stated-change'
             ? 'A consequential change for people affected by this notice.'
             : 'A critical date or action if you take part.';
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const summary = summaryBlock.current?.getBoundingClientRect();
+      const area = root.current?.getBoundingClientRect();
+      setSummaryPinned(
+        Boolean(
+          summary?.height &&
+          area &&
+          summary.bottom <= 8 &&
+          area.bottom > (pinnedHeight.current || 180) + 8,
+        ),
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, []);
+  useEffect(() => {
+    if (!root.current || typeof ResizeObserver === 'undefined') return;
+    const element = root.current;
+    const update = () => {
+      const bounds = element.getBoundingClientRect();
+      if (!bounds.width) {
+        setSummaryPinned(false);
+        return;
+      }
+      element.style.setProperty(
+        '--notice-summary-left',
+        `${Math.max(8, bounds.left)}px`,
+      );
+      element.style.setProperty(
+        '--notice-summary-width',
+        `${Math.min(bounds.width, window.innerWidth - 16)}px`,
+      );
+      const height = pinnedSummary.current?.getBoundingClientRect().height;
+      if (height) {
+        pinnedHeight.current = height;
+        element.style.setProperty(
+          '--notice-summary-offset',
+          `${height + 24}px`,
+        );
+      } else element.style.removeProperty('--notice-summary-offset');
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    if (pinnedSummary.current) observer.observe(pinnedSummary.current);
+    // A centered result can move on resize without changing its own width.
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [summaryPinned]);
   return (
     <SourceContext.Provider value={setSource}>
       <div
@@ -1780,93 +1852,147 @@ export function InstructionResult({
             Sample notice · Made for this demo.
           </div>
         )}
-        <header className="result-heading">
-          <h2 id={`${factIdPrefix}-overview-heading`}>
-            {analysis.document.title_english}
-          </h2>
-        </header>
-        {initialSection && !initialTarget && (
-          <p className="inbox-check" role="status">
-            The overview mentioned {initialSection.replace('_', ' ')}, but the
-            full reading did not confirm a matching detail. Check the original
-            image.
-          </p>
-        )}
-        <div
-          className={`notice-classification importance-${assessment.level}`}
-          role="note"
-          aria-label="Notice importance"
+        <section
+          ref={summaryBlock}
+          className="notice-summary"
+          aria-label="Notice summary"
         >
-          <ImportanceBadge level={assessment.level} />
-          {assessment.needsCheck && (
-            <span className="uncertain-tag">Needs check</span>
+          <header className="result-heading">
+            <h2 id={`${factIdPrefix}-overview-heading`}>
+              {analysis.document.title_english}
+            </h2>
+          </header>
+          {initialSection && !initialTarget && (
+            <p className="inbox-check" role="status">
+              The overview mentioned {initialSection.replace('_', ' ')}, but the
+              full reading did not confirm a matching detail. Check the original
+              image.
+            </p>
           )}
-          <p className="classification-reason">
-            {assessment.personalized ? assessment.explanation : compactReason}
-          </p>
-          {Boolean(assessment.checks?.length) && (
-            <details className="classification-checks">
-              <summary>
-                Checks still needed ({assessment.checks!.length})
-              </summary>
-              <ul>
-                {assessment.checks!.map((check) => (
-                  <li key={check}>{check}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-        {onEditProfile && (
-          <div className="profile-result-status">
-            <span>
-              {profile && hasPreferences(profile)
-                ? 'Profile priorities set'
-                : 'Profile priorities not set'}
-            </span>
-            <button
-              className="text-button"
-              type="button"
-              onClick={onEditProfile}
-            >
-              {profile && hasPreferences(profile)
-                ? 'Edit priorities'
-                : 'Add priorities'}
-            </button>
+          <div
+            className={`notice-classification importance-${assessment.level}`}
+            role="note"
+            aria-label="Notice importance"
+          >
+            <ImportanceBadge level={assessment.level} />
+            {assessment.needsCheck && (
+              <span className="uncertain-tag">Needs check</span>
+            )}
+            <p className="classification-reason">
+              {assessment.personalized ? assessment.explanation : compactReason}
+            </p>
+            {Boolean(assessment.checks?.length) && (
+              <details className="classification-checks">
+                <summary>
+                  Checks still needed ({assessment.checks!.length})
+                </summary>
+                <ul>
+                  {assessment.checks!.map((check) => (
+                    <li key={check}>{check}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
-        )}
-        {showHighlights && (
-          <div className="decision-highlights" aria-label="At a glance">
-            {primaryDate && (
-              <DeadlineCard items={[primaryDate]} factIdPrefix={factIdPrefix} />
-            )}
-            {primaryBenefit && (
-              <BenefitCard
-                items={[primaryBenefit]}
-                factIdPrefix={factIdPrefix}
-              />
-            )}
-            {nextAction && (
-              <a
-                className="next-action"
-                href={`#${factIdPrefix}-action-${nextAction.id}`}
+          {onEditProfile && (
+            <div className="profile-result-status">
+              <span>
+                {profile && hasPreferences(profile)
+                  ? 'Profile priorities set'
+                  : 'Profile priorities not set'}
+              </span>
+              <button
+                className="text-button"
+                type="button"
+                onClick={onEditProfile}
               >
-                <ArrowRight size={22} aria-hidden="true" />
-                <span>
-                  <small>
-                    Next action
-                    {nextAction.participation === 'conditional'
-                      ? ' · conditional'
-                      : nextAction.participation === 'optional'
-                        ? ' · optional'
-                        : ''}
-                  </small>
-                  <strong>{nextAction.title}</strong>
-                  {nextAction.condition && <span>{nextAction.condition}</span>}
-                </span>
-              </a>
+                {profile && hasPreferences(profile)
+                  ? 'Edit priorities'
+                  : 'Add priorities'}
+              </button>
+            </div>
+          )}
+          {showHighlights && (
+            <div className="decision-highlights" aria-label="At a glance">
+              {primaryDate && (
+                <DeadlineCard
+                  items={[primaryDate]}
+                  factIdPrefix={factIdPrefix}
+                />
+              )}
+              {primaryBenefit && (
+                <BenefitCard
+                  items={[primaryBenefit]}
+                  factIdPrefix={factIdPrefix}
+                />
+              )}
+              {nextAction && (
+                <a
+                  className="next-action"
+                  href={`#${factIdPrefix}-action-${nextAction.id}`}
+                >
+                  <ArrowRight size={22} aria-hidden="true" />
+                  <span>
+                    <small>
+                      Next action
+                      {nextAction.participation === 'conditional'
+                        ? ' · conditional'
+                        : nextAction.participation === 'optional'
+                          ? ' · optional'
+                          : ''}
+                    </small>
+                    <strong>{nextAction.title}</strong>
+                    {nextAction.condition && (
+                      <span>{nextAction.condition}</span>
+                    )}
+                  </span>
+                </a>
+              )}
+            </div>
+          )}
+        </section>
+        {summaryPinned && (
+          <section
+            ref={pinnedSummary}
+            className={`pinned-notice-summary importance-${assessment.level}`}
+            aria-label="Pinned notice summary"
+          >
+            <p className="pinned-summary-title">
+              {analysis.document.title_english}
+            </p>
+            <ImportanceBadge level={assessment.level} />
+            {assessment.needsCheck && (
+              <span className="uncertain-tag">Needs check</span>
             )}
-          </div>
+            {showHighlights && (
+              <ul className="pinned-summary-facts" aria-label="Summary facts">
+                {primaryDate && (
+                  <li>
+                    <span className="summary-fact">
+                      <CalendarDays size={17} aria-hidden="true" />
+                      <span>{primaryDate.display_text}</span>
+                    </span>
+                  </li>
+                )}
+                {primaryBenefit && (
+                  <li>
+                    <span className="summary-fact">
+                      <Wallet size={17} aria-hidden="true" />
+                      <span>{primaryBenefit.text}</span>
+                    </span>
+                  </li>
+                )}
+                {nextAction && (
+                  <li>
+                    <a href={`#${factIdPrefix}-action-${nextAction.id}`}>
+                      <ArrowRight size={17} aria-hidden="true" />
+                      <span>Next: {nextAction.title}</span>
+                    </a>
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
         )}
         {analysis.warnings.length > 0 && (
           <DetailSection

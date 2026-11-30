@@ -15,6 +15,7 @@ import { overviewFixture } from '../tests/overviewFixture';
 import { posterFixture } from '../tests/posterFixture';
 import { demos } from '../shared/fixtures';
 import type { PublicConfig } from '../shared/schema';
+import { blankProfile } from '../shared/profile';
 import {
   saveInstruction,
   listSavedInstructionPage,
@@ -160,6 +161,46 @@ afterEach(() => {
 });
 
 describe('notice upload and processing', () => {
+  it('still invites priority setup when only a study level has been provided', () => {
+    localStorage.setItem(
+      'visnotice-profile-v1',
+      JSON.stringify({
+        version: 1,
+        profile: { ...blankProfile(), study_level: 'undergraduate' },
+        feedback: [],
+      }),
+    );
+    render(<App />);
+    expect(
+      screen.getByRole('button', { name: 'Set up priorities' }),
+    ).toBeVisible();
+  });
+  it('offers first-time priority setup without blocking uploads and reflects saved interests on return', async () => {
+    render(<App />);
+    const setup = screen.getByRole('button', { name: 'Set up priorities' });
+    expect(setup).toBeVisible();
+    expect(screen.getByText(/You can skip this/)).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Upload Image' }),
+      ).toBeEnabled(),
+    );
+    fireEvent.click(setup);
+    expect(screen.getByLabelText('Research opportunities')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Research opportunities'), {
+      target: { value: 'priority' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Your priorities are ready')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Set up priorities' }),
+    ).not.toBeInTheDocument();
+    expect(
+      JSON.parse(localStorage.getItem('visnotice-profile-v1')!).profile
+        .categories.research,
+    ).toBe('priority');
+    expect(screen.getByRole('button', { name: 'Upload Image' })).toBeEnabled();
+  });
   it('enables and processes uploads while optional examples are still pending', async () => {
     const respond = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url, init) =>

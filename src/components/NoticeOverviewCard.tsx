@@ -84,6 +84,7 @@ export function NoticeOverviewCard({
   onPreview,
   onCancel,
   retakeControls,
+  relatedNotices,
 }: {
   entry: InboxEntry;
   decision: PriorityDecision;
@@ -95,6 +96,7 @@ export function NoticeOverviewCard({
   onPreview: () => void;
   onCancel: () => void;
   retakeControls: ReactNode;
+  relatedNotices?: ReactNode;
 }) {
   const overview = entry.overview!.overview;
   const candidates = readableOverviewPoints(overview);
@@ -242,6 +244,7 @@ export function NoticeOverviewCard({
         </ul>
       )}
       {entry.retakeReason && retakeControls}
+      {relatedNotices}
       <div className="inbox-card-footer">
         <p className="inbox-priority-note">
           {priorityNote(decision, overview)}

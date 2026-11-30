@@ -35,6 +35,129 @@
 .notice-inbox[hidden] {
   display: none;
 }
+.home-priorities {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.8rem;
+  padding: 1rem;
+  margin-top: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+}
+.home-priorities > svg {
+  color: var(--teal);
+  margin-top: 0.2rem;
+}
+.home-priorities > div {
+  min-width: 0;
+}
+.home-priorities h2 {
+  font-size: 1rem;
+}
+.home-priorities p {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+@media (max-width: 600px) {
+  .home-priorities {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+  .home-priorities button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+.notice-summary {
+  min-width: 0;
+}
+.pinned-notice-summary {
+  position: fixed;
+  top: 8px;
+  left: var(--notice-summary-left, 1rem);
+  width: var(--notice-summary-width, calc(100% - 2rem));
+  z-index: 5;
+  box-sizing: border-box;
+  max-height: 40dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+}
+.pinned-summary-title {
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.pinned-summary-facts {
+  display: grid;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.45rem 0 0;
+}
+.pinned-summary-facts a,
+.pinned-summary-facts .summary-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.pinned-summary-facts svg {
+  margin-top: 0.1rem;
+}
+.inbox-related {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+.inbox-related > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  color: var(--teal);
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 600;
+}
+.inbox-related > summary > span {
+  flex-basis: 100%;
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--muted);
+}
+.inbox-related > p {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.35rem 0 0.75rem;
+}
+.inbox-related .inbox-card {
+  padding: 0.65rem;
+}
+.related-chevron {
+  margin-left: auto;
+}
+.inbox-related[open] > summary > .related-chevron {
+  transform: rotate(180deg);
+}
+.instruction-result [id],
+.instruction-result .notice-details [id],
+.instruction-result .decision-highlights [id] {
+  scroll-margin-top: var(--notice-summary-offset, calc(40dvh + 24px));
+}
+@media print {
+  .pinned-notice-summary {
+    display: none;
+  }
+}
 .drop-zone.inbox-add-more {
   padding: 1rem;
 }
