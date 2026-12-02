@@ -22,6 +22,7 @@ import type { OverviewResult } from '../shared/overview';
 vi.mock('./imageUpload', async (original) => ({
   ...(await original<typeof import('./imageUpload')>()),
   createImagePreview: vi.fn(async (file: File) => file),
+  createSourcePreview: vi.fn(async (file: File) => ({ blob: file })),
   prepareOverviewUpload: vi.fn(async (file: File) => file),
   cropPoster: vi.fn(
     async (file: File, _bounds: unknown, index: number) =>

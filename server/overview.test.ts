@@ -9,6 +9,7 @@ import { overviewFixture } from '../tests/overviewFixture';
 import type { ProviderRequest } from './analyzer';
 import { AppError } from './errors';
 import { demos } from '../shared/fixtures';
+import type { Overview } from '../shared/overview';
 
 const config = loadConfig({
   OPENAI_API_KEY: 'fake-key',
@@ -31,6 +32,7 @@ const response = () => ({
   service_tier: 'default',
   output_parsed: {
     ...overviewFixture(),
+    grouping_identity: null as Overview['grouping_identity'],
     compact_facts: [],
     inferences: [],
     retake_reason: null,
@@ -38,6 +40,29 @@ const response = () => ({
   usage: { input_tokens: 1000, output_tokens: 300 },
 });
 describe('small independent overview reader', () => {
+  it('passes through the printed grouping identity separately from the display and ranking facts', async () => {
+    const value = response();
+    const identity = {
+      headline: '네오플 채용연계형 인턴',
+      organizer: '네오플',
+      edition: '2027',
+      role: '게임기획',
+      application_window: '11.16(월)-30(월) 오전 11시',
+      event_schedule: null,
+      location: '제주/서울',
+    };
+    value.output_parsed.grouping_identity = identity;
+    const parse = vi.fn().mockResolvedValue(value);
+    const { result } = await createOverviewReader(config, { parse })(
+      await image(),
+      new AbortController().signal,
+    );
+    expect(result.overview.grouping_identity).toEqual(identity);
+    expect(result.overview.points).toEqual(overviewFixture().points);
+    expect(result.overview.topics).toEqual(overviewFixture().topics);
+    expect(parse).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { year: 2026, quote: '11월 28일 (토) 오후 3시', point: 1, keep: true },
     { year: 2027, quote: '1월 11일 ~ 1월 15일', point: 1, keep: true },
@@ -66,6 +91,7 @@ describe('small independent overview reader', () => {
           ...response(),
           output_parsed: {
             ...overview,
+            grouping_identity: null,
             compact_facts: [],
             inferences: [
               {
@@ -216,10 +242,13 @@ describe('small independent overview reader', () => {
     const sent = parse.mock.calls[0][0] as ProviderRequest;
     expect(sent.model).toBe('quick-model');
     expect(sent.reasoning).toEqual({ effort: 'minimal' });
-    expect(sent.max_output_tokens).toBe(1600);
+    expect(sent.max_output_tokens).toBe(config.overview.maxOutputTokens);
     expect(sent.store).toBe(false);
     expect(sent.input[1].content).toHaveLength(2);
     expect(sent.input[0].content.length).toBeLessThan(10000);
+    expect(JSON.stringify(sent.text.format.schema)).toContain(
+      'grouping_identity',
+    );
     expect(JSON.stringify(sent.text.format.schema)).not.toContain(
       'action_groups',
     );
@@ -232,6 +261,7 @@ describe('small independent overview reader', () => {
     expect(result.result.overview).toEqual({
       ...overviewFixture(),
       compact_facts: [],
+      grouping_identity: null,
     });
   });
   it.each(['malformed', 'incomplete', 'unsupported', 'unreadable'])(

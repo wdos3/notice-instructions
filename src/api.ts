@@ -1,9 +1,5 @@
 import { type ZodType } from 'zod';
-import {
-  prepareImageUpload,
-  prepareOverviewUpload,
-  preparePosterUpload,
-} from './imageUpload';
+import { prepareImageUpload, preparePosterUpload } from './imageUpload';
 import {
   normalizePosterScene,
   posterSceneResultSchema,
@@ -140,7 +136,7 @@ export async function analyzeImage(
 }
 export async function readOverview(file: File, signal: AbortSignal) {
   const body = new FormData();
-  body.append('image', await prepareOverviewUpload(file, signal));
+  body.append('image', file);
   const result = await request('/api/overview', overviewResultSchema, {
     method: 'POST',
     body,

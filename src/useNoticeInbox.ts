@@ -12,7 +12,14 @@ import {
   readOverview,
   RequestError,
 } from './api';
-import { createImagePreview, cropPoster } from './imageUpload';
+import {
+  createImagePreview,
+  createSourcePreview,
+  cropPoster,
+  prepareOverviewUpload,
+} from './imageUpload';
+import type { PhotoSignature } from './duplicatePhotos';
+import type { createPosterOcr } from './posterOcr';
 import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
 import { noticeFeedbackKey } from './profile';
 
@@ -23,6 +30,7 @@ export type InboxEntry = {
   url: string;
   hash: string;
   thumbnailUrl: string;
+  photoSignature?: PhotoSignature;
   adjusted?: { file: File; url: string };
   sourceId?: string;
   label?: string;
@@ -38,6 +46,7 @@ export type InboxEntry = {
     | 'detected'
     | 'retake';
   overview?: OverviewResult;
+  ocrText?: string;
   result?: AnalysisResult;
   error?: string;
   feedbackKey?: string;
@@ -79,8 +88,8 @@ async function prepareSource(original: File, maxBytes: number) {
   const hash = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
-  const thumbnail = await createImagePreview(file);
-  return { file, hash, thumbnail };
+  const { blob: thumbnail, photoSignature } = await createSourcePreview(file);
+  return { file, hash, thumbnail, photoSignature };
 }
 export type OpenInboxNotice = {
   id: string;
@@ -121,6 +130,7 @@ export function useNoticeInbox({
     new Map<string, { controller: AbortController; promise: Promise<void> }>(),
   );
   const detail = useRef<AbortController | null>(null);
+  const ocr = useRef<ReturnType<typeof createPosterOcr> | undefined>(undefined);
   const listScroll = useRef(0);
   const activeRef = useRef(active);
   useEffect(() => {
@@ -147,6 +157,8 @@ export function useNoticeInbox({
       mounted.current = false;
       for (const job of activeJobs.values()) job.controller.abort();
       detail.current?.abort();
+      ocr.current?.dispose();
+      ocr.current = undefined;
       for (const entry of current.current) releaseEntry(entry);
     };
   }, []);
@@ -174,13 +186,35 @@ export function useNoticeInbox({
       const controller = new AbortController();
       const promise = (async () => {
         if (entry.sourceId) {
-          const result = await readOverview(
+          const file = await prepareOverviewUpload(
             entry.adjusted?.file ?? entry.file,
             controller.signal,
           );
+          const readText = async () => {
+            if (
+              typeof Worker === 'undefined' ||
+              typeof WebAssembly === 'undefined'
+            )
+              return undefined;
+            try {
+              const { createPosterOcr } = await import('./posterOcr');
+              if (!mounted.current || controller.signal.aborted)
+                return undefined;
+              ocr.current ??= createPosterOcr();
+              return await ocr.current.read(file, controller.signal);
+            } catch (cause) {
+              console.warn('Local poster OCR could not load.', cause);
+              return undefined;
+            }
+          };
+          const [result, ocrText] = await Promise.all([
+            readOverview(file, controller.signal),
+            readText(),
+          ]);
           if (!controller.signal.aborted && mounted.current)
             patch(entry.id, {
               overview: result,
+              ocrText,
               state: 'ready',
               // A closer reading supersedes detection; older responses may omit this decision.
               retakeReason:
@@ -337,10 +371,8 @@ export function useNoticeInbox({
               );
               break;
             }
-            const { file, hash, thumbnail } = await prepareSource(
-              original,
-              config.max_image_bytes,
-            );
+            const { file, hash, thumbnail, photoSignature } =
+              await prepareSource(original, config.max_image_bytes);
             if (!mounted.current) return;
             if (current.current.some((item) => item.hash === hash)) {
               setError(`${original.name} is already in this collection.`);
@@ -354,6 +386,7 @@ export function useNoticeInbox({
                 url: URL.createObjectURL(file),
                 hash,
                 thumbnailUrl: URL.createObjectURL(thumbnail),
+                photoSignature,
                 state: 'selected',
               },
             ]);
@@ -416,6 +449,9 @@ export function useNoticeInbox({
             hash: prepared.hash,
             url: URL.createObjectURL(prepared.file),
             thumbnailUrl: URL.createObjectURL(prepared.thumbnail),
+            photoSignature: entry.sourceId
+              ? undefined
+              : prepared.photoSignature,
             sourceId: entry.sourceId,
             label: entry.label,
             state: 'queued',

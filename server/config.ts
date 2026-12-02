@@ -177,7 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ),
       maxOutputTokens: positiveInteger(
         env.OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS,
-        1600,
+        2000,
         'OPENAI_OVERVIEW_MAX_OUTPUT_TOKENS',
       ),
     },

@@ -31,6 +31,16 @@ export const compactOverviewFactSchema = z.strictObject({
 });
 const compactOverviewFactsSchema = z.array(compactOverviewFactSchema).max(3);
 const compactFactOrder = { date: 0, time: 1, location: 2 };
+const groupingQuote = z.string().trim().min(1).max(160).nullable();
+const groupingIdentitySchema = z.strictObject({
+  headline: groupingQuote,
+  organizer: groupingQuote,
+  edition: groupingQuote,
+  role: groupingQuote,
+  application_window: groupingQuote,
+  event_schedule: groupingQuote,
+  location: groupingQuote,
+});
 export const overviewSchema = z.strictObject({
   status: z.enum([
     'readable',
@@ -46,6 +56,8 @@ export const overviewSchema = z.strictObject({
       'One dominant source-language code, e.g. ko for Korean with English terms. Never a combined label like ko,en or mixed. Null only if undetectable.',
     ),
   title: z.string().trim().min(1).max(180),
+  // Original-language excerpts used only to identify similar notices.
+  grouping_identity: groupingIdentitySchema.nullable().optional(),
   points: z
     .array(
       z.strictObject({
@@ -107,6 +119,7 @@ export const inferredReadingSchema = z.strictObject({
 });
 // Inferences remain outside confirmed points and cannot supply ranking evidence.
 export const overviewReadingSchema = overviewSchema.extend({
+  grouping_identity: groupingIdentitySchema.nullable(),
   compact_facts: compactOverviewFactsSchema,
   inferences: z
     .array(

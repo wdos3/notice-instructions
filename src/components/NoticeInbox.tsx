@@ -11,6 +11,7 @@ import {
 import type { ComparisonResult, PublicConfig } from '../../shared/schema';
 import { classifyOverview } from '../../shared/overview';
 import { groupSimilarNotices } from '../../shared/noticeGroups';
+import { nearIdenticalPhotos, samePosterRegion } from '../duplicatePhotos';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
 import { classifyNotice, type PriorityLevel } from '../../shared/priority';
 import {
@@ -259,37 +260,63 @@ export function NoticeInbox({
       relatedNotices={relatedNotices}
     />
   );
+  const matchingSources = new Map<string, Set<string>>();
+  for (const [index, source] of sources.entries()) {
+    if (!source.photoSignature || source.adjusted) continue;
+    const matches = new Set<string>();
+    for (const other of sources.slice(index + 1)) {
+      if (
+        other.photoSignature &&
+        !other.adjusted &&
+        nearIdenticalPhotos(source.photoSignature, other.photoSignature)
+      ) {
+        matches.add(other.id);
+      }
+    }
+    if (matches.size) matchingSources.set(source.id, matches);
+  }
+  const sameCapture = (a: InboxEntry, b: InboxEntry) =>
+    !!a.sourceId &&
+    !!b.sourceId &&
+    !!a.bounds &&
+    !!b.bounds &&
+    !a.adjusted &&
+    !b.adjusted &&
+    (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
+      matchingSources.get(b.sourceId)?.has(a.sourceId) === true) &&
+    samePosterRegion(a.bounds, b.bounds);
   const groupedCards = (items: typeof ranked) =>
-    groupSimilarNotices(items, (item) => item.entry.overview!.overview).map(
-      (group) => {
-        if (group.members.length === 1) return card(group.members[0]);
-        const representative = [...group.members].sort(
-          (a, b) =>
-            weights[a.decision.level] - weights[b.decision.level] ||
-            Number(Boolean(a.entry.retakeReason)) -
-              Number(Boolean(b.entry.retakeReason)) ||
-            Number(a.needsCheck) - Number(b.needsCheck) ||
-            b.entry.overview!.overview.points.length -
-              a.entry.overview!.overview.points.length,
-        )[0];
-        const retakes = group.members.filter(
-          (member) => member.entry.retakeReason,
-        ).length;
-        return card(
-          {
-            ...representative,
-            needsCheck: group.members.some((member) => member.needsCheck),
-          },
-          <NoticeBundle
-            count={group.members.length}
-            retakes={retakes}
-            readingsDiffer={group.readingsDiffer}
-            renderVersions={() => group.members.map((member) => card(member))}
-          />,
-          group.members[0].entry.id,
-        );
-      },
-    );
+    groupSimilarNotices(items, (item) => item.entry.overview!.overview, {
+      sameCapture: (a, b) => sameCapture(a.entry, b.entry),
+      ocrText: (item) => item.entry.ocrText,
+    }).map((group) => {
+      if (group.members.length === 1) return card(group.members[0]);
+      const representative = [...group.members].sort(
+        (a, b) =>
+          weights[a.decision.level] - weights[b.decision.level] ||
+          Number(Boolean(a.entry.retakeReason)) -
+            Number(Boolean(b.entry.retakeReason)) ||
+          Number(a.needsCheck) - Number(b.needsCheck) ||
+          b.entry.overview!.overview.points.length -
+            a.entry.overview!.overview.points.length,
+      )[0];
+      const retakes = group.members.filter(
+        (member) => member.entry.retakeReason,
+      ).length;
+      return card(
+        {
+          ...representative,
+          needsCheck: group.members.some((member) => member.needsCheck),
+        },
+        <NoticeBundle
+          count={group.members.length}
+          retakes={retakes}
+          readingsDiffer={group.readingsDiffer}
+          renderVersions={() => group.members.map((member) => card(member))}
+        />,
+        group.members[0].entry.id,
+      );
+    });
   return (
     <section
       className="notice-inbox"

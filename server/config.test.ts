@@ -29,7 +29,7 @@ describe('server configuration', () => {
       model: 'model-a',
       reasoningEffort: 'low',
       timeoutMs: 25000,
-      maxOutputTokens: 1600,
+      maxOutputTokens: 2000,
     });
     expect(
       loadConfig({

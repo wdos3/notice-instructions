@@ -2,7 +2,151 @@ import { describe, expect, it } from 'vitest';
 import { groupSimilarNotices } from './noticeGroups';
 import { overviewFixture } from '../tests/overviewFixture';
 
+const workshopIdentity = {
+  headline: '지역 기록물 보존 실습',
+  organizer: '푸른마을 기록관',
+  edition: '2028 하반기 / 12기',
+  role: null,
+  application_window: '8.5~8.16',
+  event_schedule: '8.24 14:00~16:00',
+  location: '기록관 실습실',
+};
+
 describe('similar poster presentation groups', () => {
+  const workshopText = [
+    '2028 하반기 지역 기록물 보존 실습 12기',
+    '접수 마감 2028년 8월 16일',
+    '훼손된 마을 기록 자료를 안전하게 정리하고 복원하는 방법을 배웁니다',
+    '실습에 필요한 자료는 기록관에서 드립니다',
+    '참가 신청은 푸른마을 기록관 홈페이지에서 가능합니다',
+  ].join('\n');
+
+  it('groups from broad Korean OCR overlap even when the summaries quote different material', () => {
+    const first = { overview: overviewFixture(), text: workshopText };
+    const second = {
+      overview: overviewFixture('event'),
+      text: workshopText
+        .replace('정리하고', '정리하교')
+        .replace('지역 기록물', '지역기록물')
+        .split('\n')
+        .reverse()
+        .join('\n'),
+    };
+    const items = [first, second];
+    expect(groupSimilarNotices(items, (item) => item.overview)).toHaveLength(2);
+    expect(
+      groupSimilarNotices(items, (item) => item.overview, {
+        ocrText: (item) => item.text,
+      }),
+    ).toEqual([{ members: items, readingsDiffer: true }]);
+  });
+
+  it.each([
+    workshopText.replaceAll('2028', '2029'),
+    workshopText.replace('12기', '13기'),
+    workshopText.replace('8월 16일', '8월 19일'),
+    '2028 하반기 지역 기록물 보존 실습 12기',
+  ])('keeps unrelated or conflicting OCR readings separate', (text) => {
+    expect(
+      groupSimilarNotices(
+        [
+          { overview: overviewFixture(), text: workshopText },
+          { overview: overviewFixture('event'), text },
+        ],
+        (item) => item.overview,
+        { ocrText: (item) => item.text },
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('allows an independently confirmed copy of the same photo despite an OCR digit error', () => {
+    const items = [
+      { overview: overviewFixture(), text: workshopText },
+      {
+        overview: overviewFixture('event'),
+        text: workshopText.replace('12기', '13기'),
+      },
+    ];
+    expect(
+      groupSimilarNotices(items, (item) => item.overview, {
+        ocrText: (item) => item.text,
+        sameCapture: () => true,
+      }),
+    ).toEqual([{ members: items, readingsDiffer: true }]);
+  });
+
+  it('uses an agreed printed edition and schedule when a separate photo misreads a digit', () => {
+    const first = overviewFixture();
+    const second = overviewFixture('event');
+    first.grouping_identity = { ...workshopIdentity };
+    second.grouping_identity = { ...workshopIdentity };
+    const items = [
+      { overview: first, text: workshopText },
+      { overview: second, text: workshopText.replace('12기', '13기') },
+    ];
+    const group = () =>
+      groupSimilarNotices(items, (item) => item.overview, {
+        ocrText: (item) => item.text,
+      });
+    expect(group()).toEqual([{ members: items, readingsDiffer: true }]);
+    second.grouping_identity.edition = '2028 하반기 / 13기';
+    expect(group()).toHaveLength(2);
+  });
+
+  it('uses the printed headline and schedule when summaries quote entirely different lines', () => {
+    const first = overviewFixture();
+    first.title = 'Local Archives Preservation Workshop';
+    first.grouping_identity = workshopIdentity;
+    first.points = [
+      {
+        section: 'context',
+        text: 'Learn how to repair damaged community records.',
+        source_quote: '훼손된 마을 기록 자료를 손상 없이 복원하는 방법',
+      },
+    ];
+    const second = structuredClone(first);
+    second.title = 'Community Records Conservation Session';
+    second.grouping_identity!.application_window = '8.5–8.16';
+    second.grouping_identity!.event_schedule = '8.24';
+    second.points = [
+      {
+        section: 'benefits',
+        text: 'The archive provides materials.',
+        source_quote: '실습 재료 무료 제공',
+      },
+    ];
+    expect(groupSimilarNotices([first, second], (value) => value)).toEqual([
+      { members: [first, second], readingsDiffer: true },
+    ]);
+    second.grouping_identity!.event_schedule = '8.24 15:00~17:00';
+    expect(groupSimilarNotices([first, second], (value) => value)).toHaveLength(
+      2,
+    );
+  });
+
+  it.each([
+    { edition: '2029 하반기 / 12기' },
+    { edition: '2028 하반기 / 13기' },
+    { role: '영상자료반' },
+    { organizer: '시립 기록관' },
+  ])(
+    'separates same-title notices with conflicting printed identity %j',
+    (difference) => {
+      const first = overviewFixture();
+      first.grouping_identity = { ...workshopIdentity, role: '종이자료반' };
+      const second = structuredClone(first);
+      Object.assign(second.grouping_identity!, difference);
+      expect(
+        groupSimilarNotices([first, second], (value) => value),
+      ).toHaveLength(2);
+      expect(
+        groupSimilarNotices([first, second], (value) => value, {
+          sameCapture: () => true,
+        }),
+      ).toHaveLength(2);
+    },
+  );
+
   it('groups source-identical readings despite translation and punctuation differences, without mutating them', () => {
     const first = overviewFixture();
     const second = structuredClone(first);

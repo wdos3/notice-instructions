@@ -1,5 +1,13 @@
 import type { Overview } from './overview';
 
+type PrintedIdentity = NonNullable<Overview['grouping_identity']>;
+const sourceYear =
+  /\b((?:19|20)\d{2})\b(?!\s*(?:[./-]\s*\d|년\s*\d{1,2}\s*월))/gu;
+const sourceCohort = /\b(\d{1,3})\s*기(?=$|[^\p{L}\p{N}]|모집)/gu;
+const fullDate =
+  /\b((?:19|20)\d{2})\s*[./년-]\s*(1[0-2]|0?[1-9])\s*[./월-]\s*(3[01]|[12]\d|0?[1-9])(?!\d)/gu;
+const scheduleFields = ['application_window', 'event_schedule'] as const;
+
 function normalized(text: string) {
   return text
     .normalize('NFKC')
@@ -15,7 +23,7 @@ function trigrams(text: string) {
   );
 }
 
-function sharedTrigrams(left: Set<string>, right: Set<string>) {
+function sharedStrings(left: Set<string>, right: Set<string>) {
   return [...left].filter((value) => right.has(value)).length;
 }
 
@@ -29,7 +37,92 @@ function conflictingNumbers(left: Set<number>, right: Set<number>) {
   );
 }
 
-function fingerprint(overview: Overview) {
+function matchesPrintedText(a: string | null, b: string | null) {
+  if (!a || !b) return false;
+  const left = normalized(a);
+  const right = normalized(b);
+  return (
+    !!left &&
+    !!right &&
+    (left === right ||
+      (Math.min(left.length, right.length) >= 4 &&
+        (left.includes(right) || right.includes(left))))
+  );
+}
+
+function conflictingText(a: string | null, b: string | null) {
+  return !!a && !!b && !matchesPrintedText(a, b);
+}
+
+function matchesPrintedSchedule(a: string | null, b: string | null) {
+  if (matchesPrintedText(a, b)) return true;
+  if (!a || !b) return false;
+  const timeStart = /(?:오전|오후)\s*\d{1,2}\s*시|\s\d{1,2}:\d{2}\b/u;
+  const left = a.normalize('NFKC');
+  const right = b.normalize('NFKC');
+  const leftTime = left.search(timeStart);
+  const rightTime = right.search(timeStart);
+  // Compare only the date when exactly one reading includes the hours.
+  if (leftTime < 0 === rightTime < 0) return false;
+  const leftDate = normalized(leftTime < 0 ? left : left.slice(0, leftTime));
+  const rightDate = normalized(
+    rightTime < 0 ? right : right.slice(0, rightTime),
+  );
+  return /\d/u.test(leftDate) && leftDate === rightDate;
+}
+
+function conflictingIdentity(left: PrintedIdentity, right: PrintedIdentity) {
+  if (conflictingText(left.role, right.role)) return true;
+  if (!left.organizer || !right.organizer) return false;
+  // A bilingual name can be quoted in Latin letters or Hangul.
+  const hasHangul = (value: string) => /\p{Script=Hangul}/u.test(value);
+  return (
+    hasHangul(left.organizer) === hasHangul(right.organizer) &&
+    conflictingText(left.organizer, right.organizer)
+  );
+}
+
+function matchesIdentity(left: PrintedIdentity, right: PrintedIdentity) {
+  if (
+    !matchesPrintedText(left.headline, right.headline) ||
+    normalized(left.headline ?? '').length < 6 ||
+    normalized(right.headline ?? '').length < 6
+  )
+    return false;
+  return (
+    scheduleFields.some((field) =>
+      matchesPrintedSchedule(left[field], right[field]),
+    ) ||
+    (matchesPrintedText(left.role, right.role) &&
+      (matchesPrintedText(left.organizer, right.organizer) ||
+        matchesPrintedText(left.location, right.location)))
+  );
+}
+
+function ocrFingerprint(text: string | undefined) {
+  if (!text || (text.match(/\p{Script=Hangul}/gu)?.length ?? 0) < 32)
+    return undefined;
+  const printed = text.normalize('NFKC');
+  const lines = printed.split('\n').map(normalized);
+  return {
+    grams: new Set(lines.flatMap((line) => [...trigrams(line)])),
+    koreanLines: new Set(
+      lines.filter(
+        (line) => line.length >= 12 && /\p{Script=Hangul}/u.test(line),
+      ),
+    ),
+    years: capturedNumbers(printed, sourceYear),
+    cohorts: capturedNumbers(printed, sourceCohort),
+    dates: new Set(
+      [...printed.matchAll(fullDate)].map(
+        ([, year, month, day]) =>
+          Number(year) * 10_000 + Number(month) * 100 + Number(day),
+      ),
+    ),
+  };
+}
+
+function fingerprint(overview: Overview, ocrText?: string) {
   const points = overview.points
     .map((point) => ({ ...point, quote: normalized(point.source_quote) }))
     .filter((point) => point.quote.length > 3);
@@ -46,7 +139,15 @@ function fingerprint(overview: Overview) {
     .map((point) => point.source_quote)
     .join('\n')
     .normalize('NFKC');
+  const identity = overview.grouping_identity ?? null;
+  const edition = [identity?.headline, identity?.edition]
+    .join('\n')
+    .normalize('NFKC');
+  const editionYears = capturedNumbers(edition, sourceYear);
+  const editionCohorts = capturedNumbers(edition, sourceCohort);
   return {
+    ocr: ocrFingerprint(ocrText),
+    identity,
     body: quotes.join('|'),
     details: overview.points
       .filter((point) => point.section !== 'context')
@@ -64,23 +165,74 @@ function fingerprint(overview: Overview) {
     // Keep quote boundaries out of the similarity score. The same line can
     // be attached to a different field or included in a longer excerpt.
     grams: new Set(quotes.flatMap((quote) => [...trigrams(quote)])),
-    years: capturedNumbers(
-      contextText,
-      /\b((?:19|20)\d{2})\b(?!\s*(?:[./-]\s*\d|년\s*\d{1,2}\s*월))/gu,
-    ),
-    cohorts: capturedNumbers(
-      cohortText,
-      /\b(\d{1,3})\s*기(?=$|[^\p{L}\p{N}]|모집)/gu,
-    ),
+    years: editionYears.size
+      ? editionYears
+      : capturedNumbers(contextText, sourceYear),
+    cohorts: editionCohorts.size
+      ? editionCohorts
+      : capturedNumbers(cohortText, sourceCohort),
   };
 }
 
 type Fingerprint = ReturnType<typeof fingerprint>;
 
-function related(left: Fingerprint, right: Fingerprint) {
+function compareOcr(a: Fingerprint['ocr'], b: Fingerprint['ocr']) {
+  if (!a || !b) return 'unconfirmed';
+  if (
+    conflictingNumbers(a.years, b.years) ||
+    conflictingNumbers(a.cohorts, b.cohorts) ||
+    conflictingNumbers(a.dates, b.dates)
+  )
+    return 'conflict';
+
+  const shared = sharedStrings(a.grams, b.grams);
+  if (shared < 45) return 'unconfirmed';
+  const shorter = Math.min(a.grams.size, b.grams.size);
+  const union = a.grams.size + b.grams.size - shared;
+  const broadAgreement = shared >= 0.82 * shorter && shared >= 0.7 * union;
+  // Adjacent print and missed columns can reduce overall overlap.
+  const corroborated =
+    shared >= 0.78 * shorter &&
+    shared >= 0.6 * union &&
+    sharedStrings(a.koreanLines, b.koreanLines) >= 3;
+  return broadAgreement || corroborated ? 'match' : 'unconfirmed';
+}
+
+function related(left: Fingerprint, right: Fingerprint, sameCapture: boolean) {
+  const ocr = compareOcr(left.ocr, right.ocr);
+  if (ocr === 'match') return true;
   if (
     conflictingNumbers(left.years, right.years) ||
-    conflictingNumbers(left.cohorts, right.cohorts) ||
+    conflictingNumbers(left.cohorts, right.cohorts)
+  )
+    return false;
+  const a = left.identity;
+  const b = right.identity;
+  if (a && b) {
+    if (conflictingIdentity(a, b)) return false;
+    const scheduleConflict = scheduleFields.some(
+      (field) =>
+        a[field] && b[field] && !matchesPrintedSchedule(a[field], b[field]),
+    );
+    // A disagreement in OCR digits needs stronger evidence than a shared headline.
+    const confirmedEdition =
+      ocr === 'conflict' &&
+      a.edition &&
+      b.edition &&
+      /\d/u.test(a.edition) &&
+      normalized(a.edition) === normalized(b.edition) &&
+      scheduleFields.some((field) =>
+        matchesPrintedSchedule(a[field], b[field]),
+      );
+    if (
+      !scheduleConflict &&
+      (sameCapture ||
+        ((ocr !== 'conflict' || confirmedEdition) && matchesIdentity(a, b)))
+    )
+      return true;
+  } else if (sameCapture) return true;
+  if (
+    ocr === 'conflict' ||
     Math.min(left.body.length, right.body.length) < 32 ||
     (Math.min(left.quotes.length, right.quotes.length) < 2 &&
       Math.min(left.body.length, right.body.length) < 80)
@@ -88,7 +240,7 @@ function related(left: Fingerprint, right: Fingerprint) {
     return false;
   if (left.body === right.body) return true;
 
-  const shared = sharedTrigrams(left.grams, right.grams);
+  const shared = sharedStrings(left.grams, right.grams);
   // Require strong coverage of the shorter reading as well as overall overlap,
   // so that a short block of boilerplate does not match a much longer notice.
   if (
@@ -101,7 +253,7 @@ function related(left: Fingerprint, right: Fingerprint) {
     right.context.some(
       (b) =>
         a.quote === b.quote ||
-        sharedTrigrams(a.grams, b.grams) >=
+        sharedStrings(a.grams, b.grams) >=
           Math.max(8, 0.45 * Math.min(a.grams.size, b.grams.size)),
     ),
   );
@@ -120,16 +272,26 @@ function related(left: Fingerprint, right: Fingerprint) {
 export function groupSimilarNotices<T>(
   items: readonly T[],
   overview: (item: T) => Overview,
+  evidence: {
+    sameCapture?: (first: T, second: T) => boolean;
+    ocrText?: (item: T) => string | undefined;
+  } = {},
 ) {
   const groups: Array<{
     members: T[];
     fingerprints: Fingerprint[];
   }> = [];
   for (const item of items) {
-    const identity = fingerprint(overview(item));
+    const identity = fingerprint(overview(item), evidence.ocrText?.(item));
     // Pairwise agreement prevents a chain of increasingly different posters merging.
     const group = groups.find((candidate) =>
-      candidate.fingerprints.every((other) => related(identity, other)),
+      candidate.fingerprints.every((other, index) =>
+        related(
+          identity,
+          other,
+          evidence.sameCapture?.(item, candidate.members[index]) ?? false,
+        ),
+      ),
     );
     if (group) {
       group.members.push(item);
