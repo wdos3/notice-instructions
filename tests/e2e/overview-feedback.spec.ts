@@ -215,9 +215,15 @@ test('similar important posters share one card and retain different dates, photo
   await expect(mainCards.locator('.inbox-badge')).toHaveCount(2);
   const group = page.locator('.inbox-related');
   await expect(group.getByText('Readings differ · compare')).toBeVisible();
-  await group.locator(':scope > summary').click();
+  await page
+    .getByRole('region', { name: 'Photo overview' })
+    .getByRole('button', { name: /^Show overview: 2027 Research Internships/ })
+    .nth(2)
+    .click();
   const members = group.getByRole('article');
   await expect(members).toHaveCount(3);
+  await expect(members.nth(2)).toBeFocused();
+  await expect(members.nth(2)).toBeInViewport();
   await expect(
     members.nth(0).getByRole('button', { name: 'Apply September 1–20.' }),
   ).toBeVisible();

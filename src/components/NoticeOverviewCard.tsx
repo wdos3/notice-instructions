@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -16,14 +16,8 @@ import {
   type Overview,
   type OverviewSection,
 } from '../../shared/overview';
-import type { PriorityDecision, PriorityLevel } from '../../shared/priority';
+import { priorityLabels, type PriorityDecision } from '../../shared/priority';
 import type { InboxEntry } from '../useNoticeInbox';
-
-const labels: Record<PriorityLevel, string> = {
-  important: 'Important',
-  potential: 'Potentially important',
-  skippable: 'Can be skipped',
-};
 
 function priorityNote(decision: PriorityDecision, overview: Overview) {
   if (overview.follow_up === 'existing_duty')
@@ -85,6 +79,9 @@ export function NoticeOverviewCard({
   onCancel,
   retakeControls,
   relatedNotices,
+  onRemove,
+  focusRequest,
+  onFocusHandled,
 }: {
   entry: InboxEntry;
   decision: PriorityDecision;
@@ -97,7 +94,26 @@ export function NoticeOverviewCard({
   onCancel: () => void;
   retakeControls: ReactNode;
   relatedNotices?: ReactNode;
+  onRemove: () => void;
+  focusRequest?: { id: string };
+  onFocusHandled: (request: { id: string }) => void;
 }) {
+  const article = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const target = article.current;
+    if (!focusRequest || !target) return;
+    // A card can sit inside both a bundle and the skipped-notices section.
+    for (
+      let parent = target.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'start' });
+    onFocusHandled(focusRequest);
+  }, [focusRequest, onFocusHandled]);
   const overview = entry.overview!.overview;
   const candidates = readableOverviewPoints(overview);
   const summary =
@@ -148,6 +164,8 @@ export function NoticeOverviewCard({
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
   return (
     <article
+      ref={article}
+      tabIndex={-1}
       className={`inbox-card inbox-${decision.level}`}
       data-priority={decision.level}
       aria-label={overview.title}
@@ -160,7 +178,7 @@ export function NoticeOverviewCard({
             ) : (
               <Info size={14} aria-hidden="true" />
             )}
-            {labels[decision.level]}
+            {priorityLabels[decision.level]}
           </span>
           {needsCheck && (
             <span className="inbox-check inbox-check-label">
@@ -321,6 +339,17 @@ export function NoticeOverviewCard({
               </small>
             </blockquote>
           ))}
+          {!relatedNotices && (
+            <button
+              type="button"
+              className="text-button"
+              aria-label={`Remove ${entry.file.name}`}
+              onClick={onRemove}
+              disabled={loading}
+            >
+              Remove poster
+            </button>
+          )}
         </div>
       </details>
       {loading && (

@@ -681,7 +681,9 @@ describe('multiple-notice inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
     await screen.findByText('Needs checking', { selector: 'span' });
     expect(
-      view.container.querySelector('[data-priority="skippable"]'),
+      view.container.querySelector(
+        'article[data-priority="skippable"], .inbox-poster-region[data-priority="skippable"]',
+      ),
     ).toBeNull();
     fireEvent.click(screen.getByText('Source & checks (1)'));
     expect(

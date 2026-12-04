@@ -121,6 +121,21 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   expect(modelCalls).toBe(0);
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  const photoOverview = page.getByRole('region', { name: 'Photo overview' });
+  const safetyRegion = photoOverview.getByRole('button', {
+    name: `Show overview: ${safety.title} (Important)`,
+    exact: true,
+  });
+  await expect(photoOverview.getByRole('img')).toHaveCount(1);
+  await expect(safetyRegion).toHaveAttribute('data-priority', 'important');
+  await safetyRegion.focus();
+  await safetyRegion.press('Enter');
+  const safetyCard = page.getByRole('article', {
+    name: safety.title,
+    exact: true,
+  });
+  await expect(safetyCard).toBeFocused();
+  await expect(safetyCard).toBeInViewport();
   await expect(page.getByText(/New photo needed/)).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Retake poster', exact: true }),
@@ -352,10 +367,26 @@ test('one board produces separate original-resolution crops and a targeted retak
   });
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
   await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
-  await page.locator('.inbox-related > summary').click();
-  await expect(
-    page.locator('.inbox-related article[aria-label="Replacement poster"]'),
-  ).toBeVisible();
+  const replacementRegion = page.getByRole('button', {
+    name: /^Show overview: Replacement poster/,
+  });
+  const sourcePhoto = page
+    .getByRole('region', { name: 'Photo overview' })
+    .getByRole('img');
+  const originalBox = (await sourcePhoto.boundingBox())!;
+  const replacementBox = (await replacementRegion.boundingBox())!;
+  expect(replacementBox.x - originalBox.x).toBeCloseTo(
+    originalBox.width / 2,
+    0,
+  );
+  expect(replacementBox.width).toBeCloseTo(originalBox.width / 2, 0);
+  expect(replacementBox.height).toBeCloseTo(originalBox.height, 0);
+  await replacementRegion.click();
+  const replacementCard = page.locator(
+    '.inbox-related article[aria-label="Replacement poster"]',
+  );
+  await expect(replacementCard).toBeFocused();
+  await expect(replacementCard).toBeInViewport();
   expect(detections).toBe(1);
   expect(uploaded).toHaveLength(3);
   if (info.project.name === 'mobile')
@@ -557,6 +588,17 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await expect(
     page.getByRole('combobox', { name: 'Show', exact: true }),
   ).toHaveValue('important');
+  const skippedRegion = page.getByRole('button', {
+    name: /Show overview: .*\(Can be skipped\)/,
+  });
+  await expect(skippedRegion).toHaveAttribute('data-priority', 'skippable');
+  await skippedRegion.click();
+  const skippedCard = page.locator('.inbox-skipped > article');
+  await expect(skippedCard).toBeFocused();
+  await expect(skippedCard).toBeInViewport();
+  await expect(
+    page.getByRole('combobox', { name: 'Show', exact: true }),
+  ).toHaveValue('all');
   expect(overviews).toBe(4);
   expect(errors).toEqual([]);
 });

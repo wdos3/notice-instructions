@@ -1,20 +1,27 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Layers } from 'lucide-react';
 
 export function NoticeBundle({
   count,
   retakes,
   readingsDiffer,
-  renderVersions,
+  openRequest,
+  children,
 }: {
   count: number;
   retakes: number;
   readingsDiffer: boolean;
-  renderVersions: () => ReactNode;
+  openRequest?: { id: string };
+  children: ReactNode;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (openRequest && details.current) details.current.open = true;
+  }, [openRequest]);
   return (
     <details
+      ref={details}
       className="inbox-related"
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
@@ -37,7 +44,7 @@ export function NoticeBundle({
               ? ' Compare dates and conditions before acting.'
               : ''}
           </p>
-          <div className="inbox-list">{renderVersions()}</div>
+          <div className="inbox-list">{children}</div>
         </>
       )}
     </details>

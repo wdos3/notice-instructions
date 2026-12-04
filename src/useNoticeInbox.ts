@@ -454,6 +454,7 @@ export function useNoticeInbox({
               : prepared.photoSignature,
             sourceId: entry.sourceId,
             label: entry.label,
+            bounds: entry.bounds,
             state: 'queued',
           }),
       );

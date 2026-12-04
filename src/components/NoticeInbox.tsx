@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Camera,
@@ -25,6 +25,7 @@ import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
 import { NoticePhotoPreview } from './NoticePhotoPreview';
 import { NoticeBundle } from './NoticeBundle';
+import { NoticeBoardLegend, NoticeBoardPhoto } from './NoticeBoardPhoto';
 
 const weights: Record<PriorityLevel, number> = {
   important: 0,
@@ -52,7 +53,7 @@ function entryStatus(entry: InboxEntry) {
     queued: 'Waiting',
     reading: '',
     ready: 'Overview ready',
-    detected: 'Posters separated',
+    detected: 'Posters found',
     retake: 'New photo needed',
     failed: 'Could not read',
     cancelled: 'Cancelled',
@@ -91,8 +92,10 @@ export function NoticeInbox({
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const cameraButton = useRef<HTMLButtonElement>(null);
-  const resultsHeading = useRef<HTMLHeadingElement>(null);
-  const announcedResults = useRef(false);
+  const [overviewJump, setOverviewJump] = useState<{ id: string } | null>(null);
+  const completeOverviewJump = useCallback((request: { id: string }) => {
+    setOverviewJump((current) => (current === request ? null : current));
+  }, []);
   const {
     entries,
     adding,
@@ -119,20 +122,11 @@ export function NoticeInbox({
   const ready = entries.filter((entry) => entry.overview);
   const sources = entries.filter((entry) => !entry.sourceId);
   const posters = entries.filter((entry) => entry.sourceId);
-  const hasReady = ready.length > 0;
-  useEffect(() => {
-    if (!hasReady) {
-      announcedResults.current = false;
-      return;
-    }
-    if (!active || announcedResults.current) return;
-    announcedResults.current = true;
-    const frame = requestAnimationFrame(() => {
-      resultsHeading.current?.focus({ preventScroll: true });
-      resultsHeading.current?.scrollIntoView?.({ block: 'start' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [hasReady, active]);
+  const recoveryPosters = posters.filter(
+    (entry) =>
+      !entry.overview &&
+      ['selected', 'cancelled', 'failed', 'retake'].includes(entry.state),
+  );
   const priorityRanked = ready
     .map((entry, index) => {
       const feedback = feedbackEntries.find(
@@ -200,6 +194,13 @@ export function NoticeInbox({
   const skipped = filtered.filter(
     (item) => item.decision.level === 'skippable',
   );
+  const jumpToOverview = (id: string) => {
+    if (!filtered.some((item) => item.entry.id === id)) {
+      setFilter('all');
+      setTopic('all');
+    }
+    setOverviewJump({ id });
+  };
   const editingEntry = entries.find((entry) => entry.id === editing);
   const previewEntry = entries.find((entry) => entry.id === previewing);
   const requestReplacement = (id: string, useCamera: boolean) => {
@@ -239,6 +240,72 @@ export function NoticeInbox({
       </div>
     </div>
   );
+  const entryActions = (entry: InboxEntry) => (
+    <>
+      {entry.error && !entry.retakeReason && <p role="alert">{entry.error}</p>}
+      <div className="preview-actions">
+        {['selected', 'cancelled', 'failed'].includes(entry.state) && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={Boolean(detailId)}
+            onClick={() => setEditing(entry.id)}
+          >
+            Adjust photo
+          </button>
+        )}
+        {entry.state === 'failed' && !entry.result && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={disabled}
+            onClick={() => retry(entry.id)}
+          >
+            {entry.sourceId ? 'Retry overview' : 'Retry poster detection'}
+          </button>
+        )}
+        {entry.state === 'failed' && entry.sourceId && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={Boolean(detailId) || (!entry.result && disabled)}
+            onClick={() => void open(entry)}
+          >
+            {entry.result ? 'Open full instructions' : 'Read full notice'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-button"
+          disabled={detailId === entry.id}
+          onClick={() => remove(entry)}
+          aria-label={`Remove ${entry.file.name}`}
+        >
+          Remove
+        </button>
+      </div>
+      {detailId === entry.id && (
+        <div className="processing-state" role="status">
+          <LoaderCircle className="spin" size={20} aria-hidden="true" />
+          <span>Preparing full instructions…</span>
+          <button type="button" className="text-button" onClick={cancelDetails}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {entry.adjusted && (
+        <p className="photo-tip">
+          Showing the adjusted photo used for analysis.
+        </p>
+      )}
+      {entry.file.size > MAX_UPLOAD_BYTES && (
+        <p className="photo-tip">
+          Large photos are compressed for analysis.
+          {!entry.adjusted && ' This preview shows the original.'}
+        </p>
+      )}
+    </>
+  );
 
   const card = (
     { entry, decision, needsCheck }: (typeof ranked)[number],
@@ -256,6 +323,13 @@ export function NoticeInbox({
       onOpen={(target) => void open(entry, target)}
       onPreview={() => setPreviewing(entry.id)}
       onCancel={cancelDetails}
+      onRemove={() => remove(entry)}
+      onFocusHandled={completeOverviewJump}
+      focusRequest={
+        !relatedNotices && overviewJump?.id === entry.id
+          ? overviewJump
+          : undefined
+      }
       retakeControls={entry.retakeReason ? retakeActions(entry) : null}
       relatedNotices={relatedNotices}
     />
@@ -280,6 +354,9 @@ export function NoticeInbox({
     !!b.sourceId &&
     !!a.bounds &&
     !!b.bounds &&
+    // Replacement photos keep the original slot for navigation but have their own pixels.
+    !a.hash &&
+    !b.hash &&
     !a.adjusted &&
     !b.adjusted &&
     (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
@@ -312,8 +389,14 @@ export function NoticeInbox({
           count={group.members.length}
           retakes={retakes}
           readingsDiffer={group.readingsDiffer}
-          renderVersions={() => group.members.map((member) => card(member))}
-        />,
+          openRequest={
+            group.members.some(({ entry }) => entry.id === overviewJump?.id)
+              ? (overviewJump ?? undefined)
+              : undefined
+          }
+        >
+          {group.members.map((member) => card(member))}
+        </NoticeBundle>,
         group.members[0].entry.id,
       );
     });
@@ -424,131 +507,6 @@ export function NoticeInbox({
       {adding && <p role="status">Adding photos…</p>}
       {entries.length > 0 && (
         <>
-          <details
-            className="inbox-source-queue"
-            open={
-              unsettled ||
-              selected.length > 0 ||
-              entries.some((entry) => entry.retakeReason || entry.error)
-            }
-          >
-            <summary>
-              Selected images · {sources.length}{' '}
-              {sources.length === 1 ? 'photo' : 'photos'} · {posters.length}{' '}
-              {posters.length === 1 ? 'poster' : 'posters'}
-            </summary>
-            <div className="inbox-queue" aria-label="Selected images">
-              {entries.map((entry) => (
-                <div className="inbox-queued" key={entry.id}>
-                  <button
-                    type="button"
-                    className="notice-photo-button inbox-thumbnail"
-                    aria-label={`Enlarge photo: ${entry.label ?? entry.file.name}`}
-                    aria-haspopup="dialog"
-                    onClick={() => setPreviewing(entry.id)}
-                  >
-                    <img
-                      src={entry.adjusted?.url ?? entry.thumbnailUrl}
-                      alt={
-                        !entry.sourceId && sources.length === 1
-                          ? 'Preview of the selected notice'
-                          : `Preview: ${entry.file.name}`
-                      }
-                    />
-                    <Expand size={14} aria-hidden="true" />
-                  </button>
-                  <div>
-                    <strong>
-                      {entry.result && !entry.overview
-                        ? entry.result.analysis.document.title_english
-                        : (entry.label ?? entry.file.name)}
-                    </strong>
-                    <span>{entryStatus(entry)}</span>
-                    {entry.error && !entry.overview && !entry.retakeReason && (
-                      <p role="alert">{entry.error}</p>
-                    )}
-                    <div className="preview-actions">
-                      {['selected', 'cancelled', 'failed'].includes(
-                        entry.state,
-                      ) && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={Boolean(detailId)}
-                          onClick={() => setEditing(entry.id)}
-                        >
-                          Adjust photo
-                        </button>
-                      )}
-                      {entry.state === 'failed' && !entry.result && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={disabled}
-                          onClick={() => retry(entry.id)}
-                        >
-                          {entry.sourceId
-                            ? 'Retry overview'
-                            : 'Retry poster detection'}
-                        </button>
-                      )}
-                      {entry.state === 'failed' && entry.sourceId && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={
-                            Boolean(detailId) || (!entry.result && disabled)
-                          }
-                          onClick={() => void open(entry)}
-                        >
-                          {entry.result
-                            ? 'Open full instructions'
-                            : 'Read full notice'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={detailId === entry.id}
-                        onClick={() => remove(entry)}
-                        aria-label={`Remove ${entry.file.name}`}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    {detailId === entry.id && !entry.overview && (
-                      <div className="processing-state" role="status">
-                        <LoaderCircle className="spin" size={20} />
-                        <span>Preparing full instructions…</span>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={cancelDetails}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                    {entry.adjusted && (
-                      <p className="photo-tip">
-                        Adjusted copy for analysis. Saving keeps the original
-                        photo.
-                      </p>
-                    )}
-                    {entry.file.size > MAX_UPLOAD_BYTES && (
-                      <p className="photo-tip">
-                        Large photos are compressed for analysis. This preview
-                        shows the original.
-                      </p>
-                    )}
-                  </div>
-                  {entry.retakeReason &&
-                    !entry.overview &&
-                    retakeActions(entry)}
-                </div>
-              ))}
-            </div>
-          </details>
           <div className="inbox-toolbar">
             <p role="status">
               {ready.length} of {posters.length} overviews ready
@@ -579,14 +537,102 @@ export function NoticeInbox({
               </button>
             )}
           </div>
+          <section className="inbox-board-overview" aria-label="Photo overview">
+            <h2>Photo overview</h2>
+            {ready.some((entry) => entry.bounds) && (
+              <>
+                <p>Select a poster to jump to its overview.</p>
+                <NoticeBoardLegend />
+              </>
+            )}
+            <div className="inbox-boards">
+              {sources.map((source) => (
+                <div className="inbox-board" key={source.id}>
+                  <NoticeBoardPhoto
+                    url={source.adjusted?.url ?? source.url}
+                    alt={
+                      sources.length === 1
+                        ? 'Preview of the selected notice'
+                        : `Board photo: ${source.file.name}`
+                    }
+                    posters={ranked.flatMap(({ entry, decision }) =>
+                      entry.sourceId === source.id && entry.bounds
+                        ? [
+                            {
+                              id: entry.id,
+                              title: entry.overview!.overview.title,
+                              bounds: entry.bounds,
+                              priority: decision.level,
+                            },
+                          ]
+                        : [],
+                    )}
+                    onSelect={jumpToOverview}
+                  />
+                  <div className="inbox-board-caption">
+                    <strong>{source.file.name}</strong>
+                    <button
+                      type="button"
+                      className="text-button inbox-board-enlarge"
+                      aria-label={`Enlarge photo: ${source.file.name}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setPreviewing(source.id)}
+                    >
+                      <Expand size={16} aria-hidden="true" /> Enlarge photo
+                    </button>
+                    {source.state !== 'detected' && (
+                      <span>{entryStatus(source)}</span>
+                    )}
+                    {entryActions(source)}
+                    {source.retakeReason && retakeActions(source)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          {recoveryPosters.length > 0 && (
+            <section
+              className="inbox-poster-recovery"
+              aria-label="Posters needing attention"
+            >
+              <h2>Posters needing attention</h2>
+              <div className="inbox-queue">
+                {recoveryPosters.map((entry) => (
+                  <div className="inbox-queued" key={entry.id}>
+                    <button
+                      type="button"
+                      className="notice-photo-button inbox-thumbnail"
+                      aria-label={`Enlarge photo: ${entry.label ?? entry.file.name}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setPreviewing(entry.id)}
+                    >
+                      <img
+                        src={entry.adjusted?.url ?? entry.thumbnailUrl}
+                        alt=""
+                      />
+                      <Expand size={14} aria-hidden="true" />
+                    </button>
+                    <div>
+                      <strong>
+                        {entry.result?.analysis.document.title_english ??
+                          entry.label ??
+                          entry.file.name}
+                      </strong>
+                      <span>{entryStatus(entry)}</span>
+                      {entryActions(entry)}
+                    </div>
+                    {entry.retakeReason && retakeActions(entry)}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
       {ready.length > 0 && (
         <div className="inbox-results">
           <div className="inbox-heading">
-            <h2 ref={resultsHeading} tabIndex={-1}>
-              Your notices
-            </h2>
+            <h2>Your notices</h2>
             {orderChanged && (
               <button
                 type="button"
@@ -764,7 +810,12 @@ export function NoticeInbox({
           }
           url={previewEntry.adjusted?.url ?? previewEntry.url}
           originalUrl={
-            sources.find((source) => source.id === previewEntry.sourceId)?.url
+            previewEntry.sourceId
+              ? sources.find((source) => source.id === previewEntry.sourceId)
+                  ?.url
+              : previewEntry.adjusted
+                ? previewEntry.url
+                : undefined
           }
           retakeReason={previewEntry.retakeReason}
           onClose={() => setPreviewing(null)}

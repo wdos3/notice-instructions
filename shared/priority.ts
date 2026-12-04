@@ -9,6 +9,11 @@ import { personalizeNotice } from './relevance.js';
 import type { UserProfile, RelevanceFeedback } from './profile.js';
 
 export type PriorityLevel = 'important' | 'potential' | 'skippable';
+export const priorityLabels: Record<PriorityLevel, string> = {
+  important: 'Important',
+  potential: 'Potentially important',
+  skippable: 'Can be skipped',
+};
 export interface PriorityDecision {
   level: PriorityLevel;
   explanation: string;
