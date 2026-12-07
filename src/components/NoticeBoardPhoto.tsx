@@ -1,4 +1,11 @@
-import { CircleAlert, Info, Minus } from 'lucide-react';
+import { useId, useRef, useState, type Key, type ReactElement } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Info,
+  Minus,
+} from 'lucide-react';
 import type { PosterBounds } from '../../shared/posters';
 import { priorityLabels, type PriorityLevel } from '../../shared/priority';
 
@@ -28,6 +35,98 @@ export function NoticeBoardLegend() {
         );
       })}
     </ul>
+  );
+}
+
+export function NoticeBoardGallery({ children }: { children: ReactElement[] }) {
+  const navigation = useRef<HTMLDivElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const railId = useId();
+  const [activePhoto, setActivePhoto] = useState<Key | null>(null);
+  const count = children.length;
+  const current = Math.max(
+    0,
+    children.findIndex((board) => board.key === activePhoto),
+  );
+
+  return (
+    <>
+      {count > 1 && (
+        <div
+          ref={navigation}
+          className="inbox-board-nav"
+          role="group"
+          aria-label="Browse board photos"
+        >
+          <button
+            className="inbox-board-nav-button"
+            type="button"
+            aria-label="Previous photo"
+            aria-controls={railId}
+            disabled={current === 0}
+            onClick={() => setActivePhoto(children[current - 1].key)}
+          >
+            <ChevronLeft size={19} aria-hidden="true" />
+          </button>
+          <span aria-live="polite" aria-atomic="true">
+            Photo {current + 1} of {count}
+          </span>
+          <button
+            className="inbox-board-nav-button"
+            type="button"
+            aria-label="Next photo"
+            aria-controls={railId}
+            disabled={current === count - 1}
+            onClick={() => setActivePhoto(children[current + 1].key)}
+          >
+            <ChevronRight size={19} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <div
+        id={railId}
+        className={
+          count > 1 ? 'inbox-boards inbox-boards-swipe' : 'inbox-boards'
+        }
+        onTouchStart={(event) => {
+          const touch = event.touches[0];
+          touchStart.current =
+            event.touches.length === 1 && navigation.current?.offsetWidth
+              ? { x: touch.clientX, y: touch.clientY }
+              : null;
+        }}
+        onTouchCancel={() => {
+          touchStart.current = null;
+        }}
+        onTouchEnd={(event) => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          if (!start || event.touches.length) return;
+          const touch = event.changedTouches[0];
+          const horizontal = touch.clientX - start.x;
+          const vertical = touch.clientY - start.y;
+          if (
+            Math.abs(horizontal) < 40 ||
+            Math.abs(horizontal) <= Math.abs(vertical)
+          )
+            return;
+          // A swipe beginning on a priority box must never activate it.
+          event.preventDefault();
+          const next = current + (horizontal < 0 ? 1 : -1);
+          if (next >= 0 && next < count) setActivePhoto(children[next].key);
+        }}
+      >
+        {children.map((board, position) => (
+          <div
+            className="inbox-board"
+            key={board.key}
+            data-inactive={position !== current}
+          >
+            {board}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

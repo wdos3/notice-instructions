@@ -367,6 +367,130 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   expect(reads).toBe(2);
 });
 
+test('phone board photos swipe in both directions and their overlays still jump to the right card', async ({
+  page,
+}, info) => {
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  await page.route('**/api/posters', (route) =>
+    route.fulfill({ json: posterFixture() }),
+  );
+  const kinds = ['research', 'scholarship', 'event'] as const;
+  const overviews = kinds.map((kind) => overviewFixture(kind));
+  await page.route('**/api/overview', async (route) => {
+    const request = route.request();
+    const form = await new Request(request.url(), {
+      method: 'POST',
+      headers: request.headers(),
+      body: new Uint8Array(request.postDataBuffer()!),
+    }).formData();
+    const name = (form.get('image') as File).name;
+    const index = kinds.findIndex((kind) => name.startsWith(kind));
+    expect(index).toBeGreaterThanOrEqual(0);
+    await route.fulfill({ json: { overview: overviews[index], timing_ms: 1 } });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
+  await page.getByLabel('Upload notice image').setInputFiles(
+    await Promise.all(
+      kinds.map(async (kind, index) => ({
+        name: `${kind}.png`,
+        mimeType: 'image/png',
+        buffer: await sharp({
+          create: {
+            width: 600,
+            height: 800,
+            channels: 3,
+            background: { r: 210 - index * 20, g: 225, b: 235 },
+          },
+        })
+          .png()
+          .toBuffer(),
+      })),
+    ),
+  );
+  const overview = page.getByRole('region', { name: 'Photo overview' });
+  await page
+    .getByRole('button', { name: 'Read 3 notices', exact: true })
+    .click();
+  await expect(page.getByText('3 of 3 overviews ready')).toBeVisible();
+  const rail = overview.locator('.inbox-boards');
+  const boards = rail.locator(':scope > .inbox-board');
+  await expect(boards).toHaveCount(3);
+  const nav = overview.getByRole('group', { name: 'Browse board photos' });
+  if (info.project.name === 'desktop') {
+    await expect(nav).toBeHidden();
+    await expect(boards.filter({ visible: true })).toHaveCount(3);
+    expect(
+      await rail.evaluate(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    ).toBe(0);
+    return;
+  }
+
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (direction: 'left' | 'right') => {
+    await rail.scrollIntoViewIfNeeded();
+    const rect = (await rail.boundingBox())!;
+    const width = rect.width;
+    const y = Math.max(
+      32,
+      Math.min(page.viewportSize()!.height - 32, rect.y + 140),
+    );
+    const x = rect.x + width * (direction === 'left' ? 0.85 : 0.15);
+    await cdp.send('Input.synthesizeScrollGesture', {
+      x,
+      y,
+      xDistance: width * (direction === 'left' ? -0.7 : 0.7),
+      gestureSourceType: 'touch',
+    });
+  };
+  const expectPhoto = async (number: number) => {
+    await expect(
+      nav.getByText(`Photo ${number} of 3`, { exact: true }),
+    ).toBeVisible();
+    await expect(boards.filter({ visible: true })).toHaveCount(1);
+    await expect(boards.nth(number - 1)).toBeVisible();
+  };
+  const tapPoster = async (position: number) => {
+    const { title } = overviews[position];
+    const overlay = overview.getByRole('button', {
+      name: `Show overview: ${title} (Potentially important)`,
+    });
+    await overlay.tap();
+    const card = page.getByRole('article', { name: title, exact: true });
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport();
+  };
+  await expectPhoto(1);
+  await expect(
+    nav.getByRole('button', { name: 'Previous photo' }),
+  ).toBeDisabled();
+  await tapPoster(0);
+  await swipe('left');
+  await expectPhoto(2);
+  await expect(
+    page.getByRole('article', { name: overviews[1].title, exact: true }),
+  ).not.toBeFocused();
+  await tapPoster(1);
+  await nav.getByRole('button', { name: 'Next photo' }).tap();
+  await expectPhoto(3);
+  await tapPoster(2);
+  await expect(nav.getByRole('button', { name: 'Next photo' })).toBeDisabled();
+  await swipe('right');
+  await expectPhoto(2);
+  await nav.getByRole('button', { name: 'Previous photo' }).tap();
+  await expectPhoto(1);
+});
+
 test('one board produces separate original-resolution crops and a targeted retake preserves its neighbor', async ({
   page,
 }, info) => {

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -31,7 +32,11 @@ import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
 import { NoticePhotoPreview } from './NoticePhotoPreview';
 import { NoticeBundle } from './NoticeBundle';
-import { NoticeBoardLegend, NoticeBoardPhoto } from './NoticeBoardPhoto';
+import {
+  NoticeBoardGallery,
+  NoticeBoardLegend,
+  NoticeBoardPhoto,
+} from './NoticeBoardPhoto';
 
 const weights: Record<PriorityLevel, number> = {
   important: 0,
@@ -603,9 +608,9 @@ export function NoticeInbox({
                 <NoticeBoardLegend />
               </>
             )}
-            <div className="inbox-boards">
+            <NoticeBoardGallery>
               {sources.map((source) => (
-                <div className="inbox-board" key={source.id}>
+                <Fragment key={source.id}>
                   <NoticeBoardPhoto
                     url={source.adjusted?.url ?? source.url}
                     alt={
@@ -644,9 +649,9 @@ export function NoticeInbox({
                     {entryActions(source)}
                     {source.retakeReason && retakeActions(source)}
                   </div>
-                </div>
+                </Fragment>
               ))}
-            </div>
+            </NoticeBoardGallery>
           </section>
           {recoveryPosters.length > 0 && (
             <section
