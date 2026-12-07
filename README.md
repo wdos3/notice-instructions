@@ -338,6 +338,8 @@ With `UPSTASH_REDIS_REST_URL` and its server-only token configured, atomic Redis
 
 Without Redis, counters are per process and reset on restart; they cannot impose a global limit across Vercel instances. `SHARED_LIMITS_REQUIRED=true` refuses analysis without the store. If a configured Redis store is unavailable, admission fails closed instead of silently falling back to weaker local counters.
 
+On Vercel, the linked Redis integration can supply `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead. Production and Preview can share one store with different `NOTICE_LIMIT_NAMESPACE` values and their own concurrent and daily limits.
+
 A USD budget requires `ANALYSIS_BUDGET_RESERVATION_USD`: reserve a configured estimate before each attempt, then settle available usage-based costs. Unknown costs keep the reservation; actual costs may exceed it. This protects estimated admission, **not an invoice-level hard spending cap**. Choose reservations conservatively and use provider account controls as appropriate. Optional telemetry emits only fixed request IDs, outcome codes/status, durations, and cancellation flags; it does not log source content or provider error bodies.
 
 ## Privacy and security

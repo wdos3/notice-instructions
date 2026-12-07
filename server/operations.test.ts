@@ -141,6 +141,11 @@ describe('provider-call limits', () => {
   });
   it.each([
     { UPSTASH_REDIS_REST_URL: 'https://limits.example' },
+    { KV_REST_API_URL: 'https://limits.example' },
+    {
+      UPSTASH_REDIS_REST_URL: 'https://limits.example',
+      KV_REST_API_TOKEN: 'integration-token',
+    },
     { DAILY_ANALYSIS_BUDGET_USD: '1' },
     { DAILY_ANALYSIS_CALL_LIMIT: '-1' },
     { OPERATIONS_TELEMETRY_ENABLED: 'yes' },
@@ -151,6 +156,26 @@ describe('provider-call limits', () => {
   ])('rejects incomplete or unsafe configuration', (env) =>
     expect(() => loadOperationsConfig(env)).toThrow(),
   );
+  it('uses the Vercel integration pair while respecting explicit Upstash settings', () => {
+    const integration = {
+      KV_REST_API_URL: 'https://integration.example',
+      KV_REST_API_TOKEN: 'integration-token',
+    };
+    expect(loadOperationsConfig(integration)).toMatchObject({
+      redisUrl: integration.KV_REST_API_URL,
+      redisToken: integration.KV_REST_API_TOKEN,
+    });
+    expect(
+      loadOperationsConfig({
+        ...integration,
+        UPSTASH_REDIS_REST_URL: 'https://explicit.example',
+        UPSTASH_REDIS_REST_TOKEN: 'explicit-token',
+      }),
+    ).toMatchObject({
+      redisUrl: 'https://explicit.example',
+      redisToken: 'explicit-token',
+    });
+  });
   it('uses atomic shared reservations, hashed client keys, and bounded settlement', async () => {
     const send = vi.fn<typeof fetch>().mockImplementation(
       async () =>

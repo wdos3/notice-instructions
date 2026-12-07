@@ -16,8 +16,16 @@ export interface OperationsConfig {
 export function loadOperationsConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): OperationsConfig {
-  const redisUrl = env.UPSTASH_REDIS_REST_URL?.trim() || undefined;
-  const redisToken = env.UPSTASH_REDIS_REST_TOKEN?.trim() || undefined;
+  const upstashUrl = env.UPSTASH_REDIS_REST_URL?.trim() || undefined;
+  const upstashToken = env.UPSTASH_REDIS_REST_TOKEN?.trim() || undefined;
+  // Vercel's Redis integration injects KV_REST_API_* for the linked environments.
+  const [redisUrl, redisToken] =
+    upstashUrl || upstashToken
+      ? [upstashUrl, upstashToken]
+      : [
+          env.KV_REST_API_URL?.trim() || undefined,
+          env.KV_REST_API_TOKEN?.trim() || undefined,
+        ];
   if (Boolean(redisUrl) !== Boolean(redisToken))
     throw new Error('Configure both shared limit Redis variables.');
   if (
