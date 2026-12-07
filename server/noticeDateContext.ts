@@ -1,17 +1,8 @@
-/** Use the notice reader's local date, independent of the deployment host's timezone. */
+import { seoulCalendarDate } from '../shared/seoulDate.js';
+
 export function noticeDateContext(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const number = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)!.value);
-  const year = number('year'),
-    month = number('month'),
-    day = number('day');
-  const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const date = seoulCalendarDate(now);
+  const [year, month, day] = date.split('-').map(Number);
   const start = new Date(Date.UTC(year, month - 3, 1));
   start.setUTCDate(
     Math.min(day, new Date(Date.UTC(year, month - 2, 0)).getUTCDate()),

@@ -546,10 +546,8 @@
   font-size: 0.75rem;
 }
 .inbox-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 0.3rem 0.9rem;
+  display: grid;
+  gap: 0.28rem;
   list-style: none;
   margin: 0;
   padding: 0.45rem 0.65rem;
@@ -560,9 +558,11 @@
   min-width: 0;
 }
 .inbox-facts button {
-  display: inline-flex;
-  align-items: start;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  gap: 0.45rem;
+  max-width: 100%;
   text-align: left;
   border: 0;
   padding: 0.2rem 0;
@@ -579,32 +579,60 @@
 .inbox-facts svg {
   margin-top: 0.1rem;
 }
+.inbox-fact-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.18rem 0.55rem;
+  overflow-wrap: anywhere;
+}
+.inbox-deadline-badge {
+  padding: 0.06em 0.42em;
+  border: 1px solid var(--important-border);
+  border-radius: 5px;
+  background: var(--important-bg);
+  color: var(--important-accent);
+  font-size: 0.85em;
+  font-weight: 650;
+}
 .inbox-card-footer {
   display: flex;
-  justify-content: space-between;
+  gap: 0.45rem;
+}
+.inbox-card-action {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.75rem;
-}
-.inbox-priority-note {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-.inbox-card .inbox-details-button {
+  justify-content: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.35em 0.65em;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--teal);
   font-size: 0.82rem;
-  margin-left: auto;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-.inbox-source-details {
-  font-size: 0.8rem;
-  color: var(--muted);
+.inbox-card-action:hover:not(:disabled),
+.inbox-card-action[aria-expanded='true'] {
+  background: var(--soft-surface);
 }
-.inbox-source-details > summary {
-  cursor: pointer;
+.inbox-card-action svg {
+  flex: none;
+}
+.inbox-card-action[aria-expanded='true'] > .inbox-source-chevron {
+  transform: rotate(90deg);
 }
 .inbox-source-content {
   display: grid;
   gap: 0.6rem;
-  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.inbox-source-content[hidden] {
+  display: none;
 }
 .inbox-source-name {
   overflow-wrap: anywhere;
@@ -682,14 +710,9 @@
 }
 @media (pointer: coarse) {
   .inbox-facts button,
-  .inbox-card .inbox-details-button,
-  .inbox-filter-panel > summary,
-  .inbox-source-details > summary {
+  .inbox-card-action,
+  .inbox-filter-panel > summary {
     min-height: 44px;
-  }
-  .inbox-facts button,
-  .inbox-source-details > summary {
-    align-content: center;
   }
 }
 

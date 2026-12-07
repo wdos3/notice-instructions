@@ -21,12 +21,14 @@ import {
 import type { PhotoSignature } from './duplicatePhotos';
 import type { createPosterOcr } from './posterOcr';
 import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
+import { seoulCalendarDate } from '../shared/seoulDate';
 import { noticeFeedbackKey } from './profile';
 
 const MAX_BATCH_BYTES = 75 * 1024 * 1024;
 export type InboxEntry = {
   id: string;
   file: File;
+  uploadedOn: string;
   url: string;
   hash: string;
   thumbnailUrl: string;
@@ -250,6 +252,7 @@ export function useNoticeInbox({
             children.push({
               id: crypto.randomUUID(),
               file: original,
+              uploadedOn: entry.uploadedOn,
               adjusted,
               hash: '',
               url: URL.createObjectURL(original),
@@ -349,6 +352,7 @@ export function useNoticeInbox({
       return;
     }
     addCount.current += 1;
+    const uploadedOn = seoulCalendarDate(new Date());
     setAdding(true);
     addChain.current = addChain.current
       .then(async () => {
@@ -383,6 +387,7 @@ export function useNoticeInbox({
               {
                 id: crypto.randomUUID(),
                 file,
+                uploadedOn,
                 url: URL.createObjectURL(file),
                 hash,
                 thumbnailUrl: URL.createObjectURL(thumbnail),
@@ -422,6 +427,7 @@ export function useNoticeInbox({
     if (!config) return;
     const entry = current.current.find((item) => item.id === id);
     if (!entry) return;
+    const uploadedOn = seoulCalendarDate(new Date());
     addCount.current += 1;
     setAdding(true);
     try {
@@ -446,6 +452,7 @@ export function useNoticeInbox({
           .concat({
             id: crypto.randomUUID(),
             file: prepared.file,
+            uploadedOn,
             hash: prepared.hash,
             url: URL.createObjectURL(prepared.file),
             thumbnailUrl: URL.createObjectURL(prepared.thumbnail),

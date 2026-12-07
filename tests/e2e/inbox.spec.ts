@@ -5,10 +5,11 @@ import { overviewFixture } from '../overviewFixture';
 import { demos } from '../../shared/fixtures';
 import { posterFixture } from '../posterFixture';
 
-test('compact overview cards use icon facts, inline priority and collapsed filters without empty fields', async ({
+test('compact overview cards line up fact rows, distinguish deadlines and show bordered actions', async ({
   page,
 }, info) => {
   let modelCalls = 0;
+  await page.clock.setFixedTime(new Date('2026-09-12T15:10:00Z'));
   page.on('request', (request) => {
     if (/\/api\/(posters|overview|analyze|compare)$/.test(request.url()))
       modelCalls++;
@@ -23,12 +24,19 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   const scene = posterFixture();
   scene.scene.posters[0].confidence = 0.91;
   scene.scene.posters[0].retake_reason = 'A small right margin is covered.';
-  scene.scene.posters[0].bounds.right = 0.5;
-  scene.scene.posters.push({
-    ...scene.scene.posters[0],
-    bounds: { left: 0.5, top: 0, right: 1, bottom: 1 },
-    label: 'Optional service',
-  });
+  scene.scene.posters[0].bounds.right = 1 / 3;
+  scene.scene.posters.push(
+    {
+      ...scene.scene.posters[0],
+      bounds: { left: 1 / 3, top: 0, right: 2 / 3, bottom: 1 },
+      label: 'Optional service',
+    },
+    {
+      ...scene.scene.posters[0],
+      bounds: { left: 2 / 3, top: 0, right: 1, bottom: 1 },
+      label: 'Lab placement applications',
+    },
+  );
   await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
   const safety = overviewFixture();
   safety.title = 'Fire Safety System Construction';
@@ -74,6 +82,17 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   service.purpose_point = 0;
   service.follow_up = 'optional_steps';
   service.compact_facts = [];
+  const placement = overviewFixture();
+  placement.title = 'Lab placement applications';
+  placement.points[1] = {
+    section: 'deadlines',
+    text: 'Apply by September 20, 2026 at 18:00',
+    source_quote: '신청 2026년 9월 20일 18:00까지',
+  };
+  placement.compact_facts = [
+    { kind: 'date', text: 'Apply by Sep 20, 2026', point: 1 },
+    { kind: 'time', text: '18:00', point: 1 },
+  ];
   await page.route('**/api/overview', async (route) => {
     const request = route.request();
     const form = await new Request(request.url(), {
@@ -81,11 +100,14 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
       headers: request.headers(),
       body: new Uint8Array(request.postDataBuffer()!),
     }).formData();
+    const fileName = (form.get('image') as File).name;
     await route.fulfill({
       json: {
-        overview: (form.get('image') as File).name.includes('poster-2')
+        overview: fileName.includes('poster-2')
           ? service
-          : safety,
+          : fileName.includes('poster-3')
+            ? placement
+            : safety,
         timing_ms: 1,
         retake_reason: null,
       },
@@ -101,12 +123,12 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
     .png()
     .toBuffer();
   await page.getByLabel('Upload notice image').setInputFiles({
-    name: 'two-synthetic-posters.png',
+    name: 'three-synthetic-posters.png',
     mimeType: 'image/png',
     buffer: image,
   });
   const selectedPhoto = page.getByRole('button', {
-    name: 'Enlarge photo: two-synthetic-posters.png',
+    name: 'Enlarge photo: three-synthetic-posters.png',
     exact: true,
   });
   await selectedPhoto.click();
@@ -119,8 +141,10 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   await page.getByRole('button', { name: 'Close photo preview' }).click();
   await expect(selectedPhoto).toBeFocused();
   expect(modelCalls).toBe(0);
+  // The photo was added on Sep 13 in Seoul, even though it is read later.
+  await page.clock.setFixedTime(new Date('2026-09-16T04:00:00Z'));
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
-  await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
+  await expect(page.getByText('3 of 3 overviews ready')).toBeVisible();
   const photoOverview = page.getByRole('region', { name: 'Photo overview' });
   const safetyRegion = photoOverview.getByRole('button', {
     name: `Show overview: ${safety.title} (Important)`,
@@ -157,18 +181,51 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   await expect(important.getByText('Important', { exact: true })).toBeVisible();
   await expect(
     important.getByText('Requirement or change.', { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(important.locator('.inbox-summary')).toHaveText(
     safety.points[0].text,
   );
-  for (const text of ['Sep 19, 2026', '9:00 AM–12:00 PM', 'Adam Hall'])
-    await expect(
-      important.getByRole('button', { name: text, exact: true }).locator('svg'),
-    ).toBeVisible();
+  const icons = important
+    .getByRole('list', { name: 'Key notice facts' })
+    .locator('svg');
+  await expect(icons).toHaveCount(3);
+  await expect(icons.first()).toHaveClass(/lucide-calendar-days/);
+  const [date, time, place] = await Promise.all(
+    (await icons.all()).map((icon) => icon.boundingBox()),
+  );
+  expect(date!.x).toBe(time!.x);
+  expect(time!.x).toBe(place!.x);
+  expect(date!.y).toBeLessThan(time!.y);
+  expect(time!.y).toBeLessThan(place!.y);
+  await expect(important.getByText(/days? left|Due today/)).toHaveCount(0);
+
+  const application = page.getByRole('article', { name: placement.title });
+  const applicationDate = application.getByRole('button', {
+    name: 'Apply by Sep 20, 2026 7 days left',
+    exact: true,
+  });
+  await expect(applicationDate.getByText('7 days left')).toBeVisible();
+  await expect(applicationDate.locator('svg')).toHaveClass(
+    /lucide-calendar-clock/,
+  );
+  const source = application.getByRole('button', { name: /^Source & checks/ });
+  const details = application.getByRole('button', { name: 'View details' });
+  expect((await source.boundingBox())!.y).toBe(
+    (await details.boundingBox())!.y,
+  );
+  await expect(source).toHaveCSS('border-top-width', '1px');
+  await expect(details).toHaveCSS('border-top-width', '1px');
+  await source.click();
+  await expect(source).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    application.getByText(placement.points[1].source_quote),
+  ).toBeVisible();
+  await source.click();
+  await expect(source).toHaveAttribute('aria-expanded', 'false');
   await expect(optional.locator('.inbox-facts')).toHaveCount(0);
   await expect(
     optional.getByText('Optional participation.', { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(
@@ -210,7 +267,7 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   const preview = page.getByRole('dialog', { name: 'Photo preview' });
   await expect(preview).toBeVisible();
   const poster = preview.getByRole('img', { name: 'Enlarged notice photo' });
-  await expect(poster).toHaveJSProperty('naturalWidth', 400);
+  await expect(poster).toHaveJSProperty('naturalWidth', 267);
   await expect(poster).toHaveJSProperty('naturalHeight', 600);
   await expect(
     preview.getByRole('button', { name: 'Close photo preview' }),
@@ -228,7 +285,7 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   ).toHaveJSProperty('naturalWidth', 800);
   await expect(preview.getByText('100%', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: 'Show poster crop' }).click();
-  await expect(poster).toHaveJSProperty('naturalWidth', 400);
+  await expect(poster).toHaveJSProperty('naturalWidth', 267);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -240,7 +297,7 @@ test('compact overview cards use icon facts, inline priority and collapsed filte
   await page.keyboard.press('Escape');
   await expect(preview).toHaveCount(0);
   await expect(previewButton).toBeFocused();
-  expect(modelCalls).toBe(3);
+  expect(modelCalls).toBe(4);
   await page.context().setOffline(false);
 });
 

@@ -196,7 +196,7 @@ describe('multiple-notice inbox', () => {
     ).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
   });
-  it('shows compact icon facts and an inline priority reason, with source checks independent of a why disclosure', async () => {
+  it('shows compact icon facts and opens source checks independently of full details', async () => {
     const overview = overviewFixture();
     overview.points[0].text =
       'A paid research placement is recruiting student assistants.';
@@ -223,7 +223,9 @@ describe('multiple-notice inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
     const card = await screen.findByRole('article');
     expect(within(card).getByText('Important', { exact: true })).toBeVisible();
-    expect(within(card).getByText('Matches a current priority.')).toBeVisible();
+    expect(
+      within(card).queryByText('Matches a current priority.'),
+    ).not.toBeInTheDocument();
     expect(
       within(card).getByText(overview.points[0].text, { selector: 'p' }),
     ).toBeVisible();
@@ -236,7 +238,12 @@ describe('multiple-notice inbox', () => {
       expect(button.querySelector('svg')).not.toBeNull();
     }
     expect(analyzeImage).not.toHaveBeenCalled();
-    fireEvent.click(within(card).getByText('Source & checks'));
+    const source = within(card).getByRole('button', {
+      name: 'Source & checks',
+    });
+    expect(source).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(source);
+    expect(source).toHaveAttribute('aria-expanded', 'true');
     expect(
       within(card).getByText('Eligibility: check the stated conditions.'),
     ).toBeVisible();
@@ -548,9 +555,6 @@ describe('multiple-notice inbox', () => {
     expect(articles[0].querySelectorAll('.inbox-facts button')).toHaveLength(1);
     expect(articles[1].querySelectorAll('.inbox-facts button')).toHaveLength(1);
     expect(articles[2].querySelector('.inbox-facts')).toBeNull();
-    expect(articles[0].querySelector('.inbox-priority-note')).toHaveTextContent(
-      'Matches a current priority',
-    );
     expect(screen.queryByText('Why this level?')).not.toBeInTheDocument();
     expect(articles[2].closest('details')).not.toHaveAttribute('open');
     expect(analyzeImage).not.toHaveBeenCalled();

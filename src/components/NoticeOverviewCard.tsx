@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   CalendarDays,
   CalendarClock,
+  ChevronRight,
   CircleAlert,
   Clock3,
   Expand,
@@ -13,59 +14,11 @@ import {
 import {
   overviewPoints,
   readableOverviewPoints,
-  type Overview,
   type OverviewSection,
 } from '../../shared/overview';
 import { priorityLabels, type PriorityDecision } from '../../shared/priority';
 import type { InboxEntry } from '../useNoticeInbox';
-
-function priorityNote(decision: PriorityDecision, overview: Overview) {
-  if (overview.follow_up === 'existing_duty')
-    return 'Existing participants: check your duties.';
-  switch (decision.rule) {
-    case 'overview-obligation':
-    case 'profile-match-with-obligation':
-      return 'Requirement or change.';
-    case 'overview-priority-match':
-    case 'confirmed-priority-opportunity':
-      return 'Matches a current priority.';
-    case 'overview-possible-match':
-    case 'possible-profile-match':
-      return 'Possible match; check the conditions.';
-    case 'overview-funding-unchecked':
-      return 'Your funding condition needs checking.';
-    case 'overview-feedback-more':
-    case 'explicit-notice-priority':
-      return 'You marked this as more relevant.';
-    case 'overview-feedback-less':
-      return 'You marked this as less relevant.';
-    case 'overview-feedback-unsure':
-      return 'You marked relevance as uncertain.';
-    case 'explicit-notice-feedback':
-      return 'Your relevance feedback is applied.';
-    case 'overview-conflict':
-    case 'conflicting-preferences':
-      return 'Your matching preferences conflict.';
-    case 'overview-background':
-      return 'General background information.';
-    case 'overview-avoided-topics':
-    case 'explicitly-avoided-optional-topics':
-      return 'Topics you marked usually irrelevant.';
-    case 'overview-avoidance-needs-review':
-    case 'partial-avoidance':
-      return 'Check participation and conditions.';
-    case 'overview-unresolved-profile':
-      return 'Some preferences still need checking.';
-    case 'overview-blank-profile':
-      return overview.follow_up === 'optional_steps'
-        ? 'Optional participation.'
-        : 'Your priorities are not set.';
-    default:
-      return decision.level === 'important'
-        ? 'Important information; check who it applies to.'
-        : 'Relevance not yet established.';
-  }
-}
+import { isOverviewDeadline, overviewDeadlineDays } from '../overviewDeadline';
 
 export function NoticeOverviewCard({
   entry,
@@ -99,6 +52,8 @@ export function NoticeOverviewCard({
   onFocusHandled: (request: { id: string }) => void;
 }) {
   const article = useRef<HTMLElement>(null);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const sourcePanelId = useId();
   useEffect(() => {
     const target = article.current;
     if (!focusRequest || !target) return;
@@ -220,22 +175,24 @@ export function NoticeOverviewCard({
       {decision.level !== 'skippable' && facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
           {facts.map((fact) => {
-            const dateYear =
-              fact.kind === 'date' || fact.kind === 'schedule'
-                ? inferences.find(
-                    (item) => item.date_year?.point === fact.point,
-                  )?.date_year?.year
-                : undefined;
-            const Icon =
-              fact.kind === 'date'
+            const isDate = fact.kind === 'date' || fact.kind === 'schedule';
+            const dateYear = isDate
+              ? inferences.find((item) => item.date_year?.point === fact.point)
+                  ?.date_year?.year
+              : undefined;
+            const deadline = isDate && isOverviewDeadline(fact.text);
+            const daysLeft = deadline
+              ? overviewDeadlineDays(fact.text, entry.uploadedOn, dateYear)
+              : null;
+            const Icon = deadline
+              ? CalendarClock
+              : isDate
                 ? CalendarDays
                 : fact.kind === 'time'
                   ? Clock3
                   : fact.kind === 'location'
                     ? MapPin
-                    : fact.kind === 'schedule'
-                      ? CalendarClock
-                      : Info;
+                    : Info;
             return (
               <li key={fact.kind}>
                 <button
@@ -244,15 +201,26 @@ export function NoticeOverviewCard({
                   onClick={() => onOpen(fact.target)}
                 >
                   <Icon size={16} aria-hidden="true" />
-                  <span>
-                    {fact.text}
-                    {dateYear && (
-                      <>
-                        {' '}
-                        <small className="inbox-inferred-year">
-                          {dateYear} · year inferred
-                        </small>
-                      </>
+                  <span className="inbox-fact-value">
+                    <span>
+                      {fact.text}
+                      {dateYear && (
+                        <>
+                          {' '}
+                          <small className="inbox-inferred-year">
+                            {dateYear} · year inferred
+                          </small>
+                        </>
+                      )}
+                    </span>
+                    {daysLeft !== null && (
+                      <span className="inbox-deadline-badge">
+                        {daysLeft === 0
+                          ? 'Due today'
+                          : daysLeft === 1
+                            ? '1 day left'
+                            : `${daysLeft} days left`}
+                      </span>
                     )}
                   </span>
                 </button>
@@ -264,94 +232,107 @@ export function NoticeOverviewCard({
       {entry.retakeReason && retakeControls}
       {relatedNotices}
       <div className="inbox-card-footer">
-        <p className="inbox-priority-note">
-          {priorityNote(decision, overview)}
-        </p>
+        <button
+          type="button"
+          className="inbox-card-action"
+          aria-expanded={sourceOpen}
+          aria-controls={sourcePanelId}
+          onClick={() => setSourceOpen((open) => !open)}
+        >
+          <ChevronRight
+            className="inbox-source-chevron"
+            size={15}
+            aria-hidden="true"
+          />
+          <span>
+            Source &amp; checks{warnings.length ? ` (${warnings.length})` : ''}
+          </span>
+        </button>
         {decision.level !== 'skippable' && (
           <button
-            className="text-button inbox-details-button"
+            className="inbox-card-action"
             type="button"
             disabled={disabled}
             onClick={() => onOpen()}
           >
-            View details <ArrowRight size={15} aria-hidden="true" />
+            <span>View details</span>{' '}
+            <ArrowRight size={15} aria-hidden="true" />
           </button>
         )}
       </div>
-      <details className="inbox-source-details">
-        <summary>
-          Source &amp; checks{warnings.length ? ` (${warnings.length})` : ''}
-        </summary>
-        <div className="inbox-source-content">
-          {warnings.map((issue, index) => (
-            <p className="inbox-check" key={index}>
-              {issue}
-            </p>
-          ))}
-          {overview.audience ? (
-            <p>Eligibility: check the stated conditions.</p>
-          ) : (
-            <p>Eligibility was not established in this overview.</p>
-          )}
-          {inferences.map((item, index) => (
-            <p className="inbox-check" key={index}>
-              Inferred reading: {item.text}
-              <small>
-                Estimated confidence {(item.confidence * 100).toFixed(1)}% ·{' '}
-                {item.basis}
-              </small>
-            </p>
-          ))}
-          {inferences.length > 0 && (
-            <p>
-              Confidence is a model estimate. Inferences do not determine
-              priority.
-            </p>
-          )}
-          <p className="muted">
-            {entry.result
-              ? 'Full reading available in this session.'
-              : 'Short first reading · Full instructions are generated when opened.'}
+      <div
+        id={sourcePanelId}
+        className="inbox-source-content"
+        hidden={!sourceOpen}
+      >
+        {warnings.map((issue, index) => (
+          <p className="inbox-check" key={index}>
+            {issue}
           </p>
-          <p className="inbox-source-name">
-            {entry.label} · {source?.file.name ?? entry.file.name}
+        ))}
+        {overview.audience ? (
+          <p>Eligibility: check the stated conditions.</p>
+        ) : (
+          <p>Eligibility was not established in this overview.</p>
+        )}
+        {inferences.map((item, index) => (
+          <p className="inbox-check" key={index}>
+            Inferred reading: {item.text}
+            <small>
+              Estimated confidence {(item.confidence * 100).toFixed(1)}% ·{' '}
+              {item.basis}
+            </small>
           </p>
-          <img
-            className="inbox-source"
-            src={entry.url}
-            alt="Source image for this notice"
-          />
-          {source && (
-            <details>
-              <summary>Original board photo</summary>
-              <img
-                className="inbox-source"
-                src={source.url}
-                alt="Source board photograph for this poster"
-              />
-            </details>
-          )}
-          {overview.points.map((point, index) => (
-            <blockquote key={index}>
-              {point.text}
-              <small lang={overview.language ?? undefined}>
-                {point.source_quote}
-              </small>
-            </blockquote>
-          ))}
-          {!relatedNotices && (
-            <button
-              type="button"
-              className="text-button"
-              aria-label={`Remove ${entry.file.name}`}
-              onClick={onRemove}
-              disabled={loading}
-            >
-              Remove poster
-            </button>
-          )}
-        </div>
-      </details>
+        ))}
+        {inferences.length > 0 && (
+          <p>
+            Confidence is a model estimate. Inferences do not determine
+            priority.
+          </p>
+        )}
+        <p className="muted">
+          {entry.result
+            ? 'Full reading available in this session.'
+            : 'Short first reading · Full instructions are generated when opened.'}
+        </p>
+        <p className="inbox-source-name">
+          {entry.label} · {source?.file.name ?? entry.file.name}
+        </p>
+        <img
+          className="inbox-source"
+          src={entry.url}
+          alt="Source image for this notice"
+        />
+        {source && (
+          <details>
+            <summary>Original board photo</summary>
+            <img
+              className="inbox-source"
+              src={source.url}
+              alt="Source board photograph for this poster"
+            />
+          </details>
+        )}
+        {overview.points.map((point, index) => (
+          <blockquote key={index}>
+            {point.text}
+            <small lang={overview.language ?? undefined}>
+              {point.source_quote}
+            </small>
+          </blockquote>
+        ))}
+        {!relatedNotices && (
+          <button
+            type="button"
+            className="text-button"
+            aria-label={`Remove ${entry.file.name}`}
+            onClick={onRemove}
+            disabled={loading}
+          >
+            Remove poster
+          </button>
+        )}
+      </div>
       {loading && (
         <div className="processing-state" role="status">
           <LoaderCircle className="spin" size={20} aria-hidden="true" />
