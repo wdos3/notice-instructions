@@ -51,6 +51,7 @@ export type InboxEntry = {
   ocrText?: string;
   result?: AnalysisResult;
   error?: string;
+  serverBusy?: boolean;
   feedbackKey?: string;
 };
 function releaseEntry(entry: InboxEntry) {
@@ -186,6 +187,10 @@ export function useNoticeInbox({
       if (jobs.current.size >= (config?.overview_concurrency ?? 2)) break;
       if (jobs.current.has(entry.id)) continue;
       const controller = new AbortController();
+      const onBusy = () => {
+        if (!controller.signal.aborted && mounted.current)
+          patch(entry.id, { serverBusy: true });
+      };
       const promise = (async () => {
         if (entry.sourceId) {
           const file = await prepareOverviewUpload(
@@ -210,7 +215,7 @@ export function useNoticeInbox({
             }
           };
           const [result, ocrText] = await Promise.all([
-            readOverview(file, controller.signal),
+            readOverview(file, controller.signal, onBusy),
             readText(),
           ]);
           if (!controller.signal.aborted && mounted.current)
@@ -218,6 +223,7 @@ export function useNoticeInbox({
               overview: result,
               ocrText,
               state: 'ready',
+              serverBusy: false,
               // A closer reading supersedes detection; older responses may omit this decision.
               retakeReason:
                 result.retake_reason === undefined
@@ -230,6 +236,7 @@ export function useNoticeInbox({
         const result = await detectPosters(
           entry.adjusted?.file ?? entry.file,
           controller.signal,
+          onBusy,
         );
         const children: InboxEntry[] = [];
         try {
@@ -272,6 +279,7 @@ export function useNoticeInbox({
                 ? {
                     ...item,
                     state: 'detected' as const,
+                    serverBusy: false,
                     retakeReason: result.scene.photo_retake_reason ?? undefined,
                     error: result.scene.more_posters
                       ? 'More than 12 posters were found. Add closer photos of the remaining posters after removing a source photo.'
@@ -292,6 +300,8 @@ export function useNoticeInbox({
         }
       })()
         .catch((cause) => {
+          const serverBusy =
+            cause instanceof RequestError && cause.code === 'SERVER_BUSY';
           if (
             !controller.signal.aborted &&
             mounted.current &&
@@ -315,7 +325,10 @@ export function useNoticeInbox({
                 cause.code === 'UNREADABLE_DOCUMENT'
                   ? 'retake'
                   : 'failed',
-              error: message(cause),
+              error: serverBusy
+                ? 'The server is still busy. Your photo is ready to retry.'
+                : message(cause),
+              serverBusy,
               retakeReason:
                 cause instanceof RequestError &&
                 cause.code === 'UNREADABLE_DOCUMENT'
@@ -328,7 +341,11 @@ export function useNoticeInbox({
           if (mounted.current) setTick((value) => value + 1);
         });
       jobs.current.set(entry.id, { controller, promise });
-      patch(entry.id, { state: 'reading', error: undefined });
+      patch(entry.id, {
+        state: 'reading',
+        error: undefined,
+        serverBusy: false,
+      });
     }
     // Tasks are keyed by ID; re-renders never start a second request for a reading entry.
   }, [

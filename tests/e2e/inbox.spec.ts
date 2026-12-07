@@ -301,6 +301,72 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   await page.context().setOffline(false);
 });
 
+test('a busy server keeps the photo queued and retries detection and overview', async ({
+  page,
+}) => {
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  const busy = {
+    status: 503,
+    json: {
+      error: {
+        code: 'SERVER_BUSY',
+        message:
+          'The server is analyzing other notices. Please try again shortly.',
+      },
+    },
+  };
+  let detections = 0;
+  await page.route('**/api/posters', (route) => {
+    detections++;
+    return route.fulfill(detections === 1 ? busy : { json: posterFixture() });
+  });
+  let reads = 0;
+  const overview = overviewFixture();
+  await page.route('**/api/overview', (route) => {
+    reads++;
+    return route.fulfill(
+      reads === 1 ? busy : { json: { overview, timing_ms: 1 } },
+    );
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'notice.png',
+    mimeType: 'image/png',
+    buffer: await sharp({
+      create: { width: 400, height: 600, channels: 3, background: '#eee' },
+    })
+      .png()
+      .toBuffer(),
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(
+    page.getByText('Waiting for the server to free up', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Stop reading' }),
+  ).toBeVisible();
+  await expect(page.getByRole('article', { name: overview.title })).toBeVisible(
+    { timeout: 15_000 },
+  );
+  await expect(page.getByText('Could not read', { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByText('Waiting for the server to free up', { exact: false }),
+  ).toHaveCount(0);
+  expect(detections).toBe(2);
+  expect(reads).toBe(2);
+});
+
 test('one board produces separate original-resolution crops and a targeted retake preserves its neighbor', async ({
   page,
 }, info) => {

@@ -46,8 +46,11 @@ const lowerRelevanceRules = new Set([
 
 function entryStatus(entry: InboxEntry) {
   if (entry.result && !entry.overview) return 'Full reading ready';
-  if (entry.state === 'reading')
+  if (entry.state === 'reading') {
+    if (entry.serverBusy) return 'Server busy. Retrying…';
     return entry.sourceId ? 'Reading overview…' : 'Finding posters…';
+  }
+  if (entry.state === 'failed' && entry.serverBusy) return 'Server busy';
   const labels: Record<InboxEntry['state'], string> = {
     selected: 'Image ready',
     queued: 'Waiting',
@@ -510,6 +513,11 @@ export function NoticeInbox({
           <div className="inbox-toolbar">
             <p role="status">
               {ready.length} of {posters.length} overviews ready
+              {entries.some(
+                (entry) => entry.state === 'reading' && entry.serverBusy,
+              )
+                ? ' · Waiting for the server to free up'
+                : ''}
               {entries.some((entry) => entry.state === 'retake')
                 ? ` · ${entries.filter((entry) => entry.state === 'retake').length} need a new photo`
                 : ''}

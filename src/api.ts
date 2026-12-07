@@ -20,13 +20,16 @@ import {
 } from '../shared/schema';
 
 export class RequestError extends Error {
+  readonly status?: number;
+
   constructor(
     message: string,
     public readonly code: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { status?: number },
   ) {
     super(message, options);
     this.name = 'RequestError';
+    this.status = options?.status;
   }
 }
 
@@ -65,6 +68,7 @@ async function request<T>(
         ? error.message
         : 'Something went wrong on the server. Please try again.',
       typeof error?.code === 'string' ? error.code : 'SERVER_ERROR',
+      { status: response.status },
     );
   }
   const parsed = schema.safeParse(body);
@@ -75,6 +79,48 @@ async function request<T>(
     );
   }
   return parsed.data;
+}
+
+function waitForCapacity(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }, delay);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
+async function requestPhoto<T>(
+  url: string,
+  schema: ZodType<T>,
+  body: FormData,
+  signal: AbortSignal,
+  onBusy?: () => void,
+): Promise<T> {
+  const submit = () => request(url, schema, { method: 'POST', body, signal });
+  // These endpoints return SERVER_BUSY before starting a provider call.
+  // Retry only that rejection, with a small spread to avoid synchronized retries.
+  for (const [attempt, delay] of [2_000, 4_000, 8_000, 16_000].entries()) {
+    try {
+      return await submit();
+    } catch (error) {
+      if (
+        !(error instanceof RequestError) ||
+        error.status !== 503 ||
+        error.code !== 'SERVER_BUSY'
+      )
+        throw error;
+      if (attempt === 0) onBusy?.();
+      await waitForCapacity(delay + Math.random() * 500, signal);
+    }
+  }
+  return submit();
 }
 
 function normalizedResult(result: AnalysisResult): AnalysisResult {
@@ -127,21 +173,23 @@ export async function analyzeImage(
   body.append('image', await prepareImageUpload(file, signal));
   if (model) body.append('model', model);
   return normalizedResult(
-    await request('/api/analyze', resultSchema, {
-      method: 'POST',
-      body,
-      signal,
-    }),
+    await requestPhoto('/api/analyze', resultSchema, body, signal),
   );
 }
-export async function readOverview(file: File, signal: AbortSignal) {
+export async function readOverview(
+  file: File,
+  signal: AbortSignal,
+  onBusy?: () => void,
+) {
   const body = new FormData();
   body.append('image', file);
-  const result = await request('/api/overview', overviewResultSchema, {
-    method: 'POST',
+  const result = await requestPhoto(
+    '/api/overview',
+    overviewResultSchema,
     body,
     signal,
-  });
+    onBusy,
+  );
   try {
     return { ...result, overview: normalizeOverview(result.overview) };
   } catch (cause) {
@@ -152,15 +200,21 @@ export async function readOverview(file: File, signal: AbortSignal) {
     );
   }
 }
-export async function detectPosters(file: File, signal: AbortSignal) {
+export async function detectPosters(
+  file: File,
+  signal: AbortSignal,
+  onBusy?: () => void,
+) {
   const body = new FormData();
   const prepared = await preparePosterUpload(file, signal);
   body.append('image', prepared.file);
-  const result = await request('/api/posters', posterSceneResultSchema, {
-    method: 'POST',
+  const result = await requestPhoto(
+    '/api/posters',
+    posterSceneResultSchema,
     body,
     signal,
-  });
+    onBusy,
+  );
   signal.throwIfAborted();
   const scene = normalizePosterScene(result.scene, prepared);
   return { ...result, scene };

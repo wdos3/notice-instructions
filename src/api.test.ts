@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { demos } from '../shared/fixtures';
-import { loadDemo, RequestError } from './api';
+import { overviewFixture } from '../tests/overviewFixture';
+import { loadDemo, readOverview, RequestError } from './api';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function response(analysis: unknown) {
   vi.stubGlobal(
@@ -86,4 +90,79 @@ describe('validated question-template responses', () => {
       ]),
     );
   });
+});
+
+describe('photo request capacity', () => {
+  const photo = new File(['poster'], 'poster.jpg', { type: 'image/jpeg' });
+  const rejection = (code = 'SERVER_BUSY', status = 503) =>
+    Response.json(
+      { error: { code, message: 'Please try again shortly.' } },
+      { status },
+    );
+
+  it('retries a busy overview and keeps the original upload', async () => {
+    vi.useFakeTimers();
+    const overview = overviewFixture();
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(rejection())
+      .mockResolvedValueOnce(Response.json({ overview, timing_ms: 12 }));
+    vi.stubGlobal('fetch', send);
+    const onBusy = vi.fn();
+    const result = readOverview(photo, new AbortController().signal, onBusy);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(send).toHaveBeenCalledOnce();
+    expect(onBusy).toHaveBeenCalledOnce();
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1].body).toBe(send.mock.calls[0][1].body);
+    await expect(result).resolves.toMatchObject({ overview });
+  });
+
+  it('stops sending requests when the user cancels during a busy wait', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockResolvedValueOnce(rejection());
+    vi.stubGlobal('fetch', send);
+    const controller = new AbortController();
+    const onBusy = vi.fn();
+    const assertion = expect(
+      readOverview(photo, controller.signal, onBusy),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onBusy).toHaveBeenCalledOnce();
+    controller.abort();
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('returns the busy error after the retry limit', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async () => rejection());
+    vi.stubGlobal('fetch', send);
+    const assertion = expect(
+      readOverview(photo, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'SERVER_BUSY', status: 503 });
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(send).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([
+    ['RATE_LIMIT', 429],
+    ['API_RATE_LIMIT', 429],
+    ['DAILY_BUDGET', 429],
+    ['API_UNAVAILABLE', 503],
+    ['SERVER_BUSY', 500],
+  ])(
+    'leaves %s (%s) for the caller and sends just once',
+    async (code, status) => {
+      const send = vi.fn().mockResolvedValue(rejection(code, status));
+      vi.stubGlobal('fetch', send);
+      await expect(
+        readOverview(photo, new AbortController().signal),
+      ).rejects.toMatchObject({ code, status });
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
 });
