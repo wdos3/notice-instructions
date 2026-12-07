@@ -74,10 +74,8 @@ test('explicit save keeps the original photo and uncertain instructions through 
     });
   });
   await page.goto('/');
-  await expect(page).toHaveTitle(/VisNotice/);
-  await expect(
-    page.getByRole('link', { name: 'VisNotice home' }),
-  ).toBeVisible();
+  await expect(page).toHaveTitle(/UniVis/);
+  await expect(page.getByRole('link', { name: 'UniVis home' })).toBeVisible();
   await expect(
     page.getByText('Take a photo or upload a Korean notice.'),
   ).toHaveCount(0);
@@ -405,6 +403,9 @@ test('document progress survives save, rapid taps, reload, and local backup rest
     .getByRole('button', { name: 'Export backup', exact: true })
     .click();
   const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(
+    /^univis-backup-\d{4}-\d{2}-\d{2}\.json$/,
+  );
   const path = await download.path();
   expect(path).not.toBeNull();
   const bytes = await readFile(path!);
@@ -420,8 +421,8 @@ test('document progress survives save, rapid taps, reload, and local backup rest
   await expect(
     page.getByRole('heading', { name: 'No saved instructions yet.' }),
   ).toBeVisible();
-  await page.getByLabel('Import VisNotice backup').setInputFiles({
-    name: 'visnotice-backup.json',
+  await page.getByLabel('Import UniVis backup').setInputFiles({
+    name: download.suggestedFilename(),
     mimeType: 'application/json',
     buffer: bytes,
   });
@@ -461,7 +462,7 @@ test('a duplicate in a backup aborts every imported record and metadata entry', 
   const backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   const newId = '00000000-0000-4000-8000-000000000077';
   backup.entries = [{ ...backup.entries[0], id: newId }, backup.entries[0]];
-  await page.getByLabel('Import VisNotice backup').setInputFiles({
+  await page.getByLabel('Import UniVis backup').setInputFiles({
     name: 'duplicate-backup.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(backup)),

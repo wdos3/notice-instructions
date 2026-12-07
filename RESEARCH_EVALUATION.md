@@ -1,4 +1,4 @@
-# Evaluating VisNotice with students and source reviewers
+# Evaluating UniVis with students and source reviewers
 
 This protocol supports the next study. No participant results are claimed here.
 

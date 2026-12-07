@@ -1,4 +1,4 @@
-# VisNotice improvement review
+# UniVis improvement review
 
 Reviewed October 13, 2026. Scope: the current implementation, the retained five-photo Luna benchmark, and credit-free validation checks. This review does not change the selected model, application behavior, environment, or deployment.
 

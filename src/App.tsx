@@ -369,11 +369,11 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="VisNotice home">
+        <a className="wordmark" href="/" aria-label="UniVis home">
           <span className="brand-mark">
             <Route size={23} strokeWidth={2.5} aria-hidden="true" />
           </span>
-          Vis<span>Notice</span>
+          Uni<span>Vis</span>
         </a>
         <div className="header-actions">
           <button
@@ -744,7 +744,7 @@ export default function App() {
         )}
       </main>
       <footer className="site-footer">
-        <span>VisNotice</span>
+        <span>UniVis</span>
         <span>Prototype</span>
       </footer>
     </div>

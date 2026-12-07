@@ -365,11 +365,11 @@ describe('notice upload and processing', () => {
     await screen.findByText('Saved on this device.');
     expect(checkbox).toBeEnabled();
   });
-  it('uses VisNotice branding and removes the introductory paragraph', () => {
+  it('uses UniVis branding and removes the introductory paragraph', () => {
     render(<App />);
-    expect(
-      screen.getByRole('link', { name: 'VisNotice home' }),
-    ).toHaveTextContent('VisNotice');
+    expect(screen.getByRole('link', { name: 'UniVis home' })).toHaveTextContent(
+      'UniVis',
+    );
     expect(
       screen.queryByText(/Take a photo or upload a Korean notice/),
     ).not.toBeInTheDocument();

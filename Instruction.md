@@ -1,4 +1,4 @@
-# VisNotice instructions
+# UniVis instructions
 
 This file is the editable source of the natural-language instructions sent to the analysis API. Change or add rules inside the two marked blocks below. The loader sends only their contents; this introduction and the configuration map are developer documentation.
 

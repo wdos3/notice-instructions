@@ -179,7 +179,7 @@ export function SavedInstructions({
       const url = URL.createObjectURL(backup);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `visnotice-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `univis-backup-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -253,7 +253,7 @@ export function SavedInstructions({
           ref={importInput}
           type="file"
           accept="application/json,.json"
-          aria-label="Import VisNotice backup"
+          aria-label="Import UniVis backup"
           hidden
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];

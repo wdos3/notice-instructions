@@ -442,7 +442,7 @@ describe('saved instructions library', () => {
       name: 'Prepare a research application',
     });
     const file = new File(['{}'], 'backup.json', { type: 'application/json' });
-    fireEvent.change(screen.getByLabelText('Import VisNotice backup'), {
+    fireEvent.change(screen.getByLabelText('Import UniVis backup'), {
       target: { files: [file] },
     });
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
@@ -452,15 +452,13 @@ describe('saved instructions library', () => {
 
   it('retains the existing list after backup corruption without reporting an import', async () => {
     importMock.mockRejectedValue(
-      new Error(
-        'This is not a valid VisNotice backup. No notices were imported.',
-      ),
+      new Error('This is not a valid UniVis backup. No notices were imported.'),
     );
     render(<SavedInstructions onOpen={vi.fn()} onBack={vi.fn()} />);
     await screen.findByRole('heading', {
       name: 'Prepare a research application',
     });
-    fireEvent.change(screen.getByLabelText('Import VisNotice backup'), {
+    fireEvent.change(screen.getByLabelText('Import UniVis backup'), {
       target: {
         files: [
           new File(['broken'], 'backup.json', { type: 'application/json' }),

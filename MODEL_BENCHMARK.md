@@ -1,6 +1,6 @@
 # Luna phone-photo benchmark — October 13, 2026
 
-**GPT-5.6 Luna at low reasoning effort was fastest; GPT-6 Luna at low effort was cheapest; GPT-6 Luna at medium effort retained the most fully covered source-critical checklist facts.** These are different outcomes. Given VisNotice's requirement to preserve facts and avoid invented instructions, GPT-6 Luna at medium effort is the stronger candidate for the next controlled fidelity-first trial, provided the longer wait is acceptable. No production model or prompt was changed.
+**GPT-5.6 Luna at low reasoning effort was fastest; GPT-6 Luna at low effort was cheapest; GPT-6 Luna at medium effort retained the most fully covered source-critical checklist facts.** These are different outcomes. Given UniVis's requirement to preserve facts and avoid invented instructions, GPT-6 Luna at medium effort is the stronger candidate for the next controlled fidelity-first trial, provided the longer wait is acceptable. No production model or prompt was changed.
 
 The broader source review changes the earlier recommendation based on two timing samples. It does not prove that GPT-6 is universally more accurate. All four settings produced some source interpretation or relationship errors, especially on the dense employment notice. Low reasoning effort should not be adopted solely because it is faster or cheaper.
 

@@ -799,7 +799,7 @@ export async function importSavedInstructions(
   } catch (error) {
     throw new SavedInstructionsError(
       'INVALID_PAYLOAD',
-      'This is not a valid VisNotice backup, or it contains damaged notices or images. No notices were imported. Choose a VisNotice JSON backup up to 96 MB.',
+      'This is not a valid UniVis backup, or it contains damaged notices or images. No notices were imported. Choose a UniVis JSON backup up to 96 MB.',
       { cause: error },
     );
   }

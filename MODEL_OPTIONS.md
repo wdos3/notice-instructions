@@ -28,7 +28,7 @@ Fast mode uses `service_tier: "fast"` (the older `"priority"` alias also works o
 
 The beta currently supports GPT-6 Luna and accepts image/text evidence. Its fixed answers are condition probabilities, supplied choices, or rubric scores. OpenAI advertises about 10× faster typed decisions and $0.10 per million input tokens, with no output/cache charges. This is not a full-instruction latency guarantee. [Decisions guide](https://developers.openai.com/api/docs/guides/decisions).
 
-VisNotice needs new English facts/actions, dates, source quotes, and relationships in a custom JSON schema. Keep Responses + Structured Outputs for this generation; Decisions could be evaluated separately for notice classification or checking a proposed fact. This is an architectural assessment, not an implemented feature or accuracy proof. Current JavaScript examples require SDK 7.30.0+, while this checkout uses 7.27.0. [Decisions guide](https://developers.openai.com/api/docs/guides/decisions), [create reference](https://developers.openai.com/api/reference/resources/decisions/methods/create).
+UniVis needs new English facts/actions, dates, source quotes, and relationships in a custom JSON schema. Keep Responses + Structured Outputs for this generation; Decisions could be evaluated separately for notice classification or checking a proposed fact. This is an architectural assessment, not an implemented feature or accuracy proof. Current JavaScript examples require SDK 7.30.0+, while this checkout uses 7.27.0. [Decisions guide](https://developers.openai.com/api/docs/guides/decisions), [create reference](https://developers.openai.com/api/reference/resources/decisions/methods/create).
 
 ## Same-photo timing comparison
 

@@ -1,4 +1,4 @@
-# VisNotice implementation plan
+# UniVis implementation plan
 
 ## November 19: local cropping and straightening
 
@@ -44,7 +44,7 @@ Started: 2026-10-04 · Updated: 2026-10-05
 
 ## Scope and repository inspection
 
-The workspace contains VisNotice (React/Vite with FastAPI and evidence-backed components) and UniVis (a broader OCR/research/deployment pipeline). The user requested a separate prototype. Build in `notice-instructions`, borrowing the existing ideas of deterministic cards, source excerpts, and conservative uncertainty handling without importing their OCR, translation, database, or study dependencies.
+The workspace contains a React/Vite prototype with FastAPI and evidence-backed components, alongside a broader OCR, research, and deployment pipeline named UniVis. The user requested a separate prototype. Build in `notice-instructions`, borrowing the existing ideas of deterministic cards, source excerpts, and conservative uncertainty handling without importing their OCR, translation, database, or study dependencies.
 
 ## Architecture
 
@@ -113,13 +113,13 @@ The user has authorized light/dark mode, camera upload, better tolerance of phon
 
 Run formatting, lint, type checks, focused unit/component tests, the production build, and browser smoke tests for both themes, responsive flow, camera-input attributes, synthetic examples, uncertainty, and hosted upload limits. Physical-phone capture, paid model calls, and real photograph accuracy require their own evidence. Update README and IMPLEMENTATION_STATUS with the verified hosting configuration, exact limits, repository/deployment URLs, remaining gaps, and any necessary operator steps.
 
-## October 5 extension: VisNotice branding and saved instructions
+## October 5 extension: UniVis branding and saved instructions
 
-The user has requested the VisNotice name, removal of the introductory paragraph, and an explicit save/library workflow. Extend the existing application and reuse its validated result contract, deterministic instruction renderer, original-image view, theme control, and responsive layout. Keep the existing GitHub repository and Vercel project; branding does not require changing their identifiers.
+This extension covers product branding, removal of the introductory paragraph, and an explicit save and library workflow. Extend the existing application and reuse its validated result contract, deterministic instruction renderer, original-image view, theme control, and responsive layout. Keep the existing GitHub repository and Vercel project identifiers.
 
 ### Branding and introduction
 
-- Use VisNotice consistently as the product name, including visible header/footer text, accessible labels, page metadata, and relevant tests or documentation. Preserve ordinary descriptive uses of "notice instructions" and the established repository/directory URLs.
+- Use UniVis consistently as the product name, including visible header/footer text, accessible labels, page metadata, and relevant tests or documentation. Preserve ordinary descriptive uses of "notice instructions" and the established repository/directory URLs.
 - Remove the exact introductory paragraph: "Take a photo or upload a Korean notice. See what to do, in English." Keep the heading and existing upload/camera controls; do not replace the removed paragraph with new explanatory copy.
 
 ### Explicit local persistence
@@ -141,7 +141,7 @@ The user has requested the VisNotice name, removal of the introductory paragraph
 
 ### Validation and publication
 
-Add focused tests for explicit-only persistence, successful save/reopen/delete, original-blob retention, validation on write/read, malformed records, transaction failure, blocked storage, quota errors, and clear library UI states. Browser smoke tests should verify persistence across a reload and confirm that reopening does not make an analysis request. Check keyboard access, mobile layout, both themes, the removed paragraph, and consistent VisNotice branding.
+Add focused tests for explicit-only persistence, successful save/reopen/delete, original-blob retention, validation on write/read, malformed records, transaction failure, blocked storage, quota errors, and clear library UI states. Browser smoke tests should verify persistence across a reload and confirm that reopening does not make an analysis request. Check keyboard access, mobile layout, both themes, the removed paragraph, and consistent UniVis branding.
 
 Run formatting, lint, type checks, relevant tests, and the production build. Update README privacy wording and IMPLEMENTATION_STATUS with verified results; publish the reviewed changes through the existing GitHub/Vercel workflow and verify the resulting deployment. Do not report new tests or deployment completion before they have actually been checked.
 

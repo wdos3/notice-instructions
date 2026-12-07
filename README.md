@@ -1,4 +1,4 @@
-# VisNotice
+# UniVis
 
 A research prototype that helps international students judge the importance of photographed Korean notices. Results use three levels: **Important** (red), **Potentially important** (yellow), and **Can be skipped** (green), with explanations, visible uncertainty, and source evidence. An optional, initially blank profile personalizes the overall level using confirmed preferences and limited source-supported audience checks.
 
