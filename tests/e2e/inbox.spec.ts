@@ -367,7 +367,7 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   expect(reads).toBe(2);
 });
 
-test('phone board photos swipe in both directions and their overlays still jump to the right card', async ({
+test('photo overview collapses and reopening it preserves board navigation', async ({
   page,
 }, info) => {
   await page.route('**/api/config', async (route) => {
@@ -417,10 +417,21 @@ test('phone board photos swipe in both directions and their overlays still jump 
     ),
   );
   const overview = page.getByRole('region', { name: 'Photo overview' });
+  const disclosure = page
+    .locator('summary')
+    .filter({ hasText: /^Photo overview$/ });
+  await expect(overview).toBeVisible();
+  await disclosure.click();
+  await expect(overview).toBeHidden();
   await page
     .getByRole('button', { name: 'Read 3 notices', exact: true })
     .click();
   await expect(page.getByText('3 of 3 overviews ready')).toBeVisible();
+  await expect(
+    page.getByRole('article', { name: overviews[0].title, exact: true }),
+  ).toBeVisible();
+  await expect(overview).toBeHidden();
+  await disclosure.press('Enter');
   const rail = overview.locator('.inbox-boards');
   const boards = rail.locator(':scope > .inbox-board');
   await expect(boards).toHaveCount(3);
@@ -476,6 +487,10 @@ test('phone board photos swipe in both directions and their overlays still jump 
   ).toBeDisabled();
   await tapPoster(0);
   await swipe('left');
+  await expectPhoto(2);
+  await disclosure.tap();
+  await expect(overview).toBeHidden();
+  await disclosure.tap();
   await expectPhoto(2);
   await expect(
     page.getByRole('article', { name: overviews[1].title, exact: true }),

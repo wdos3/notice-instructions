@@ -174,16 +174,25 @@
   cursor: pointer;
   font-weight: 650;
 }
-.inbox-board-overview {
+.inbox-board-overview > summary {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+.inbox-board-content {
   display: grid;
   gap: 0.6rem;
+  margin-top: 0.6rem;
 }
-.inbox-board-overview > h2,
 .inbox-poster-recovery > h2 {
   margin: 0;
   font-size: 1.2rem;
 }
-.inbox-board-overview > p {
+.inbox-board-content > p {
   margin: 0;
   color: var(--muted);
 }

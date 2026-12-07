@@ -600,59 +600,64 @@ export function NoticeInbox({
               </button>
             )}
           </div>
-          <section className="inbox-board-overview" aria-label="Photo overview">
-            <h2>Photo overview</h2>
-            {ready.some((entry) => entry.bounds) && (
-              <>
-                <p>Select a poster to jump to its overview.</p>
-                <NoticeBoardLegend />
-              </>
-            )}
-            <NoticeBoardGallery>
-              {sources.map((source) => (
-                <Fragment key={source.id}>
-                  <NoticeBoardPhoto
-                    url={source.adjusted?.url ?? source.url}
-                    alt={
-                      sources.length === 1
-                        ? 'Preview of the selected notice'
-                        : `Board photo: ${source.file.name}`
-                    }
-                    posters={ranked.flatMap(({ entry, decision }) =>
-                      entry.sourceId === source.id && entry.bounds
-                        ? [
-                            {
-                              id: entry.id,
-                              title: entry.overview!.overview.title,
-                              bounds: entry.bounds,
-                              priority: decision.level,
-                            },
-                          ]
-                        : [],
-                    )}
-                    onSelect={jumpToOverview}
-                  />
-                  <div className="inbox-board-caption">
-                    <strong>{source.file.name}</strong>
-                    <button
-                      type="button"
-                      className="text-button inbox-board-enlarge"
-                      aria-label={`Enlarge photo: ${source.file.name}`}
-                      aria-haspopup="dialog"
-                      onClick={() => setPreviewing(source.id)}
-                    >
-                      <Expand size={16} aria-hidden="true" /> Enlarge photo
-                    </button>
-                    {source.state !== 'detected' && (
-                      <span>{entryStatus(source)}</span>
-                    )}
-                    {entryActions(source)}
-                    {source.retakeReason && retakeActions(source)}
-                  </div>
-                </Fragment>
-              ))}
-            </NoticeBoardGallery>
-          </section>
+          <details className="inbox-board-overview" open>
+            <summary>Photo overview</summary>
+            <section
+              className="inbox-board-content"
+              aria-label="Photo overview"
+            >
+              {ready.some((entry) => entry.bounds) && (
+                <>
+                  <p>Select a poster to jump to its overview.</p>
+                  <NoticeBoardLegend />
+                </>
+              )}
+              <NoticeBoardGallery>
+                {sources.map((source) => (
+                  <Fragment key={source.id}>
+                    <NoticeBoardPhoto
+                      url={source.adjusted?.url ?? source.url}
+                      alt={
+                        sources.length === 1
+                          ? 'Preview of the selected notice'
+                          : `Board photo: ${source.file.name}`
+                      }
+                      posters={ranked.flatMap(({ entry, decision }) =>
+                        entry.sourceId === source.id && entry.bounds
+                          ? [
+                              {
+                                id: entry.id,
+                                title: entry.overview!.overview.title,
+                                bounds: entry.bounds,
+                                priority: decision.level,
+                              },
+                            ]
+                          : [],
+                      )}
+                      onSelect={jumpToOverview}
+                    />
+                    <div className="inbox-board-caption">
+                      <strong>{source.file.name}</strong>
+                      <button
+                        type="button"
+                        className="text-button inbox-board-enlarge"
+                        aria-label={`Enlarge photo: ${source.file.name}`}
+                        aria-haspopup="dialog"
+                        onClick={() => setPreviewing(source.id)}
+                      >
+                        <Expand size={16} aria-hidden="true" /> Enlarge photo
+                      </button>
+                      {source.state !== 'detected' && (
+                        <span>{entryStatus(source)}</span>
+                      )}
+                      {entryActions(source)}
+                      {source.retakeReason && retakeActions(source)}
+                    </div>
+                  </Fragment>
+                ))}
+              </NoticeBoardGallery>
+            </section>
+          </details>
           {recoveryPosters.length > 0 && (
             <section
               className="inbox-poster-recovery"
