@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { groupSimilarNotices } from './noticeGroups';
+import {
+  groupSimilarNotices,
+  supplementalOverviewPoints,
+} from './noticeGroups';
 import { overviewFixture } from '../tests/overviewFixture';
 
 const workshopIdentity = {
@@ -11,6 +14,38 @@ const workshopIdentity = {
   event_schedule: '8.24 14:00~16:00',
   location: '기록관 실습실',
 };
+
+it('adds missing details while keeping competing or already-covered readings in their own sources', () => {
+  const primary = overviewFixture();
+  const first = overviewFixture();
+  const second = overviewFixture();
+  first.points[1].text = 'Apply on a different date';
+  const venue = {
+    section: 'locations' as const,
+    text: 'Orientation takes place in the library.',
+    source_quote: '도서관에서 오리엔테이션 진행',
+  };
+  const contact = {
+    section: 'contact' as const,
+    text: 'Ask the student support office.',
+    source_quote: '학생지원 사무실에 문의',
+  };
+  first.points.push(venue, contact);
+  second.points.push(
+    {
+      ...venue,
+      text: 'Orientation takes place in the gym.',
+      source_quote: '체육관에서 오리엔테이션 진행',
+    },
+    contact,
+  );
+  const merged = supplementalOverviewPoints(
+    primary,
+    [first, second],
+    (item) => item,
+  );
+  expect(merged).toEqual([{ item: first, point: { ...contact, index: 5 } }]);
+});
 
 describe('similar poster presentation groups', () => {
   const workshopText = [

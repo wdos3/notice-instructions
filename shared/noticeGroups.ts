@@ -1,4 +1,8 @@
-import type { Overview } from './overview';
+import {
+  readableOverviewPoints,
+  type Overview,
+  type OverviewSection,
+} from './overview';
 
 type PrintedIdentity = NonNullable<Overview['grouping_identity']>;
 const sourceYear =
@@ -268,7 +272,7 @@ function related(left: Fingerprint, right: Fingerprint, sameCapture: boolean) {
   );
 }
 
-/** Presentation groups only: never merge facts, priority decisions or source records. */
+/** Identify related readings without changing their individual source records. */
 export function groupSimilarNotices<T>(
   items: readonly T[],
   overview: (item: T) => Overview,
@@ -306,4 +310,66 @@ export function groupSimilarNotices<T>(
         identity.details !== group.fingerprints[0].details,
     ),
   }));
+}
+
+const supplementalSections: readonly OverviewSection[] = [
+  'deadlines',
+  'locations',
+  'eligibility',
+  'benefits',
+  'action_flow',
+  'contact',
+];
+
+export function supplementalOverviewPoints<T>(
+  primary: T,
+  related: readonly T[],
+  overview: (item: T) => Overview,
+) {
+  if (!related.length) return [];
+  const primaryPoints = readableOverviewPoints(overview(primary));
+  const occupied = new Set(primaryPoints.map((point) => point.section));
+  const versions = related.map((item) => ({
+    item,
+    points: readableOverviewPoints(overview(item)),
+  }));
+  const evidence = (points: typeof primaryPoints) =>
+    [
+      ...new Set(
+        points.map((point) =>
+          JSON.stringify([
+            normalized(point.source_quote),
+            normalized(point.text),
+          ]),
+        ),
+      ),
+    ]
+      .sort()
+      .join('|');
+
+  return supplementalSections.flatMap((section) => {
+    if (occupied.has(section)) return [];
+    const readings = versions
+      .map(({ item, points }) => ({
+        item,
+        points: points.filter((point) => point.section === section),
+      }))
+      .filter(({ points }) => points.length > 0);
+    const [first, ...others] = readings;
+    // A missing section can borrow from a related reading. Competing readings
+    // stay in their individual cards, including conflicting dates or terms.
+    if (
+      !first ||
+      others.some(({ points }) => evidence(points) !== evidence(first.points))
+    )
+      return [];
+    return first.points
+      .filter(
+        (point) =>
+          !primaryPoints.some(
+            (existing) => normalized(existing.text) === normalized(point.text),
+          ),
+      )
+      .map((point) => ({ item: first.item, point }));
+  });
 }

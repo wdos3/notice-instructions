@@ -17,8 +17,9 @@ import {
   type OverviewSection,
 } from '../../shared/overview';
 import { priorityLabels, type PriorityDecision } from '../../shared/priority';
+import { supplementalOverviewPoints } from '../../shared/noticeGroups';
 import type { InboxEntry } from '../useNoticeInbox';
-import { isOverviewDeadline, overviewDeadlineDays } from '../overviewDeadline';
+import { overviewDate } from '../overviewDate';
 
 export function NoticeOverviewCard({
   entry,
@@ -27,11 +28,13 @@ export function NoticeOverviewCard({
   source,
   disabled,
   loading,
+  now,
   onOpen,
   onPreview,
   onCancel,
   retakeControls,
   relatedNotices,
+  relatedEntries = [],
   onRemove,
   focusRequest,
   onFocusHandled,
@@ -42,11 +45,13 @@ export function NoticeOverviewCard({
   source?: InboxEntry;
   disabled: boolean;
   loading: boolean;
-  onOpen: (target?: OverviewSection) => void;
+  now: Date;
+  onOpen: (target?: OverviewSection, source?: InboxEntry) => void;
   onPreview: () => void;
   onCancel: () => void;
   retakeControls: ReactNode;
   relatedNotices?: ReactNode;
+  relatedEntries?: readonly InboxEntry[];
   onRemove: () => void;
   focusRequest?: { id: string };
   onFocusHandled: (request: { id: string }) => void;
@@ -115,6 +120,11 @@ export function NoticeOverviewCard({
     ]),
   ];
   const inferences = entry.overview!.inferences ?? [];
+  const supplemental = supplementalOverviewPoints(
+    entry,
+    relatedEntries,
+    (item) => item.overview!.overview,
+  );
   const category = overview.topics[0]?.category;
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
   return (
@@ -180,11 +190,20 @@ export function NoticeOverviewCard({
               ? inferences.find((item) => item.date_year?.point === fact.point)
                   ?.date_year?.year
               : undefined;
-            const deadline = isDate && isOverviewDeadline(fact.text);
-            const daysLeft = deadline
-              ? overviewDeadlineDays(fact.text, entry.uploadedOn, dateYear)
+            const time = facts.find(
+              (item) => item.kind === 'time' && item.point === fact.point,
+            );
+            const date = isDate
+              ? overviewDate(
+                  fact.text,
+                  entry.uploadedOn,
+                  now,
+                  dateYear,
+                  time?.text,
+                )
               : null;
-            const Icon = deadline
+            const daysLeft = date?.daysLeft ?? null;
+            const Icon = date?.deadline
               ? CalendarClock
               : isDate
                 ? CalendarDays
@@ -202,24 +221,16 @@ export function NoticeOverviewCard({
                 >
                   <Icon size={16} aria-hidden="true" />
                   <span className="inbox-fact-value">
-                    <span>
-                      {fact.text}
-                      {dateYear && (
-                        <>
-                          {' '}
-                          <small className="inbox-inferred-year">
-                            {dateYear} · year inferred
-                          </small>
-                        </>
-                      )}
-                    </span>
-                    {daysLeft !== null && (
+                    <span>{date?.text ?? fact.text}</span>{' '}
+                    {(date?.expired || daysLeft !== null) && (
                       <span className="inbox-deadline-badge">
-                        {daysLeft === 0
-                          ? 'Due today'
-                          : daysLeft === 1
-                            ? '1 day left'
-                            : `${daysLeft} days left`}
+                        {date?.expired
+                          ? 'Expired'
+                          : daysLeft === 0
+                            ? 'Due today'
+                            : daysLeft === 1
+                              ? '1 day left'
+                              : `${daysLeft} days left`}
                       </span>
                     )}
                   </span>
@@ -228,6 +239,25 @@ export function NoticeOverviewCard({
             );
           })}
         </ul>
+      )}
+      {decision.level !== 'skippable' && supplemental.length > 0 && (
+        <div className="inbox-supplemental">
+          <h4>From related posters</h4>
+          <ul className="inbox-facts" aria-label="Details from related posters">
+            {supplemental.map(({ item, point }) => (
+              <li key={`${item.id}:${point.index}`}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onOpen(point.section, item)}
+                >
+                  <Info size={16} aria-hidden="true" />
+                  <span>{point.text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {entry.retakeReason && retakeControls}
       {relatedNotices}

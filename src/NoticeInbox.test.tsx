@@ -102,6 +102,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -160,7 +161,8 @@ describe('multiple-notice inbox', () => {
     expect(within(cards[1]).getByText('신청 9월 1일~21일')).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
   });
-  it('shows an inferred year beside its quoted date without making it a reading conflict', async () => {
+  it('shows an inferred year in the date and marks a past event expired', async () => {
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'));
     const overview = overviewFixture();
     overview.audience = null;
     overview.points[1] = {
@@ -186,15 +188,75 @@ describe('multiple-notice inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
     const card = await screen.findByRole('article');
     expect(
-      within(card).getByRole('button', { name: /Nov 28 2026 · year inferred/ }),
+      within(card).getByRole('button', { name: 'Nov 28, 2026 Expired' }),
     ).toBeVisible();
     expect(within(card).queryByText('Needs checking')).not.toBeInTheDocument();
+    expect(within(card).queryByText(/year inferred/)).not.toBeInTheDocument();
     fireEvent.click(within(card).getByText('Source & checks'));
     expect(within(card).getByText('11월 28일 오후 3시')).toBeVisible();
     expect(
       within(card).getByText(/Inferred reading: Likely seminar year/),
     ).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
+  });
+  it('shows one priority for related photos and opens merged details from the contributing source', async () => {
+    const p = props();
+    p.profile.categories.research = 'priority';
+    p.profile.categories.events = 'avoid';
+    vi.mocked(readOverview).mockImplementation(async (source) => {
+      const overview = overviewFixture();
+      overview.grouping_identity = {
+        headline: '학생 연구팀 모집 안내',
+        organizer: '학생연구지원실',
+        edition: null,
+        role: null,
+        application_window: '신청 9월 1일~20일',
+        event_schedule: null,
+        location: null,
+      };
+      if (source.name.startsWith('second')) {
+        overview.title = 'Undergraduate research team recruitment';
+        overview.topics[0].category = 'events';
+        overview.points.push({
+          section: 'locations',
+          text: 'Orientation at the student hall.',
+          source_quote: '학생회관에서 오리엔테이션 진행',
+        });
+      }
+      return { overview, timing_ms: 1 };
+    });
+    render(<NoticeInbox {...p} />);
+    await add(['first.png', 'second.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read 2 notices' }));
+    await screen.findByText('2 of 2 overviews ready');
+    expect(
+      screen.getAllByRole('button', {
+        name: /^Show overview:.*\(Important\)$/,
+      }),
+    ).toHaveLength(2);
+    const representative = screen.getByRole('article', {
+      name: 'Student research recruitment',
+    });
+    const supplemental = within(representative).getByRole('list', {
+      name: 'Details from related posters',
+    });
+    fireEvent.click(
+      within(supplemental).getByRole('button', {
+        name: 'Orientation at the student hall.',
+      }),
+    );
+    await waitFor(() => expect(p.onOpen).toHaveBeenCalledOnce());
+    expect(p.onOpen.mock.calls[0][0]).toMatchObject({
+      file: { name: 'second.png-poster-1.jpg' },
+      target: 'locations',
+    });
+    expect(
+      within(
+        screen.getByRole('article', {
+          name: 'Undergraduate research team recruitment',
+        }),
+      ).getByText('Important', { exact: true }),
+    ).toBeVisible();
   });
   it('shows compact icon facts and opens source checks independently of full details', async () => {
     const overview = overviewFixture();

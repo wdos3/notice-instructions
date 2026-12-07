@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   ArrowRight,
   Camera,
@@ -84,6 +90,17 @@ export function NoticeInbox({
   onEditProfile: () => void;
 }) {
   const [filter, setFilter] = useState('all');
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!active) return;
+    const refresh = () => setNow(new Date());
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [active]);
   const [topic, setTopic] = useState('all');
   const [frozenOrder, setFrozenOrder] = useState<string[] | null>(null);
   const [camera, setCamera] = useState(false);
@@ -130,35 +147,96 @@ export function NoticeInbox({
       !entry.overview &&
       ['selected', 'cancelled', 'failed', 'retake'].includes(entry.state),
   );
-  const priorityRanked = ready
-    .map((entry, index) => {
-      const feedback = feedbackEntries.find(
-        (item) => item.key === entry.feedbackKey,
-      )?.value;
-      let decision = classifyOverview(
-        entry.overview!.overview,
-        profile,
-        feedback,
-      );
-      if (entry.result) {
-        const full = classifyNotice(entry.result.analysis, profile, feedback);
-        if (full.personalized && full.rule !== 'profile-metadata-unavailable')
-          decision = full;
-        else if (
-          Object.values(full.items).some((item) =>
-            ['stated-obligation', 'stated-change'].includes(item.rule),
-          )
+  const readings = ready.map((entry, index) => {
+    const feedback = feedbackEntries.find(
+      (item) => item.key === entry.feedbackKey,
+    )?.value;
+    let decision = classifyOverview(
+      entry.overview!.overview,
+      profile,
+      feedback,
+    );
+    if (entry.result) {
+      const full = classifyNotice(entry.result.analysis, profile, feedback);
+      if (full.personalized && full.rule !== 'profile-metadata-unavailable')
+        decision = full;
+      else if (
+        Object.values(full.items).some((item) =>
+          ['stated-obligation', 'stated-change'].includes(item.rule),
         )
-          decision = { ...full, level: 'important' };
+      )
+        decision = { ...full, level: 'important' };
+    }
+    const needsCheck =
+      decision.needsCheck ||
+      Boolean(entry.retakeReason) ||
+      entry.overview!.overview.uncertainties.length > 0 ||
+      Boolean(entry.overview!.inferences?.some((item) => !item.date_year)) ||
+      Boolean(entry.result?.analysis.uncertainties.length);
+    return { entry, index, decision, needsCheck };
+  });
+  const matchingSources = new Map<string, Set<string>>();
+  for (const [index, source] of sources.entries()) {
+    if (!source.photoSignature || source.adjusted) continue;
+    const matches = new Set<string>();
+    for (const other of sources.slice(index + 1)) {
+      if (
+        other.photoSignature &&
+        !other.adjusted &&
+        nearIdenticalPhotos(source.photoSignature, other.photoSignature)
+      ) {
+        matches.add(other.id);
       }
-      const needsCheck =
-        decision.needsCheck ||
-        Boolean(entry.retakeReason) ||
-        entry.overview!.overview.uncertainties.length > 0 ||
-        Boolean(entry.overview!.inferences?.some((item) => !item.date_year)) ||
-        Boolean(entry.result?.analysis.uncertainties.length);
-      return { entry, index, decision, needsCheck };
-    })
+    }
+    if (matches.size) matchingSources.set(source.id, matches);
+  }
+  const sameCapture = (a: InboxEntry, b: InboxEntry) =>
+    !!a.sourceId &&
+    !!b.sourceId &&
+    !!a.bounds &&
+    !!b.bounds &&
+    // Replacement photos keep the original slot for navigation but have their own pixels.
+    !a.hash &&
+    !b.hash &&
+    !a.adjusted &&
+    !b.adjusted &&
+    (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
+      matchingSources.get(b.sourceId)?.has(a.sourceId) === true) &&
+    samePosterRegion(a.bounds, b.bounds);
+  const groups = groupSimilarNotices(
+    readings,
+    (item) => item.entry.overview!.overview,
+    {
+      sameCapture: (a, b) => sameCapture(a.entry, b.entry),
+      ocrText: (item) => item.entry.ocrText,
+    },
+  ).map(({ members, readingsDiffer }) => {
+    const representative = [...members].sort(
+      (a, b) =>
+        weights[a.decision.level] - weights[b.decision.level] ||
+        Number(Boolean(a.entry.retakeReason)) -
+          Number(Boolean(b.entry.retakeReason)) ||
+        Number(a.needsCheck) - Number(b.needsCheck) ||
+        b.entry.overview!.overview.points.length -
+          a.entry.overview!.overview.points.length,
+    )[0];
+    const level = representative.decision.level;
+    return {
+      representative,
+      readingsDiffer,
+      members: members.map((item) => ({
+        ...item,
+        decision: { ...item.decision, level },
+      })),
+    };
+  });
+  const groupsById = new Map(
+    groups.flatMap((group) =>
+      group.members.map(({ entry }) => [entry.id, group] as const),
+    ),
+  );
+  const priorityRanked = groups
+    .flatMap((group) => group.members)
     .sort(
       (a, b) =>
         weights[a.decision.level] - weights[b.decision.level] ||
@@ -198,7 +276,8 @@ export function NoticeInbox({
     (item) => item.decision.level === 'skippable',
   );
   const jumpToOverview = (id: string) => {
-    if (!filtered.some((item) => item.entry.id === id)) {
+    const group = groupsById.get(id);
+    if (!filtered.some((item) => groupsById.get(item.entry.id) === group)) {
       setFilter('all');
       setTopic('all');
     }
@@ -314,6 +393,7 @@ export function NoticeInbox({
     { entry, decision, needsCheck }: (typeof ranked)[number],
     relatedNotices?: ReactNode,
     key = entry.id,
+    relatedEntries?: readonly InboxEntry[],
   ) => (
     <NoticeOverviewCard
       key={key}
@@ -323,7 +403,11 @@ export function NoticeInbox({
       source={sources.find((source) => source.id === entry.sourceId)}
       disabled={Boolean(detailId) || (!entry.result && disabled)}
       loading={detailId === entry.id}
-      onOpen={(target) => void open(entry, target)}
+      now={now}
+      onOpen={(target, source = entry) => {
+        if (source.id !== entry.id) jumpToOverview(source.id);
+        void open(source, target);
+      }}
       onPreview={() => setPreviewing(entry.id)}
       onCancel={cancelDetails}
       onRemove={() => remove(entry)}
@@ -335,74 +419,40 @@ export function NoticeInbox({
       }
       retakeControls={entry.retakeReason ? retakeActions(entry) : null}
       relatedNotices={relatedNotices}
+      relatedEntries={relatedEntries}
     />
   );
-  const matchingSources = new Map<string, Set<string>>();
-  for (const [index, source] of sources.entries()) {
-    if (!source.photoSignature || source.adjusted) continue;
-    const matches = new Set<string>();
-    for (const other of sources.slice(index + 1)) {
-      if (
-        other.photoSignature &&
-        !other.adjusted &&
-        nearIdenticalPhotos(source.photoSignature, other.photoSignature)
-      ) {
-        matches.add(other.id);
-      }
-    }
-    if (matches.size) matchingSources.set(source.id, matches);
-  }
-  const sameCapture = (a: InboxEntry, b: InboxEntry) =>
-    !!a.sourceId &&
-    !!b.sourceId &&
-    !!a.bounds &&
-    !!b.bounds &&
-    // Replacement photos keep the original slot for navigation but have their own pixels.
-    !a.hash &&
-    !b.hash &&
-    !a.adjusted &&
-    !b.adjusted &&
-    (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
-      matchingSources.get(b.sourceId)?.has(a.sourceId) === true) &&
-    samePosterRegion(a.bounds, b.bounds);
   const groupedCards = (items: typeof ranked) =>
-    groupSimilarNotices(items, (item) => item.entry.overview!.overview, {
-      sameCapture: (a, b) => sameCapture(a.entry, b.entry),
-      ocrText: (item) => item.entry.ocrText,
-    }).map((group) => {
-      if (group.members.length === 1) return card(group.members[0]);
-      const representative = [...group.members].sort(
-        (a, b) =>
-          weights[a.decision.level] - weights[b.decision.level] ||
-          Number(Boolean(a.entry.retakeReason)) -
-            Number(Boolean(b.entry.retakeReason)) ||
-          Number(a.needsCheck) - Number(b.needsCheck) ||
-          b.entry.overview!.overview.points.length -
-            a.entry.overview!.overview.points.length,
-      )[0];
-      const retakes = group.members.filter(
-        (member) => member.entry.retakeReason,
-      ).length;
-      return card(
-        {
-          ...representative,
-          needsCheck: group.members.some((member) => member.needsCheck),
-        },
-        <NoticeBundle
-          count={group.members.length}
-          retakes={retakes}
-          readingsDiffer={group.readingsDiffer}
-          openRequest={
-            group.members.some(({ entry }) => entry.id === overviewJump?.id)
-              ? (overviewJump ?? undefined)
-              : undefined
-          }
-        >
-          {group.members.map((member) => card(member))}
-        </NoticeBundle>,
-        group.members[0].entry.id,
-      );
-    });
+    [...new Set(items.map(({ entry }) => groupsById.get(entry.id)!))].map(
+      (group) => {
+        if (group.members.length === 1) return card(group.members[0]);
+        const retakes = group.members.filter(
+          (member) => member.entry.retakeReason,
+        ).length;
+        return card(
+          {
+            ...group.representative,
+            needsCheck: group.members.some((member) => member.needsCheck),
+          },
+          <NoticeBundle
+            count={group.members.length}
+            retakes={retakes}
+            readingsDiffer={group.readingsDiffer}
+            openRequest={
+              group.members.some(({ entry }) => entry.id === overviewJump?.id)
+                ? (overviewJump ?? undefined)
+                : undefined
+            }
+          >
+            {group.members.map((member) => card(member))}
+          </NoticeBundle>,
+          group.members[0].entry.id,
+          group.members
+            .map((member) => member.entry)
+            .filter((entry) => entry.id !== group.representative.entry.id),
+        );
+      },
+    );
   return (
     <section
       className="notice-inbox"

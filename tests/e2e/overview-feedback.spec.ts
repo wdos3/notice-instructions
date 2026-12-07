@@ -126,12 +126,14 @@ test('detail summary stays visible while scrolling and its action link clears th
   });
 });
 
-test('similar important posters share one card and retain different dates, photos and checklist progress', async ({
+test('similar posters share priority and complementary details while keeping their own dates and progress', async ({
   page,
 }, info) => {
   const profile = blankProfile();
   profile.categories.research = 'priority';
   profile.categories.funding = 'priority';
+  profile.categories.events = 'avoid';
+  await page.clock.setFixedTime(new Date('2026-12-07T03:00:00Z'));
   await page.addInitScript(
     (profile) =>
       localStorage.setItem(
@@ -168,16 +170,55 @@ test('similar important posters share one card and retain different dates, photo
     overview.title = name.includes('poster-4')
       ? 'Community Scholarships'
       : '2027 Research Internships';
+    if (name.includes('poster-2')) {
+      overview.topics[0].category = 'events';
+      overview.points.push({
+        section: 'locations',
+        text: 'Orientation takes place at the student hall.',
+        source_quote: '학생회관에서 오리엔테이션 진행',
+      });
+    }
     if (name.includes('poster-3'))
       overview.points[1] = {
         section: 'deadlines',
         text: 'Apply September 1–21',
         source_quote: '신청 9월 1일~21일',
       };
+    const hasDiscount = name.includes('poster-4');
+    if (hasDiscount) {
+      overview.points[1] = {
+        section: 'deadlines',
+        text: 'Discount through November 30',
+        source_quote: '11월 30일까지 할인',
+      };
+      overview.compact_facts = [
+        { kind: 'date', text: 'Discount through Nov 30', point: 1 },
+      ];
+    } else {
+      overview.grouping_identity = {
+        headline: '학생 연구팀 모집 안내',
+        organizer: '학생연구지원실',
+        edition: '2027 연구 프로그램',
+        role: '학생 연구팀',
+        application_window: null,
+        event_schedule: null,
+        location: null,
+      };
+    }
     await route.fulfill({
       json: {
         overview,
         timing_ms: 1,
+        inferences: hasDiscount
+          ? [
+              {
+                text: 'Likely discount year: 2026',
+                basis: 'Recent posting assumption.',
+                confidence: 0.99,
+                date_year: { point: 1, year: 2026 },
+              },
+            ]
+          : [],
         retake_reason: name.includes('poster-3')
           ? 'The closing time is blurred.'
           : null,
@@ -213,6 +254,24 @@ test('similar important posters share one card and retain different dates, photo
     .locator(':scope > article');
   await expect(mainCards).toHaveCount(2);
   await expect(mainCards.locator('.inbox-badge')).toHaveCount(2);
+  await expect(
+    mainCards.getByRole('button', {
+      name: 'Discount through Nov 30, 2026 Expired',
+    }),
+  ).toBeVisible();
+  await expect(
+    mainCards
+      .getByRole('list', { name: 'Details from related posters' })
+      .getByText('Orientation takes place at the student hall.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Photo overview' }).getByRole('button', {
+      name: /^Show overview: 2027 Research Internships \(Important\)$/,
+    }),
+  ).toHaveCount(3);
+  await mainCards
+    .first()
+    .screenshot({ path: info.outputPath('combined-poster.png') });
   const group = page.locator('.inbox-related');
   await expect(group.getByText('Readings differ · compare')).toBeVisible();
   await page
@@ -222,6 +281,9 @@ test('similar important posters share one card and retain different dates, photo
     .click();
   const members = group.getByRole('article');
   await expect(members).toHaveCount(3);
+  await expect(
+    members.locator('.inbox-badge').filter({ hasText: /^Important$/ }),
+  ).toHaveCount(3);
   await expect(members.nth(2)).toBeFocused();
   await expect(members.nth(2)).toBeInViewport();
   await expect(

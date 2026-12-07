@@ -115,7 +115,8 @@ test('ignores an edge strip and straightens two isolated posters independently w
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
-  await expect(page.getByText(/year inferred/)).toHaveCount(2);
+  await expect(page.getByText('Nov 28, 2026', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/year inferred/)).toHaveCount(0);
   await expect(
     page.getByRole('article').getByText('Needs checking', { exact: true }),
   ).toHaveCount(0);
