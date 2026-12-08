@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AnalysisResult,
   ComparisonResult,
@@ -23,6 +23,7 @@ import type { createPosterOcr } from './posterOcr';
 import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
 import { seoulCalendarDate } from '../shared/seoulDate';
 import { noticeFeedbackKey } from './profile';
+import { candidatePosterFiles, groupInboxPosters } from './posterGrouping';
 
 const MAX_BATCH_BYTES = 75 * 1024 * 1024;
 export type InboxEntry = {
@@ -49,6 +50,7 @@ export type InboxEntry = {
     | 'retake';
   overview?: OverviewResult;
   ocrText?: string;
+  paddleOcrText?: string;
   result?: AnalysisResult;
   error?: string;
   serverBusy?: boolean;
@@ -134,6 +136,9 @@ export function useNoticeInbox({
   );
   const detail = useRef<AbortController | null>(null);
   const ocr = useRef<ReturnType<typeof createPosterOcr> | undefined>(undefined);
+  const paddleAttempts = useRef(new WeakSet<File>());
+  const [checkingSimilar, setCheckingSimilar] = useState(false);
+  const posterGroups = useMemo(() => groupInboxPosters(entries), [entries]);
   const listScroll = useRef(0);
   const activeRef = useRef(active);
   useEffect(() => {
@@ -358,6 +363,71 @@ export function useNoticeInbox({
     patch,
     update,
     config?.overview_concurrency,
+  ]);
+
+  useEffect(() => {
+    if (
+      !active ||
+      !running ||
+      offline ||
+      detailId ||
+      posterGroups.length < 2 ||
+      entries.some(
+        (entry) => entry.state === 'queued' || entry.state === 'reading',
+      ) ||
+      typeof Worker === 'undefined' ||
+      typeof createImageBitmap !== 'function' ||
+      typeof WebAssembly === 'undefined'
+    )
+      return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const attempts = paddleAttempts.current;
+    let files: File[] = [];
+    void (async () => {
+      files = await candidatePosterFiles(
+        groupInboxPosters(entries, false),
+        attempts,
+        signal,
+      );
+      if (!files.length || signal.aborted) return;
+      setCheckingSimilar(true);
+      const { readPaddlePosters } = await import('./paddlePosterOcr');
+      if (signal.aborted) return;
+      const readings = await readPaddlePosters(files, signal);
+      if (signal.aborted) return;
+      files.forEach((file) => attempts.add(file));
+      if (readings.size)
+        update((items) =>
+          items.map((item) => {
+            const text = readings.get(item.adjusted?.file ?? item.file);
+            return item.overview && text
+              ? { ...item, paddleOcrText: text }
+              : item;
+          }),
+        );
+    })()
+      .catch((cause) => {
+        if (signal.aborted) return;
+        files.forEach((file) => attempts.add(file));
+        console.warn('Local PaddleOCR could not check similar posters.', cause);
+      })
+      .finally(() => {
+        if (!signal.aborted) setCheckingSimilar(false);
+      });
+    return () => {
+      controller.abort();
+      if (mounted.current) setCheckingSimilar(false);
+    };
+  }, [
+    active,
+    detailId,
+    entries,
+    offline,
+    posterGroups.length,
+    running,
+    update,
   ]);
 
   const addFiles = (files: File[]) => {
@@ -593,12 +663,16 @@ export function useNoticeInbox({
     if (entry.adjusted) URL.revokeObjectURL(entry.adjusted.url);
     patch(id, {
       adjusted: { file, url: URL.createObjectURL(file) },
+      ocrText: undefined,
+      paddleOcrText: undefined,
       result: undefined,
       feedbackKey: undefined,
     });
   };
   return {
     entries,
+    posterGroups,
+    checkingSimilar,
     adding,
     error,
     detailId,

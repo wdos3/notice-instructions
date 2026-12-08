@@ -76,6 +76,44 @@ describe('similar poster presentation groups', () => {
     ).toEqual([{ members: items, readingsDiffer: true }]);
   });
 
+  it('keeps the original bundle and joins a second bundle when both Paddle readings agree', () => {
+    const original = { overview: overviewFixture(), paddle: undefined };
+    const samePhoto = { overview: overviewFixture(), paddle: workshopText };
+    const differentAngle = {
+      overview: overviewFixture('event'),
+      paddle: workshopText,
+    };
+    const items = [original, samePhoto, differentAngle];
+    expect(groupSimilarNotices(items, (item) => item.overview)).toHaveLength(2);
+    expect(
+      groupSimilarNotices(items, (item) => item.overview, {
+        fallbackOcrText: (item) => item.paddle,
+      }),
+    ).toEqual([{ members: items, readingsDiffer: true }]);
+    samePhoto.paddle = workshopText.replaceAll('2028', '2029');
+    expect(
+      groupSimilarNotices(items, (item) => item.overview, {
+        fallbackOcrText: (item) => item.paddle,
+      }).map(({ members }) => members),
+    ).toEqual([[original, samePhoto], [differentAngle]]);
+  });
+
+  it('keeps conflicting printed schedules separate when Paddle recognizes matching text', () => {
+    const first = overviewFixture();
+    const second = overviewFixture('event');
+    first.grouping_identity = { ...workshopIdentity, application_window: null };
+    second.grouping_identity = {
+      ...workshopIdentity,
+      application_window: null,
+      event_schedule: '8.25 14:00~16:00',
+    };
+    expect(
+      groupSimilarNotices([first, second], (overview) => overview, {
+        fallbackOcrText: () => workshopText,
+      }),
+    ).toHaveLength(2);
+  });
+
   it.each([
     workshopText.replaceAll('2028', '2029'),
     workshopText.replace('12기', '13기'),

@@ -17,8 +17,6 @@ import {
 } from 'lucide-react';
 import type { ComparisonResult, PublicConfig } from '../../shared/schema';
 import { classifyOverview } from '../../shared/overview';
-import { groupSimilarNotices } from '../../shared/noticeGroups';
-import { nearIdenticalPhotos, samePosterRegion } from '../duplicatePhotos';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
 import { classifyNotice, type PriorityLevel } from '../../shared/priority';
 import {
@@ -124,6 +122,8 @@ export function NoticeInbox({
   }, []);
   const {
     entries,
+    posterGroups,
+    checkingSimilar,
     adding,
     error,
     detailId,
@@ -179,42 +179,9 @@ export function NoticeInbox({
     const timing = overviewTiming(reading, entry.uploadedOn, now);
     return { entry, index, decision, needsCheck, timing };
   });
-  const matchingSources = new Map<string, Set<string>>();
-  for (const [index, source] of sources.entries()) {
-    if (!source.photoSignature || source.adjusted) continue;
-    const matches = new Set<string>();
-    for (const other of sources.slice(index + 1)) {
-      if (
-        other.photoSignature &&
-        !other.adjusted &&
-        nearIdenticalPhotos(source.photoSignature, other.photoSignature)
-      ) {
-        matches.add(other.id);
-      }
-    }
-    if (matches.size) matchingSources.set(source.id, matches);
-  }
-  const sameCapture = (a: InboxEntry, b: InboxEntry) =>
-    !!a.sourceId &&
-    !!b.sourceId &&
-    !!a.bounds &&
-    !!b.bounds &&
-    // Replacement photos keep the original slot for navigation but have their own pixels.
-    !a.hash &&
-    !b.hash &&
-    !a.adjusted &&
-    !b.adjusted &&
-    (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
-      matchingSources.get(b.sourceId)?.has(a.sourceId) === true) &&
-    samePosterRegion(a.bounds, b.bounds);
-  const groups = groupSimilarNotices(
-    readings,
-    (item) => item.entry.overview!.overview,
-    {
-      sameCapture: (a, b) => sameCapture(a.entry, b.entry),
-      ocrText: (item) => item.entry.ocrText,
-    },
-  ).map(({ members, readingsDiffer }) => {
+  const readingsById = new Map(readings.map((item) => [item.entry.id, item]));
+  const groups = posterGroups.map(({ members: posters, readingsDiffer }) => {
+    const members = posters.map(({ id }) => readingsById.get(id)!);
     const preferred = [...members].sort(
       (a, b) =>
         weights[a.decision.level] - weights[b.decision.level] ||
@@ -610,7 +577,10 @@ export function NoticeInbox({
                 <ArrowRight size={18} />
               </button>
             )}
-            {unsettled && (
+            {checkingSimilar && (
+              <span role="status">Checking similar posters…</span>
+            )}
+            {(unsettled || checkingSimilar) && (
               <button type="button" className="text-button" onClick={stop}>
                 Stop reading
               </button>

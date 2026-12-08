@@ -62,7 +62,7 @@ Session cache -> explicit Save -> existing local saved-notice library
 
 Both OpenAI stages run on the server. The full instruction call receives the original or user-edited/prepared image as an image data URL, understands the document, and produces data. Smaller images use their original bytes. Oversized phone photographs use a locally prepared copy that fits the hosted transport limit; the original remains available for comparison in the browser. The model does not return HTML and does not draw the visualization. The frontend renders validated data with ordinary web components; React escapes model-generated text.
 
-The server validates and reads document pixels directly. The optional browser OCR pass is used for overview grouping only and does not send its transcription to the API.
+The server validates and reads document pixels directly. Browser OCR supports overview grouping. Tesseract reads each crop first. If the first pass leaves plausible matches unresolved, UniVis loads the Korean PP-OCRv5 browser worker and rereads a representative from each candidate group. A second-pass merge requires agreement in the OCR text. The models and worker load from the UniVis origin, and browser OCR transcriptions stay on the device.
 
 ## Local setup
 

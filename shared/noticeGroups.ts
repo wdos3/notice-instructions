@@ -31,6 +31,17 @@ function sharedStrings(left: Set<string>, right: Set<string>) {
   return [...left].filter((value) => right.has(value)).length;
 }
 
+export function posterTextGrams(text: string | undefined) {
+  return new Set(
+    (text ?? '').split('\n').flatMap((line) => [...trigrams(normalized(line))]),
+  );
+}
+
+export function possiblePosterTextMatch(left: Set<string>, right: Set<string>) {
+  const shared = sharedStrings(left, right);
+  return shared >= 16 && shared >= 0.35 * Math.min(left.size, right.size);
+}
+
 function capturedNumbers(text: string, pattern: RegExp) {
   return new Set([...text.matchAll(pattern)].map((match) => Number(match[1])));
 }
@@ -109,7 +120,7 @@ function ocrFingerprint(text: string | undefined) {
   const printed = text.normalize('NFKC');
   const lines = printed.split('\n').map(normalized);
   return {
-    grams: new Set(lines.flatMap((line) => [...trigrams(line)])),
+    grams: posterTextGrams(printed),
     koreanLines: new Set(
       lines.filter(
         (line) => line.length >= 12 && /\p{Script=Hangul}/u.test(line),
@@ -272,6 +283,41 @@ function related(left: Fingerprint, right: Fingerprint, sameCapture: boolean) {
   );
 }
 
+function conflictingPrintedEvidence(left: Fingerprint, right: Fingerprint) {
+  if (
+    conflictingNumbers(left.years, right.years) ||
+    conflictingNumbers(left.cohorts, right.cohorts)
+  )
+    return true;
+  const a = left.identity;
+  const b = right.identity;
+  return Boolean(
+    a &&
+    b &&
+    (conflictingIdentity(a, b) ||
+      scheduleFields.some(
+        (field) =>
+          a[field] && b[field] && !matchesPrintedSchedule(a[field], b[field]),
+      )),
+  );
+}
+
+function groupByAgreement<T>(
+  items: readonly T[],
+  agrees: (left: T, right: T) => boolean,
+) {
+  const groups: T[][] = [];
+  for (const item of items) {
+    // Pairwise agreement prevents a chain of increasingly different posters merging.
+    const group = groups.find((members) =>
+      members.every((other) => agrees(item, other)),
+    );
+    if (group) group.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
+
 /** Identify related readings without changing their individual source records. */
 export function groupSimilarNotices<T>(
   items: readonly T[],
@@ -279,35 +325,48 @@ export function groupSimilarNotices<T>(
   evidence: {
     sameCapture?: (first: T, second: T) => boolean;
     ocrText?: (item: T) => string | undefined;
+    fallbackOcrText?: (item: T) => string | undefined;
   } = {},
 ) {
-  const groups: Array<{
-    members: T[];
-    fingerprints: Fingerprint[];
-  }> = [];
-  for (const item of items) {
-    const identity = fingerprint(overview(item), evidence.ocrText?.(item));
-    // Pairwise agreement prevents a chain of increasingly different posters merging.
-    const group = groups.find((candidate) =>
-      candidate.fingerprints.every((other, index) =>
-        related(
-          identity,
-          other,
-          evidence.sameCapture?.(item, candidate.members[index]) ?? false,
-        ),
-      ),
-    );
-    if (group) {
-      group.members.push(item);
-      group.fingerprints.push(identity);
-    } else groups.push({ members: [item], fingerprints: [identity] });
-  }
+  const readings = items.map((item) => ({
+    item,
+    identity: fingerprint(overview(item), evidence.ocrText?.(item)),
+  }));
+  const firstPass = groupByAgreement(readings, (a, b) =>
+    related(
+      a.identity,
+      b.identity,
+      evidence.sameCapture?.(a.item, b.item) ?? false,
+    ),
+  );
+  const groups = evidence.fallbackOcrText
+    ? groupByAgreement(
+        firstPass.map((members) => ({
+          members,
+          fallback: members
+            .map(({ item }) => ocrFingerprint(evidence.fallbackOcrText?.(item)))
+            .filter((reading) => reading !== undefined),
+        })),
+        (a, b) =>
+          a.fallback.length > 0 &&
+          b.fallback.length > 0 &&
+          a.fallback.every((left) =>
+            b.fallback.every((right) => compareOcr(left, right) === 'match'),
+          ) &&
+          a.members.every((left) =>
+            b.members.every(
+              (right) =>
+                !conflictingPrintedEvidence(left.identity, right.identity),
+            ),
+          ),
+      ).map((group) => group.flatMap(({ members }) => members))
+    : firstPass;
   return groups.map((group) => ({
-    members: group.members,
-    readingsDiffer: group.fingerprints.some(
-      (identity) =>
-        identity.body !== group.fingerprints[0].body ||
-        identity.details !== group.fingerprints[0].details,
+    members: group.map(({ item }) => item),
+    readingsDiffer: group.some(
+      ({ identity }) =>
+        identity.body !== group[0].identity.body ||
+        identity.details !== group[0].identity.details,
     ),
   }));
 }
