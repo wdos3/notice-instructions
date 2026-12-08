@@ -19,7 +19,7 @@ import {
 import { priorityLabels, type PriorityDecision } from '../../shared/priority';
 import { supplementalOverviewPoints } from '../../shared/noticeGroups';
 import type { InboxEntry } from '../useNoticeInbox';
-import { overviewDate } from '../overviewDate';
+import type { overviewTiming } from '../overviewDate';
 
 export function NoticeOverviewCard({
   entry,
@@ -28,7 +28,7 @@ export function NoticeOverviewCard({
   source,
   disabled,
   loading,
-  now,
+  timing,
   onOpen,
   onPreview,
   onCancel,
@@ -45,7 +45,7 @@ export function NoticeOverviewCard({
   source?: InboxEntry;
   disabled: boolean;
   loading: boolean;
-  now: Date;
+  timing: ReturnType<typeof overviewTiming>;
   onOpen: (target?: OverviewSection, source?: InboxEntry) => void;
   onPreview: () => void;
   onCancel: () => void;
@@ -104,7 +104,6 @@ export function NoticeOverviewCard({
               : 'detail',
         text: `${point.text}${/[.!?]$/.test(point.text) ? '' : '.'}`,
         target: point.section,
-        point: point.index,
       }));
   const showSummary =
     summary &&
@@ -182,26 +181,18 @@ export function NoticeOverviewCard({
           )}
         </div>
       </div>
+      {timing.expired &&
+        !timing.date?.expired &&
+        decision.level !== 'skippable' && (
+          <div>
+            <span className="inbox-deadline-badge">Expired</span>
+          </div>
+        )}
       {decision.level !== 'skippable' && facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
           {facts.map((fact) => {
             const isDate = fact.kind === 'date' || fact.kind === 'schedule';
-            const dateYear = isDate
-              ? inferences.find((item) => item.date_year?.point === fact.point)
-                  ?.date_year?.year
-              : undefined;
-            const time = facts.find(
-              (item) => item.kind === 'time' && item.point === fact.point,
-            );
-            const date = isDate
-              ? overviewDate(
-                  fact.text,
-                  entry.uploadedOn,
-                  now,
-                  dateYear,
-                  time?.text,
-                )
-              : null;
+            const date = isDate ? timing.date : null;
             const daysLeft = date?.daysLeft ?? null;
             const Icon = date?.deadline
               ? CalendarClock

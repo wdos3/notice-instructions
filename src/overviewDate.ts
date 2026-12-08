@@ -1,9 +1,16 @@
 import { seoulCalendarDate } from '../shared/seoulDate';
+import {
+  readableOverviewPoints,
+  type OverviewResult,
+} from '../shared/overview';
 import { calendarDate } from './visualText';
 
 const deadlinePrefix =
-  /^(?:(?:apply|register|submit|rsvp|sign up) by\b|(?:(?:application|registration|submission) )?deadline\b|(?:applications?|registration|submissions?) closes?\b|(?:discount|early[- ]bird(?: (?:discount|registration|rate))?|offers?) (?:ends?|through|until|by)\b)\s*:?\s*/iu;
+  /^(?:(?:apply|register|submit|rsvp|sign up)(?: by| from| through| until)?\b|(?:(?:application|registration|submission) )?deadline\b|(?:applications?|registration|submissions?) closes?\b|(?:discount|early[- ]bird(?: (?:discount|registration|rate))?|offers?) (?:ends?|through|until|by)\b)\s*:?\s*/iu;
+const discountPrefix = /^(?:discount|early[- ]bird)\b/iu;
+const openingPrefix = /^(?:apply|register|submit|rsvp|sign up) from\b/iu;
 const eventPrefix = /^(?:event(?: dates?)?|dates?|schedule):\s*/iu;
+const rangeSeparator = /\s*(?:[–—~]|\s+to\s+|\s+-\s+)\s*/iu;
 const months = [
   'january',
   'february',
@@ -64,18 +71,25 @@ export function overviewDate(
   time?: string,
 ) {
   const deadline = deadlinePrefix.test(text);
-  const undecided = { text, deadline, expired: false, daysLeft: null };
-  const dateText = text
+  const undecided = {
+    text,
+    deadline,
+    expired: false,
+    daysLeft: null,
+    endDate: null,
+  };
+  const schedule = text
     .replace(deadline ? deadlinePrefix : eventPrefix, '')
     .replace(/\.$/u, '');
+  const [dateText, inlineTime] = schedule.split(/\s+at\s+/iu);
   const single = dateParts(dateText);
-  const range = dateText.split(/\s*(?:[–—~]|\s+to\s+|\s+-\s+)\s*/iu);
+  const range = dateText.split(rangeSeparator);
   const shortRange = /^([a-z]+\.?\s+\d{1,2})\s*-\s*(.+)$/iu.exec(dateText);
   const [first, last] =
     range.length === 2 ? range : (shortRange?.slice(1) ?? []);
   const start = !single && first ? dateParts(first) : null;
   const end = single ?? (start && last ? dateParts(last, start.month) : null);
-  if (!end) return undecided;
+  if (!end || (single && openingPrefix.test(text))) return undecided;
 
   const abbreviatedYear = 'abbreviatedYear' in end ? end.abbreviatedYear : null;
   const usableInferredYear =
@@ -91,9 +105,18 @@ export function overviewDate(
 
   const displayText =
     !end.year && !startYear
-      ? `${text.replace(/(?:,?\s+['’]\d{2})?\.?$/u, '')}, ${year}`
+      ? text.replace(
+          dateText,
+          `${dateText.replace(/,?\s+['’]\d{2}$/u, '')}, ${year}`,
+        )
       : text;
-  const cutoff = deadline ? cutoffTime(time) : null;
+  const hours = (time ?? inlineTime)?.split(/\s*(?:[–—~-]|\bto\b)\s*/iu);
+  const cutoff =
+    hours?.length === 2
+      ? cutoffTime(hours[1])
+      : deadline
+        ? cutoffTime(hours?.[0])
+        : null;
   const expired =
     iso < seoulCalendarDate(now) ||
     Boolean(cutoff && now.getTime() >= Date.parse(`${iso}T${cutoff}:00+09:00`));
@@ -103,5 +126,53 @@ export function overviewDate(
     deadline,
     expired,
     daysLeft: deadline && !expired && days >= 0 && days <= 7 ? days : null,
+    endDate: iso,
   };
+}
+
+export function overviewTiming(
+  reading: OverviewResult,
+  uploadedOn: string,
+  now: Date,
+) {
+  const { overview, inferences } = reading;
+  const facts = overview.compact_facts ?? [];
+  const compact = facts.find((fact) => fact.kind === 'date');
+  const dates = readableOverviewPoints(overview).filter(
+    (point) => point.section === 'deadlines',
+  );
+  const readDate = (text: string, index: number) =>
+    overviewDate(
+      text,
+      uploadedOn,
+      now,
+      inferences?.find((item) => item.date_year?.point === index)?.date_year
+        ?.year,
+      facts.find((fact) => fact.kind === 'time' && fact.point === index)?.text,
+    );
+  const fallback = facts.length === 0 ? dates[0] : undefined;
+  const primary = compact
+    ? { text: compact.text, index: compact.point }
+    : fallback
+      ? {
+          index: fallback.index,
+          text: /[.!?]$/u.test(fallback.text)
+            ? fallback.text
+            : `${fallback.text}.`,
+        }
+      : undefined;
+  const date = primary ? readDate(primary.text, primary.index) : null;
+  const otherDates = dates
+    .filter((point) => point.index !== primary?.index)
+    .map((point) => readDate(point.text, point.index));
+  // An early-bird discount can end while registration or the event is still open.
+  const knownDates = [date, ...otherDates].flatMap((item) =>
+    item?.endDate && !discountPrefix.test(item.text) ? [item] : [],
+  );
+  // Later application rounds or event sessions can still be open.
+  const expired = [true, false].some((deadline) => {
+    const datesOfKind = knownDates.filter((item) => item.deadline === deadline);
+    return datesOfKind.length > 0 && datesOfKind.every((item) => item.expired);
+  });
+  return { date, expired, hasEndDate: knownDates.length > 0 };
 }

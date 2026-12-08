@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { overviewDate } from './overviewDate';
+import { overviewFixture } from '../tests/overviewFixture';
+import { overviewDate, overviewTiming } from './overviewDate';
 
 const uploadedOn = '2026-12-28';
 const now = new Date('2026-12-28T01:00:00Z');
@@ -31,6 +32,8 @@ it.each([
   ['Event: Dec 24–30', 2026, 'Event: Dec 24–30, 2026', false],
   ['Event: Dec 24–27, 2026', undefined, 'Event: Dec 24–27, 2026', true],
   ['Event: Nov 28', undefined, 'Event: Nov 28', false],
+  ['Apply from Dec 27, 2026', undefined, 'Apply from Dec 27, 2026', false],
+  ['Apply from Dec 25–27, 2026', undefined, 'Apply from Dec 25–27, 2026', true],
   ["Apply by Dec 27, '26", 2026, 'Apply by Dec 27, 2026', true],
 ])(
   'shows %s with its calendar year and expiry',
@@ -74,4 +77,53 @@ it('uses the Seoul closing hour on the due date and preserves the upload-based d
     expired: false,
     daysLeft: null,
   });
+});
+
+it('uses the event end time on the last day of its duration', () => {
+  const text = 'Event: Dec 27–28, 2026';
+  const time = '10 a.m.–6 p.m.';
+  expect(overviewDate(text, uploadedOn, now, undefined, time).expired).toBe(
+    false,
+  );
+  expect(
+    overviewDate(
+      text,
+      uploadedOn,
+      new Date('2026-12-28T09:00:00Z'),
+      undefined,
+      time,
+    ).expired,
+  ).toBe(true);
+});
+
+it('finds a past application deadline alongside a future event', () => {
+  const overview = overviewFixture();
+  overview.points[1] = {
+    section: 'deadlines',
+    text: 'Apply by December 27, 2026 at 18:00',
+    source_quote: '2026년 12월 27일 18:00까지 신청',
+  };
+  const eventIndex =
+    overview.points.push({
+      section: 'deadlines',
+      text: 'Event: Dec 30, 2026',
+      source_quote: '행사 2026년 12월 30일',
+    }) - 1;
+  overview.compact_facts = [
+    { kind: 'date', text: 'Event: Dec 30, 2026', point: eventIndex },
+  ];
+  const reading = { overview, timing_ms: 1 };
+  expect(overviewTiming(reading, uploadedOn, now)).toMatchObject({
+    date: { expired: false },
+    expired: true,
+  });
+  overview.points[1].text = 'Discount through Dec 27, 2026';
+  expect(overviewTiming(reading, uploadedOn, now).expired).toBe(false);
+  overview.points[1].text = 'Apply by Dec 27, 2026';
+  overview.points.push({
+    section: 'deadlines',
+    text: 'Apply by Dec 29, 2026',
+    source_quote: '2차 신청 2026년 12월 29일까지',
+  });
+  expect(overviewTiming(reading, uploadedOn, now).expired).toBe(false);
 });

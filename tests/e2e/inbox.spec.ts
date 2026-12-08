@@ -367,6 +367,124 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   expect(reads).toBe(2);
 });
 
+test('overview ranks eligible notices ahead of expired notices and updates at the cutoff', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T08:59:00Z'));
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  const notices = [
+    {
+      title: 'Ceramics exhibition',
+      date: 'Event: Dec 5–7, 2026',
+      priority: 'potential',
+    },
+    {
+      title: 'Required exam accommodation requests',
+      date: 'Submit by Dec 6, 2026',
+      priority: 'important',
+    },
+    {
+      title: 'Public astronomy workshop',
+      date: 'Event: Dec 7–9, 2026',
+      priority: 'potential',
+    },
+    {
+      title: 'Mandatory laboratory registration',
+      date: 'Register by Dec 8, 2026',
+      priority: 'important',
+      time: '18:00',
+    },
+  ];
+  const scene = posterFixture();
+  scene.scene.posters = notices.map(({ title }, index) => ({
+    ...scene.scene.posters[0],
+    label: title,
+    bounds: {
+      left: (index % 2) / 2,
+      top: Math.floor(index / 2) / 2,
+      right: (index % 2) / 2 + 0.5,
+      bottom: Math.floor(index / 2) / 2 + 0.5,
+    },
+  }));
+  await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
+  await page.route('**/api/overview', async (route) => {
+    const request = route.request();
+    const form = await new Request(request.url(), {
+      method: 'POST',
+      headers: request.headers(),
+      body: new Uint8Array(request.postDataBuffer()!),
+    }).formData();
+    const name = (form.get('image') as File).name;
+    const match = /-poster-(\d+)-overview\.jpg$/u.exec(name);
+    const notice = notices[Number(match?.[1]) - 1];
+    expect(notice, `Expected a fixture for ${name}`).toBeDefined();
+    const { title, date, priority, time } = notice;
+    const overview = overviewFixture();
+    overview.title = title;
+    overview.language = 'en';
+    overview.purpose = priority === 'important' ? 'obligation' : 'opportunity';
+    overview.points[0] = {
+      section: 'context',
+      text: title,
+      source_quote: title,
+    };
+    overview.points[1] = {
+      section: 'deadlines',
+      text: time ? `${date} at ${time}` : date,
+      source_quote: time ? `${date} at ${time}` : date,
+    };
+    overview.compact_facts = [{ kind: 'date', text: date, point: 1 }];
+    if (time)
+      overview.compact_facts.push({ kind: 'time', text: time, point: 1 });
+    await route.fulfill({ json: { overview, timing_ms: 1 } });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: 'Upload Image', exact: true }),
+  ).toBeEnabled();
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'board.png',
+    mimeType: 'image/png',
+    buffer: await sharp({
+      create: { width: 800, height: 800, channels: 3, background: '#eee' },
+    })
+      .png()
+      .toBuffer(),
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
+  const cards = page.getByRole('article');
+  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(
+    [3, 2, 1, 0].map((index) => notices[index].title),
+  );
+  await expect(cards.nth(0)).toHaveAttribute('data-priority', 'important');
+  await expect(cards.nth(1)).toHaveAttribute('data-priority', 'potential');
+  await expect(
+    cards.nth(2).getByText('Expired', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    cards.nth(3).getByText('Expired', { exact: true }),
+  ).toBeVisible();
+  await expect(cards.nth(1).getByText('Expired', { exact: true })).toBeHidden();
+
+  // Moving into the expired tier still works after interacting with the list.
+  await cards.nth(0).getByRole('button', { name: 'Source & checks' }).click();
+  await page.clock.setFixedTime(new Date('2026-12-08T09:01:00Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(
+    [2, 3, 1, 0].map((index) => notices[index].title),
+  );
+  await expect(
+    cards.nth(1).getByText('Expired', { exact: true }),
+  ).toBeVisible();
+});
+
 test('photo overview collapses and reopening it preserves board navigation', async ({
   page,
 }, info) => {

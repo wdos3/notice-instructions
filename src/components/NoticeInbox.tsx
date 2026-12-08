@@ -27,6 +27,7 @@ import {
   type OpenInboxNotice,
 } from '../useNoticeInbox';
 import { MAX_UPLOAD_BYTES } from '../imageUpload';
+import { overviewTiming } from '../overviewDate';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
@@ -153,14 +154,11 @@ export function NoticeInbox({
       ['selected', 'cancelled', 'failed', 'retake'].includes(entry.state),
   );
   const readings = ready.map((entry, index) => {
+    const reading = entry.overview!;
     const feedback = feedbackEntries.find(
       (item) => item.key === entry.feedbackKey,
     )?.value;
-    let decision = classifyOverview(
-      entry.overview!.overview,
-      profile,
-      feedback,
-    );
+    let decision = classifyOverview(reading.overview, profile, feedback);
     if (entry.result) {
       const full = classifyNotice(entry.result.analysis, profile, feedback);
       if (full.personalized && full.rule !== 'profile-metadata-unavailable')
@@ -175,10 +173,11 @@ export function NoticeInbox({
     const needsCheck =
       decision.needsCheck ||
       Boolean(entry.retakeReason) ||
-      entry.overview!.overview.uncertainties.length > 0 ||
-      Boolean(entry.overview!.inferences?.some((item) => !item.date_year)) ||
+      reading.overview.uncertainties.length > 0 ||
+      Boolean(reading.inferences?.some((item) => !item.date_year)) ||
       Boolean(entry.result?.analysis.uncertainties.length);
-    return { entry, index, decision, needsCheck };
+    const timing = overviewTiming(reading, entry.uploadedOn, now);
+    return { entry, index, decision, needsCheck, timing };
   });
   const matchingSources = new Map<string, Set<string>>();
   for (const [index, source] of sources.entries()) {
@@ -216,7 +215,7 @@ export function NoticeInbox({
       ocrText: (item) => item.entry.ocrText,
     },
   ).map(({ members, readingsDiffer }) => {
-    const representative = [...members].sort(
+    const preferred = [...members].sort(
       (a, b) =>
         weights[a.decision.level] - weights[b.decision.level] ||
         Number(Boolean(a.entry.retakeReason)) -
@@ -224,13 +223,25 @@ export function NoticeInbox({
         Number(a.needsCheck) - Number(b.needsCheck) ||
         b.entry.overview!.overview.points.length -
           a.entry.overview!.overview.points.length,
-    )[0];
-    const level = representative.decision.level;
+    );
+    const level = preferred[0].decision.level;
+    const representative =
+      preferred.find(
+        (item) => item.timing.hasEndDate && !item.timing.expired,
+      ) ??
+      preferred.find((item) => item.timing.expired) ??
+      preferred[0];
+    const expired = representative.timing.expired;
     return {
-      representative,
+      representative: {
+        ...representative,
+        expired,
+        decision: { ...representative.decision, level },
+      },
       readingsDiffer,
       members: members.map((item) => ({
         ...item,
+        expired,
         decision: { ...item.decision, level },
       })),
     };
@@ -240,30 +251,35 @@ export function NoticeInbox({
       group.members.map(({ entry }) => [entry.id, group] as const),
     ),
   );
+  const compareTiers = (
+    a: (typeof groups)[number]['representative'],
+    b: (typeof groups)[number]['representative'],
+  ) =>
+    Number(a.expired) - Number(b.expired) ||
+    weights[a.decision.level] - weights[b.decision.level];
   const priorityRanked = groups
     .flatMap((group) => group.members)
     .sort(
       (a, b) =>
-        weights[a.decision.level] - weights[b.decision.level] ||
+        compareTiers(a, b) ||
         Number(!matchedRules.has(a.decision.rule)) -
           Number(!matchedRules.has(b.decision.rule)) ||
         Number(lowerRelevanceRules.has(a.decision.rule)) -
           Number(lowerRelevanceRules.has(b.decision.rule)) ||
         a.index - b.index,
     );
-  const orderChanged =
-    frozenOrder !== null &&
-    priorityRanked.map((item) => item.entry.id).join(',') !==
-      frozenOrder.join(',');
+  const frozenPositions = new Map(frozenOrder?.map((id, index) => [id, index]));
   const ranked = frozenOrder
-    ? [...priorityRanked].sort((a, b) => {
-        const position = (id: string) => {
-          const index = frozenOrder.indexOf(id);
-          return index < 0 ? frozenOrder.length : index;
-        };
-        return position(a.entry.id) - position(b.entry.id);
-      })
+    ? [...priorityRanked].sort(
+        (a, b) =>
+          compareTiers(a, b) ||
+          (frozenPositions.get(a.entry.id) ?? frozenOrder.length) -
+            (frozenPositions.get(b.entry.id) ?? frozenOrder.length),
+      )
     : priorityRanked;
+  const orderChanged = ranked.some(
+    (item, index) => item.entry.id !== priorityRanked[index].entry.id,
+  );
   const freezeOrder = () =>
     setFrozenOrder(
       (previous) => previous ?? priorityRanked.map((item) => item.entry.id),
@@ -395,7 +411,7 @@ export function NoticeInbox({
   );
 
   const card = (
-    { entry, decision, needsCheck }: (typeof ranked)[number],
+    { entry, decision, needsCheck, timing }: (typeof ranked)[number],
     relatedNotices?: ReactNode,
     key = entry.id,
     relatedEntries?: readonly InboxEntry[],
@@ -408,7 +424,7 @@ export function NoticeInbox({
       source={sources.find((source) => source.id === entry.sourceId)}
       disabled={Boolean(detailId) || (!entry.result && disabled)}
       loading={detailId === entry.id}
-      now={now}
+      timing={timing}
       onOpen={(target, source = entry) => {
         if (source.id !== entry.id) jumpToOverview(source.id);
         void open(source, target);
@@ -721,7 +737,9 @@ export function NoticeInbox({
           <details className="inbox-filter-panel">
             <summary>
               <span>
-                {orderChanged ? 'Priority order held' : 'Sorted by priority'}
+                {orderChanged
+                  ? 'Priority order held'
+                  : 'Eligible notices first'}
               </span>
               <span className="inbox-filter-label">
                 <SlidersHorizontal size={16} aria-hidden="true" />
