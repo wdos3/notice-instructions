@@ -256,7 +256,7 @@ test('similar posters share priority and complementary details while keeping the
   await expect(mainCards.locator('.inbox-badge')).toHaveCount(2);
   await expect(
     mainCards.getByRole('button', {
-      name: 'Discount through Nov 30, 2026 Expired',
+      name: 'Discount through Nov 30, 2026 Discount ended',
     }),
   ).toBeVisible();
   await expect(

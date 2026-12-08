@@ -381,12 +381,13 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
   const notices = [
     {
       title: 'Ceramics exhibition',
-      date: 'Event: Dec 5–7, 2026',
+      date: 'Event: Dec 5–7',
       priority: 'potential',
     },
     {
       title: 'Required exam accommodation requests',
-      date: 'Submit by Dec 6, 2026',
+      date: 'Apply by Dec 6',
+      printed: '2차 모집: 2026. 11. 30 (월) ~ 12. 6 (일) 23:59 까지',
       priority: 'important',
     },
     {
@@ -424,7 +425,7 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
     const match = /-poster-(\d+)-overview\.jpg$/u.exec(name);
     const notice = notices[Number(match?.[1]) - 1];
     expect(notice, `Expected a fixture for ${name}`).toBeDefined();
-    const { title, date, priority, time } = notice;
+    const { title, date, priority, time, printed } = notice;
     const overview = overviewFixture();
     overview.title = title;
     overview.language = 'en';
@@ -437,7 +438,7 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
     overview.points[1] = {
       section: 'deadlines',
       text: time ? `${date} at ${time}` : date,
-      source_quote: time ? `${date} at ${time}` : date,
+      source_quote: printed ?? (time ? `${date} at ${time}` : date),
     };
     overview.compact_facts = [{ kind: 'date', text: date, point: 1 }];
     if (time)
@@ -467,6 +468,9 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
   await expect(cards.nth(1)).toHaveAttribute('data-priority', 'potential');
   await expect(
     cards.nth(2).getByText('Expired', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    cards.nth(2).getByText('Apply by Dec 6, 2026', { exact: true }),
   ).toBeVisible();
   await expect(
     cards.nth(3).getByText('Expired', { exact: true }),

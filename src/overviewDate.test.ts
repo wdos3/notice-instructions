@@ -12,7 +12,7 @@ it.each([
   ['Apply by Dec 28, 2026', undefined, 0],
   ['Apply by Dec 27, 2026', undefined, null],
   ['Apply by Jan 4', 2027, 7],
-  ['Apply by Jan 4', undefined, null],
+  ['Apply by Jan 4', undefined, 7],
   ['Apply by Jan 4, 2026', 2027, null],
   ['Apply by Feb 30, 2027', undefined, null],
   ['Apply by Jan 4–5, 2027', undefined, null],
@@ -31,7 +31,9 @@ it.each([
   ['Event: Nov 28', 2026, 'Event: Nov 28, 2026', true],
   ['Event: Dec 24–30', 2026, 'Event: Dec 24–30, 2026', false],
   ['Event: Dec 24–27, 2026', undefined, 'Event: Dec 24–27, 2026', true],
-  ['Event: Nov 28', undefined, 'Event: Nov 28', false],
+  ['Event: Nov 28', undefined, 'Event: Nov 28, 2026', true],
+  ['Event: Apr 28', undefined, 'Event: Apr 28', false],
+  ['Apply Nov 25-Dec 20, 2025', undefined, 'Apply Nov 25-Dec 20, 2025', true],
   ['Apply from Dec 27, 2026', undefined, 'Apply from Dec 27, 2026', false],
   ['Apply from Dec 25–27, 2026', undefined, 'Apply from Dec 25–27, 2026', true],
   ["Apply by Dec 27, '26", 2026, 'Apply by Dec 27, 2026', true],
@@ -41,6 +43,42 @@ it.each([
     expect(overviewDate(text, uploadedOn, now, inferred)).toMatchObject({
       text: label,
       expired,
+    });
+  },
+);
+
+it.each([
+  [
+    'Apply by Nov 30',
+    '서류 모집 기간 | 2026.11.11(수)~11.30(월)',
+    '2026-11-30',
+  ],
+  ['Apply Nov 9–30', '5기 모집 — 11.09(월)~11.30(월)', '2026-11-30'],
+  [
+    'Apply by Dec 6',
+    '2차 모집: 2026. 11. 30 (월) ~ 12. 6 (일) 23:59 까지',
+    '2026-12-06',
+  ],
+  ['Apply by Nov 30', 'Application window November 11–30, 2025.', '2025-11-30'],
+  ['Apply by Nov 30(월)', '5기 모집 11.09(월)~11.30(월)', '2026-11-30'],
+  ['Apply by Dec 6, 2026, 23:59 (second round)', '', '2026-12-06'],
+  ['Apply by Nov 30', '11.30(화)', null],
+  ['Event: Jan 2', '2026.12.31~1.2', '2027-01-02'],
+])(
+  'resolves %s from its source and the upload date',
+  (text, source, endDate) => {
+    expect(
+      overviewDate(
+        text,
+        '2026-12-08',
+        new Date('2026-12-08T03:00:00Z'),
+        undefined,
+        undefined,
+        source,
+      ),
+    ).toMatchObject({
+      endDate,
+      expired: Boolean(endDate && endDate < '2026-12-08'),
     });
   },
 );
@@ -126,4 +164,11 @@ it('finds a past application deadline alongside a future event', () => {
     source_quote: '2차 신청 2026년 12월 29일까지',
   });
   expect(overviewTiming(reading, uploadedOn, now).expired).toBe(false);
+  overview.compact_facts = [
+    { kind: 'date', text: 'Apply by Dec 27, 2026', point: 1 },
+  ];
+  expect(overviewTiming(reading, uploadedOn, now)).toMatchObject({
+    expired: false,
+    pastDateLabel: 'Deadline passed',
+  });
 });

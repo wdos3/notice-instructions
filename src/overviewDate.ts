@@ -10,7 +10,11 @@ const deadlinePrefix =
 const discountPrefix = /^(?:discount|early[- ]bird)\b/iu;
 const openingPrefix = /^(?:apply|register|submit|rsvp|sign up) from\b/iu;
 const eventPrefix = /^(?:event(?: dates?)?|dates?|schedule):\s*/iu;
-const rangeSeparator = /\s*(?:[–—~]|\s+to\s+|\s+-\s+)\s*/iu;
+const rangeSeparator = /\s*(?:[–—~−]|\s+(?:to|through)\s+|\s+-\s+)\s*/iu;
+const weekdayName =
+  /\s*\((?:[월화수목금토일](?:요일)?|Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)[.]?\)/giu;
+const weekdayNames = ['일', '월', '화', '수', '목', '금', '토'];
+const recentDateWindowMs = 62 * 86_400_000;
 const months = [
   'january',
   'february',
@@ -63,12 +67,83 @@ function cutoffTime(time: string | undefined) {
   return `${String(hour24).padStart(2, '0')}:${match[2] ?? '00'}`;
 }
 
+function isoDate(year: number, month: number, day: number) {
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return calendarDate(iso) ? iso : null;
+}
+
+function printedDateEvidence(source: string, month: number, day: number) {
+  const years = new Set<number>();
+  const weekdays = new Set<number>();
+  const printedText = source.normalize('NFKC');
+  let previous: { year: number | null; month: number; end: number } | undefined;
+  // A range may print the year once, before its first endpoint.
+  const dates =
+    /(?<![\d./])(?:(\d{4})\s*(?:[./-]|년)\s*)?(1[0-2]|0?[1-9])\s*(?:[./-]|월)\s*(3[01]|[12]\d|0?[1-9])(?!\d)(?:\s*일)?(?:\.?\s*\(([월화수목금토일])(?:요일)?\))?/gu;
+  for (const match of printedText.matchAll(dates)) {
+    const [, printed, monthText, dayText, weekday] = match;
+    const currentMonth = Number(monthText);
+    const bridge = previous && printedText.slice(previous.end, match.index);
+    const year = printed
+      ? Number(printed)
+      : previous?.year && /^\s*(?:[–—~−-]|to|through)\s*$/iu.test(bridge ?? '')
+        ? previous.year + Number(currentMonth < previous.month)
+        : null;
+    if (month === currentMonth && day === Number(dayText)) {
+      if (year && isoDate(year, month, day)) years.add(year);
+      if (weekday) weekdays.add(weekdayNames.indexOf(weekday));
+    }
+    previous = {
+      year,
+      month: currentMonth,
+      end: match.index + match[0].length,
+    };
+  }
+  const name = months[month - 1];
+  const english = new RegExp(
+    `\\b(?:${name}|${name.slice(0, 3)}${month === 9 ? 't?' : ''})\\.?\\s+(?:\\d{1,2}\\s*[–—~-]\\s*)?0?${day}(?:st|nd|rd|th)?,?\\s+([12]\\d{3})\\b`,
+    'giu',
+  );
+  for (const [, printed] of printedText.matchAll(english)) {
+    const year = Number(printed);
+    if (isoDate(year, month, day)) years.add(year);
+  }
+  return { years, weekdays };
+}
+
+function recentDateYear(
+  uploadedOn: string,
+  month: number,
+  day: number,
+  abbreviated: number | null | undefined,
+  weekdays: Set<number>,
+) {
+  const uploadYear = Number(uploadedOn.slice(0, 4));
+  const uploaded = Date.parse(uploadedOn);
+  if (!calendarDate(uploadedOn)) return null;
+  const candidates = [uploadYear - 1, uploadYear, uploadYear + 1].filter(
+    (year) => {
+      if (abbreviated != null && abbreviated !== year % 100) return false;
+      const iso = isoDate(year, month, day);
+      if (!iso) return false;
+      const date = new Date(iso);
+      return (
+        Math.abs(date.getTime() - uploaded) <= recentDateWindowMs &&
+        (!weekdays.size ||
+          (weekdays.size === 1 && weekdays.has(date.getUTCDay())))
+      );
+    },
+  );
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 export function overviewDate(
   text: string,
   uploadedOn: string,
   now: Date,
   inferredYear?: number,
   time?: string,
+  source = '',
 ) {
   const deadline = deadlinePrefix.test(text);
   const undecided = {
@@ -77,11 +152,17 @@ export function overviewDate(
     expired: false,
     daysLeft: null,
     endDate: null,
+    assumedYear: false,
   };
-  const schedule = text
+  const cleaned = text.replace(weekdayName, '');
+  const schedule = cleaned
     .replace(deadline ? deadlinePrefix : eventPrefix, '')
-    .replace(/\.$/u, '');
-  const [dateText, inlineTime] = schedule.split(/\s+at\s+/iu);
+    .replace(/\.$/u, '')
+    .replace(/\s+\((?:first|second|third|final|round \d+)(?: round)?\)$/iu, '');
+  const [dateText, inlineTime] = schedule.split(
+    /\s+at\s+|,\s*(?=\d{1,2}(?::[0-5]\d|\s*[ap]\.?m)\b)/iu,
+    2,
+  );
   const single = dateParts(dateText);
   const range = dateText.split(rangeSeparator);
   const shortRange = /^([a-z]+\.?\s+\d{1,2})\s*-\s*(.+)$/iu.exec(dateText);
@@ -98,25 +179,42 @@ export function overviewDate(
       ? inferredYear
       : null;
   const startYear = start?.year && start.year + Number(end.month < start.month);
-  const year = end.year ?? startYear ?? usableInferredYear;
-  if (!year) return undecided;
-  const iso = `${year}-${String(end.month).padStart(2, '0')}-${String(end.day).padStart(2, '0')}`;
-  if (!calendarDate(iso)) return undecided;
+  const { years, weekdays } = printedDateEvidence(source, end.month, end.day);
+  const printedYear = years.size === 1 ? [...years][0] : null;
+  const supportedYear =
+    end.year ??
+    startYear ??
+    printedYear ??
+    (years.size > 1 ? null : usableInferredYear);
+  const year =
+    supportedYear ??
+    (years.size > 1
+      ? null
+      : recentDateYear(
+          uploadedOn,
+          end.month,
+          end.day,
+          abbreviatedYear,
+          weekdays,
+        ));
+  if (!year || (abbreviatedYear != null && year % 100 !== abbreviatedYear))
+    return undecided;
+  const iso = isoDate(year, end.month, end.day);
+  if (!iso) return undecided;
 
   const displayText =
     !end.year && !startYear
-      ? text.replace(
+      ? cleaned.replace(
           dateText,
           `${dateText.replace(/,?\s+['’]\d{2}$/u, '')}, ${year}`,
         )
       : text;
   const hours = (time ?? inlineTime)?.split(/\s*(?:[–—~-]|\bto\b)\s*/iu);
-  const cutoff =
-    hours?.length === 2
+  const cutoff = deadline
+    ? cutoffTime(time ?? inlineTime)
+    : hours?.length === 2
       ? cutoffTime(hours[1])
-      : deadline
-        ? cutoffTime(hours?.[0])
-        : null;
+      : null;
   const expired =
     iso < seoulCalendarDate(now) ||
     Boolean(cutoff && now.getTime() >= Date.parse(`${iso}T${cutoff}:00+09:00`));
@@ -127,6 +225,7 @@ export function overviewDate(
     expired,
     daysLeft: deadline && !expired && days >= 0 && days <= 7 ? days : null,
     endDate: iso,
+    assumedYear: supportedYear === null,
   };
 }
 
@@ -141,15 +240,23 @@ export function overviewTiming(
   const dates = readableOverviewPoints(overview).filter(
     (point) => point.section === 'deadlines',
   );
-  const readDate = (text: string, index: number) =>
-    overviewDate(
+  const readDate = (text: string, index: number) => {
+    const printed = deadlinePrefix.test(text)
+      ? overview.grouping_identity?.application_window
+      : overview.grouping_identity?.event_schedule;
+    const source = [overview.points[index]?.source_quote, printed]
+      .filter(Boolean)
+      .join('\n');
+    return overviewDate(
       text,
       uploadedOn,
       now,
       inferences?.find((item) => item.date_year?.point === index)?.date_year
         ?.year,
       facts.find((fact) => fact.kind === 'time' && fact.point === index)?.text,
+      source,
     );
+  };
   const fallback = facts.length === 0 ? dates[0] : undefined;
   const primary = compact
     ? { text: compact.text, index: compact.point }
@@ -174,5 +281,14 @@ export function overviewTiming(
     const datesOfKind = knownDates.filter((item) => item.deadline === deadline);
     return datesOfKind.length > 0 && datesOfKind.every((item) => item.expired);
   });
-  return { date, expired, hasEndDate: knownDates.length > 0 };
+  const pastDateLabel = date?.expired
+    ? expired
+      ? 'Expired'
+      : discountPrefix.test(date.text)
+        ? 'Discount ended'
+        : date.deadline
+          ? 'Deadline passed'
+          : 'Event ended'
+    : null;
+  return { date, expired, pastDateLabel, hasEndDate: knownDates.length > 0 };
 }

@@ -215,13 +215,12 @@ export function NoticeOverviewCard({
                     <span>{date?.text ?? fact.text}</span>{' '}
                     {(date?.expired || daysLeft !== null) && (
                       <span className="inbox-deadline-badge">
-                        {date?.expired
-                          ? 'Expired'
-                          : daysLeft === 0
+                        {timing.pastDateLabel ??
+                          (daysLeft === 0
                             ? 'Due today'
                             : daysLeft === 1
                               ? '1 day left'
-                              : `${daysLeft} days left`}
+                              : `${daysLeft} days left`)}
                       </span>
                     )}
                   </span>
@@ -305,6 +304,12 @@ export function NoticeOverviewCard({
             </small>
           </p>
         ))}
+        {timing.date?.assumedYear && (
+          <p className="inbox-check">
+            The date uses the year nearest to your upload under the
+            recent-notice assumption. Check the original if the notice is older.
+          </p>
+        )}
         {inferences.length > 0 && (
           <p>
             Confidence is a model estimate. Inferences do not determine
