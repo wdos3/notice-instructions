@@ -20,7 +20,8 @@ function modelScene(scene = posterFixture().scene) {
     ...scene,
     posters: scene.posters.map((poster) => ({
       ...poster,
-      covered_by_poster: false,
+      paper_overlap: 'none',
+      visible_content: 'notice',
     })),
   };
 }
@@ -96,12 +97,10 @@ describe('poster detection', () => {
   it('fails closed on malformed bounds without silently reading the board as one notice', async () => {
     const scene = posterFixture().scene;
     scene.posters[0].bounds.left = 1;
-    const parse = vi
-      .fn()
-      .mockResolvedValue({
-        status: 'completed',
-        output_parsed: modelScene(scene),
-      });
+    const parse = vi.fn().mockResolvedValue({
+      status: 'completed',
+      output_parsed: modelScene(scene),
+    });
     await expect(
       createPosterDetector(config, { parse })(
         await source(),
@@ -116,12 +115,10 @@ describe('poster detection', () => {
       label: 'Partial Microsoft Azure notice at left edge',
       bounds: { left: 0, top: 0.537, right: 0.049, bottom: 0.929 },
     });
-    const parse = vi
-      .fn()
-      .mockResolvedValue({
-        status: 'completed',
-        output_parsed: modelScene(scene),
-      });
+    const parse = vi.fn().mockResolvedValue({
+      status: 'completed',
+      output_parsed: modelScene(scene),
+    });
     const result = await createPosterDetector(config, { parse })(
       await source(),
       new AbortController().signal,
@@ -130,36 +127,44 @@ describe('poster detection', () => {
     expect(result.result.scene.photo_retake_reason).toBeNull();
     expect(parse).toHaveBeenCalledOnce();
   });
-  it('returns the front poster and nearby slight overlaps without exposing the covered candidate', async () => {
+  it('keeps front and slightly overlapping notices while filtering covered bodies and artwork fragments', async () => {
     const scene = posterFixture().scene;
     const poster = scene.posters[0];
     const foreground = {
       ...poster,
-      label: 'Front notice',
-      bounds: { left: 0.12, top: 0.25, right: 0.46, bottom: 0.7 },
+      label: 'Front event flyer',
+      bounds: { left: 0.531, top: 0.351, right: 0.835, bottom: 0.586 },
     };
     const left = {
       ...poster,
       label: 'Left side notice',
-      bounds: { left: 0.56, top: 0.12, right: 0.75, bottom: 0.57 },
+      bounds: { left: 0.06, top: 0.12, right: 0.25, bottom: 0.57 },
     };
     const right = {
       ...poster,
       label: 'Right side notice',
-      bounds: { left: 0.73, top: 0.49, right: 0.95, bottom: 0.92 },
+      bounds: { left: 0.23, top: 0.49, right: 0.45, bottom: 0.92 },
     };
     const covered = {
       ...poster,
-      label: 'Readable headline from the covered notice',
-      bounds: { left: 0.06, top: 0.1, right: 0.51, bottom: 0.88 },
-      retake_reason: 'The top sheet covers its printed details.',
-      covered_by_poster: true,
+      label: 'Recruitment notice with a visible headline and date',
+      bounds: { left: 0.588, top: 0.197, right: 0.989, bottom: 0.586 },
+      paper_overlap: 'body_covered',
+      visible_content: 'notice',
+    };
+    const backdrop = {
+      ...poster,
+      label: 'Exposed logo and artwork behind two small flyers',
+      bounds: { left: 0.526, top: 0.535, right: 0.954, bottom: 0.79 },
+      paper_overlap: 'margin_only',
+      visible_content: 'fragment',
     };
     const detected = modelScene({
       ...scene,
       posters: [foreground, left, right],
     });
-    detected.posters.unshift(covered);
+    detected.posters[1].paper_overlap = 'margin_only';
+    detected.posters.unshift(covered, backdrop);
     const parse = vi
       .fn()
       .mockResolvedValue({ status: 'completed', output_parsed: detected });

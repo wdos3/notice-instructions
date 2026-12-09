@@ -20,10 +20,15 @@ const detectedSceneSchema = posterSceneSchema.extend({
   posters: z
     .array(
       posterSceneSchema.shape.posters.element.extend({
-        covered_by_poster: z
-          .boolean()
+        paper_overlap: z
+          .enum(['none', 'margin_only', 'body_covered'])
           .describe(
-            'True only for a back sheet substantially covered by a separate foreground notice.',
+            'Use body_covered for the back sheet if another notice crosses into its printed interior. Use margin_only for a slight overlap at an edge or corner.',
+          ),
+        visible_content: z
+          .enum(['notice', 'fragment'])
+          .describe(
+            'Use fragment if the visible area contains only branding, artwork, a partial header, or content printed on a different sheet.',
           ),
       }),
     )
@@ -113,7 +118,7 @@ export function createPosterDetector(
               content: [
                 {
                   type: 'input_text',
-                  text: 'Locate and assess each separate notice. Coordinates refer to this upright image.',
+                  text: 'Trace the front and back paper layers before locating notices. Report only independently visible notices. Coordinates refer to this upright image.',
                 },
                 {
                   type: 'input_image',
@@ -157,8 +162,10 @@ export function createPosterDetector(
         {
           ...detected,
           posters: detected.posters.flatMap(
-            ({ covered_by_poster, ...poster }) =>
-              covered_by_poster ? [] : [poster],
+            ({ paper_overlap, visible_content, ...poster }) =>
+              paper_overlap === 'body_covered' || visible_content === 'fragment'
+                ? []
+                : [poster],
           ),
         },
         prepared.info,
