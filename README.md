@@ -131,7 +131,6 @@ The implementation uses the current official JavaScript SDK, Responses API image
 | `UPSTASH_REDIS_REST_TOKEN`             | Unset       | Server-only Redis REST token; never expose it to the browser.                                                                                  |
 | `SHARED_LIMITS_REQUIRED`               | `false`     | Refuse live analysis if the shared store is not configured.                                                                                    |
 | `NOTICE_LIMIT_NAMESPACE`               | `visnotice` | Shared key namespace; use distinct values for environments that need separate limits.                                                          |
-| `DAILY_ANALYSIS_CALL_LIMIT`            | `100`       | Analysis attempts per UTC day; each comparison model consumes an attempt.                                                                      |
 | `DAILY_ANALYSIS_BUDGET_USD`            | Unset       | Optional estimated USD admission budget; requires a per-attempt reservation.                                                                   |
 | `ANALYSIS_BUDGET_RESERVATION_USD`      | Unset       | Configured amount reserved before each analysis attempt, reconciled when cost is available.                                                    |
 | `OPERATIONS_TELEMETRY_ENABLED`         | `false`     | Emit bounded request ID, status/code, duration, and cancellation metadata; excludes document contents.                                         |
@@ -332,13 +331,13 @@ Switching `OPENAI_MODEL` lets you analyze the same photograph with cheaper and m
 
 ### Shared operational limits
 
-`server/operations.ts` adds a daily analysis-attempt limit and optional estimated USD admission budget. Every model call in a comparison reserves an attempt; cancellation or a potentially billed failure does not make an already started attempt free. Days use UTC. The normal request-rate and concurrency checks also remain in place.
+`server/operations.ts` enforces request-rate and concurrency limits and supports an optional estimated USD budget per UTC day. With the budget enabled, each model call reserves its own estimated cost, including each call in a comparison. Calls with unknown costs retain their reservations.
 
 With `UPSTASH_REDIS_REST_URL` and its server-only token configured, atomic Redis scripts share counters and active leases across instances. See the official [Upstash Redis REST documentation](https://upstash.com/docs/redis/features/restapi) for the HTTPS endpoint and token. Use the same namespace for instances sharing a limit, or distinct namespaces for isolated environments. No uploaded photo, result, prompt, or contact is sent to this store. The shared store is optional and is not enabled merely by deploying this code.
 
 Without Redis, counters are per process and reset on restart; they cannot impose a global limit across Vercel instances. `SHARED_LIMITS_REQUIRED=true` refuses analysis without the store. If a configured Redis store is unavailable, admission fails closed instead of silently falling back to weaker local counters.
 
-On Vercel, the linked Redis integration can supply `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead. Production and Preview can share one store with different `NOTICE_LIMIT_NAMESPACE` values and their own concurrent and daily limits.
+On Vercel, the linked Redis integration can supply `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead. Production and Preview can share one store with different `NOTICE_LIMIT_NAMESPACE` values and their own rate limits, concurrent capacity, and optional daily budgets.
 
 A USD budget requires `ANALYSIS_BUDGET_RESERVATION_USD`: reserve a configured estimate before each attempt, then settle available usage-based costs. Unknown costs keep the reservation; actual costs may exceed it. This protects estimated admission, **not an invoice-level hard spending cap**. Choose reservations conservatively and use provider account controls as appropriate. Optional telemetry emits only fixed request IDs, outcome codes/status, durations, and cancellation flags; it does not log source content or provider error bodies.
 
@@ -364,7 +363,7 @@ An `API_INVALID_KEY` error means OpenAI rejected the credential with `401 invali
 
 Permission errors are reported separately. A restricted key must allow the Responses API endpoint, and the associated project must have access to the selected model. See the official [API error guide](https://developers.openai.com/api/docs/guides/error-codes). Model compatibility and account access are separate checks.
 
-The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, output limits, content filtering, malformed/refused model output, unreadable or non-document images, unsupported language, rate/daily limits, shared-store failure, network failure, and server failure. Incomplete results are not shown, and an output limit is not attributed to photograph quality. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
+The server and UI handle unsupported type, excessive size, invalid image data, authentication failure, timeout, output limits, content filtering, malformed/refused model output, unreadable or non-document images, unsupported language, rate limits, budget exhaustion, shared-store failure, network failure, and server failure. Incomplete results are not shown, and an output limit is not attributed to photograph quality. User-facing messages explain whether to choose another image, retake the photograph, retry later, or ask the operator to fix server configuration.
 
 Korean and English notices are the intended scope. Small text, glare, shadows, dense tables, seals, handwriting, and strong perspective distortion can still defeat a multimodal model. The prototype cannot guarantee complete extraction or hallucination-free instructions. The analyzer is instructed to leave missing years, deadlines, amounts, and submission procedures unfilled; important details still require source comparison.
 

@@ -7,7 +7,6 @@ export interface OperationsConfig {
   redisToken?: string;
   requireShared: boolean;
   namespace: string;
-  dailyCalls: number;
   budgetMicros: number | null;
   reservationMicros: number;
   telemetryEnabled: boolean;
@@ -42,9 +41,6 @@ export function loadOperationsConfig(
     if (value === 'true') return true;
     throw new Error(`${name} must be true or false.`);
   };
-  const dailyCalls = Number(env.DAILY_ANALYSIS_CALL_LIMIT || 100);
-  if (!Number.isSafeInteger(dailyCalls) || dailyCalls < 1)
-    throw new Error('DAILY_ANALYSIS_CALL_LIMIT must be a positive integer.');
   const micros = (value: string | undefined, name: string): number | null => {
     if (!value?.trim()) return null;
     const result = Math.ceil(Number(value) * 1_000_000);
@@ -72,7 +68,6 @@ export function loadOperationsConfig(
     redisToken,
     requireShared: flag(env.SHARED_LIMITS_REQUIRED, 'SHARED_LIMITS_REQUIRED'),
     namespace,
-    dailyCalls,
     budgetMicros,
     reservationMicros: reservationMicros ?? 0,
     telemetryEnabled: flag(
@@ -105,11 +100,6 @@ function denied(code: number): never {
       503,
     ],
     3: [
-      'DAILY_LIMIT',
-      'The analysis limit for today has been reached. You can still open saved notices.',
-      429,
-    ],
-    4: [
       'DAILY_BUDGET',
       'The analysis budget for today has been reached. You can still open saved notices.',
       429,
@@ -132,18 +122,15 @@ function actualMicros(cost: number | null, reservation: number) {
     : reservation;
 }
 
-// Keys share a hash tag. One atomic script checks capacity and reserves one
-// provider call, not one upload; comparisons therefore count each model call.
+// Keys share a hash tag so capacity checks and cost reservations are atomic.
 const acquireScript = `
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
 if tonumber(redis.call('GET', KEYS[2]) or '0') >= tonumber(ARGV[3]) then return 1 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 2 end
-if tonumber(redis.call('GET', KEYS[3]) or '0') >= tonumber(ARGV[5]) then return 3 end
-if tonumber(ARGV[6]) > 0 and tonumber(redis.call('GET', KEYS[4]) or '0') + tonumber(ARGV[7]) > tonumber(ARGV[6]) then return 4 end
-redis.call('INCR', KEYS[2]); redis.call('PEXPIRE', KEYS[2], ARGV[8])
-redis.call('INCR', KEYS[3]); redis.call('EXPIRE', KEYS[3], 172800)
-redis.call('INCRBY', KEYS[4], ARGV[7]); redis.call('EXPIRE', KEYS[4], 172800)
-redis.call('ZADD', KEYS[1], ARGV[9], ARGV[2]); redis.call('PEXPIRE', KEYS[1], ARGV[10])
+if tonumber(ARGV[5]) > 0 and tonumber(redis.call('GET', KEYS[3]) or '0') + tonumber(ARGV[6]) > tonumber(ARGV[5]) then return 3 end
+redis.call('INCR', KEYS[2]); redis.call('PEXPIRE', KEYS[2], ARGV[7])
+redis.call('INCRBY', KEYS[3], ARGV[6]); redis.call('EXPIRE', KEYS[3], 172800)
+redis.call('ZADD', KEYS[1], ARGV[8], ARGV[2]); redis.call('PEXPIRE', KEYS[1], ARGV[9])
 return 0`;
 const finishScript = `
 if redis.call('SET', KEYS[3], '1', 'NX', 'EX', 172800) then
@@ -166,7 +153,7 @@ export function createAnalysisGuard(
     createHmac('sha256', secret).update(client).digest('hex');
   const leases = new Set<string>();
   const windows = new Map<string, { count: number; ends: number }>();
-  const days = new Map<string, { calls: number; micros: number }>();
+  const days = new Map<string, { micros: number }>();
   async function execute(
     script: string,
     keys: string[],
@@ -182,7 +169,7 @@ export function createAnalysisGuard(
         body: JSON.stringify(['EVAL', script, keys.length, ...keys, ...args]),
         signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok) return denied(5);
+      if (!response.ok) return denied(4);
       const data: unknown = await response.json();
       if (
         !data ||
@@ -191,7 +178,7 @@ export function createAnalysisGuard(
         typeof data.result !== 'number' ||
         !Number.isInteger(data.result)
       )
-        return denied(5);
+        return denied(4);
       return data.result;
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -204,7 +191,7 @@ export function createAnalysisGuard(
   }
   return {
     acquire: async (client, stage = 'detail') => {
-      if (config.requireShared && !config.redisUrl) return denied(5);
+      if (config.requireShared && !config.redisUrl) return denied(4);
       const time = now();
       const day = new Date(time).toISOString().slice(0, 10);
       const bucket = Math.floor(time / app.rateLimitWindowMs);
@@ -221,18 +208,12 @@ export function createAnalysisGuard(
         const ttl = Math.max(app.timeoutMs, app.overview.timeoutMs) + 30_000;
         const outcome = await execute(
           acquireScript,
-          [
-            concurrentKey,
-            `${prefix}:rate:${rateKey}:${bucket}`,
-            `${prefix}:calls:${day}`,
-            budgetKey,
-          ],
+          [concurrentKey, `${prefix}:rate:${rateKey}:${bucket}`, budgetKey],
           [
             time,
             lease,
             rateLimit,
             app.maxConcurrentAnalyses,
-            config.dailyCalls,
             config.budgetMicros ?? 0,
             config.reservationMicros,
             app.rateLimitWindowMs * 2,
@@ -265,17 +246,15 @@ export function createAnalysisGuard(
         count: 0,
         ends: (bucket + 1) * app.rateLimitWindowMs,
       };
-      const ledger = days.get(day) ?? { calls: 0, micros: 0 };
+      const ledger = days.get(day) ?? { micros: 0 };
       if (rate.count >= rateLimit) return denied(1);
       if (leases.size >= app.maxConcurrentAnalyses) return denied(2);
-      if (ledger.calls >= config.dailyCalls) return denied(3);
       if (
         config.budgetMicros !== null &&
         ledger.micros + config.reservationMicros > config.budgetMicros
       )
-        return denied(4);
+        return denied(3);
       rate.count += 1;
-      ledger.calls += 1;
       ledger.micros += config.reservationMicros;
       windows.set(rateKey, rate);
       days.set(day, ledger);

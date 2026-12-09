@@ -36,7 +36,7 @@ describe('provider-call limits', () => {
     await (await guard.acquire('client', 'overview')).finish(0);
     await (await guard.acquire('client', 'detail')).finish(0);
   });
-  it('keeps Redis stage rate keys separate without splitting global concurrency, daily calls or budget', async () => {
+  it('shares Redis concurrency and budget across separate stage rate limits', async () => {
     const send = vi.fn<typeof fetch>().mockImplementation(
       async () =>
         new Response(JSON.stringify({ result: 0 }), {
@@ -58,51 +58,36 @@ describe('provider-call limits', () => {
     );
     expect(commands[0][3]).toBe(commands[1][3]);
     expect(commands[0][4]).not.toBe(commands[1][4]);
-    expect(commands[0].slice(5, 7)).toEqual(commands[1].slice(5, 7));
-    expect(commands[0][9]).toBe(app.overviewRateLimitRequests);
-    expect(commands[1][9]).toBe(app.rateLimitRequests);
+    expect(commands[0][5]).toBe(commands[1][5]);
+    expect(commands[0][8]).toBe(app.overviewRateLimitRequests);
+    expect(commands[1][8]).toBe(app.rateLimitRequests);
   });
-  it('separates overview/detail minute windows but shares the daily call allowance', async () => {
-    const config = loadConfig({
-      RATE_LIMIT_REQUESTS: '1',
-      OVERVIEW_RATE_LIMIT_REQUESTS: '1',
-      MAX_CONCURRENT_ANALYSES: '2',
-    });
-    const guard = createAnalysisGuard(
-      config,
-      loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '2' }),
-    );
-    await (await guard.acquire('same-client', 'overview')).finish(0);
-    await expect(
-      guard.acquire('same-client', 'overview'),
-    ).rejects.toMatchObject({ code: 'RATE_LIMIT' });
-    await (await guard.acquire('same-client', 'detail')).finish(0);
-    await expect(
-      guard.acquire('other-client', 'overview'),
-    ).rejects.toMatchObject({ code: 'DAILY_LIMIT' });
-  });
-  it('counts every comparison call and retains failed/unknown attempt reservations', async () => {
+  it('admits more than 100 analyses in one day even with the retired cap configured', async () => {
     const guard = createAnalysisGuard(
       app,
-      loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '2' }),
+      loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '100' }),
+      { now: () => Date.parse('2026-11-19T12:00:00Z') },
     );
-    const a = await guard.acquire('client');
-    const b = await guard.acquire('client');
+    for (let index = 0; index < 100; index++)
+      await (await guard.acquire('client', 'detail')).finish(0);
+    await (await guard.acquire('other-client', 'overview')).finish(0);
+  });
+  it('limits concurrent analyses across clients and both stages', async () => {
+    const guard = createAnalysisGuard(app, loadOperationsConfig({}));
+    const a = await guard.acquire('client', 'overview');
+    const b = await guard.acquire('client', 'detail');
     await expect(guard.acquire('another-client')).rejects.toMatchObject({
       code: 'SERVER_BUSY',
     });
-    await a.finish(null);
-    await b.finish(null);
-    await expect(guard.acquire('client')).rejects.toMatchObject({
-      code: 'DAILY_LIMIT',
-    });
+    await a.finish(0);
+    await (await guard.acquire('another-client')).finish(0);
+    await b.finish(0);
   });
-  it('settles known cost once and resets the UTC day without freeing active work', async () => {
+  it('settles known cost once and opens a new budget at UTC midnight', async () => {
     let time = Date.parse('2026-10-13T23:59:00Z');
     const guard = createAnalysisGuard(
       app,
       loadOperationsConfig({
-        DAILY_ANALYSIS_CALL_LIMIT: '1',
         DAILY_ANALYSIS_BUDGET_USD: '0.1',
         ANALYSIS_BUDGET_RESERVATION_USD: '0.1',
       }),
@@ -110,12 +95,12 @@ describe('provider-call limits', () => {
     );
     const lease = await guard.acquire('client');
     await lease.finish(0.01);
-    await lease.finish(0.9);
+    await lease.finish(0);
     await expect(guard.acquire('client')).rejects.toMatchObject({
-      code: 'DAILY_LIMIT',
+      code: 'DAILY_BUDGET',
     });
     time += 120_000;
-    expect(await guard.acquire('client')).toBeTruthy();
+    await (await guard.acquire('client')).finish(0);
   });
   it('never refunds an unknown bill as zero', async () => {
     const guard = createAnalysisGuard(
@@ -147,7 +132,6 @@ describe('provider-call limits', () => {
       KV_REST_API_TOKEN: 'integration-token',
     },
     { DAILY_ANALYSIS_BUDGET_USD: '1' },
-    { DAILY_ANALYSIS_CALL_LIMIT: '-1' },
     { OPERATIONS_TELEMETRY_ENABLED: 'yes' },
     {
       UPSTASH_REDIS_REST_URL: 'http://limits.example',
@@ -198,7 +182,7 @@ describe('provider-call limits', () => {
       send.mock.calls[0][1]!.body as string,
     ) as unknown[];
     expect(command[0]).toBe('EVAL');
-    expect(command[2]).toBe(4);
+    expect(command[2]).toBe(3);
     expect(command[1]).toContain('ZCARD');
     expect(JSON.stringify(command)).not.toContain('private-client-ip');
     expect(JSON.stringify(command)).not.toContain('server-only-token');

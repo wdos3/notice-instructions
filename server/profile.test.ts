@@ -181,10 +181,13 @@ describe('preference endpoint boundaries', () => {
       .expect(429);
     expect(profileInterpreter).toHaveBeenCalledTimes(1);
   });
-  it('shares the daily call guard with photo analysis', async () => {
+  it('shares the daily budget with photo analysis', async () => {
     const guard = createAnalysisGuard(
       config,
-      loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '1' }),
+      loadOperationsConfig({
+        DAILY_ANALYSIS_BUDGET_USD: '0.1',
+        ANALYSIS_BUDGET_RESERVATION_USD: '0.1',
+      }),
     );
     const analyzer = vi.fn().mockResolvedValue({
       analysis: demos[0].analysis,
@@ -210,7 +213,7 @@ describe('preference endpoint boundaries', () => {
       .post('/api/analyze')
       .attach('image', png, 'test.png')
       .expect(429);
-    expect(response.body.error.code).toBe('DAILY_LIMIT');
+    expect(response.body.error.code).toBe('DAILY_BUDGET');
     expect(analyzer).not.toHaveBeenCalled();
   });
   it('keeps manual profile use possible when live interpretation is unconfigured', async () => {

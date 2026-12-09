@@ -66,8 +66,11 @@ describe('HTTP application', () => {
     );
     expect(analyzer).toHaveBeenCalledTimes(1);
   });
-  it('shares an injected call guard across app instances and records bounded diagnostics', async () => {
-    const operations = loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '1' });
+  it('shares an injected budget guard across app instances and records bounded diagnostics', async () => {
+    const operations = loadOperationsConfig({
+      DAILY_ANALYSIS_BUDGET_USD: '0.1',
+      ANALYSIS_BUDGET_RESERVATION_USD: '0.1',
+    });
     const guard = createAnalysisGuard(config, operations);
     const telemetry = vi.fn();
     const first = createApp({
@@ -91,7 +94,7 @@ describe('HTTP application', () => {
       .attach('image', png, 'private-filename.png')
       .expect(429);
     expect(telemetry.mock.calls[1][0]).toMatchObject({
-      code: 'DAILY_LIMIT',
+      code: 'DAILY_BUDGET',
       status: 429,
       cancelled: false,
     });
@@ -125,7 +128,10 @@ describe('HTTP application', () => {
           comparisonModels: ['a', 'b', 'c'],
           maxConcurrentAnalyses: 1,
         },
-        operations: loadOperationsConfig({ DAILY_ANALYSIS_CALL_LIMIT: '2' }),
+        operations: loadOperationsConfig({
+          DAILY_ANALYSIS_BUDGET_USD: '0.2',
+          ANALYSIS_BUDGET_RESERVATION_USD: '0.1',
+        }),
         analyzer,
       }),
     )
@@ -134,7 +140,7 @@ describe('HTTP application', () => {
       .expect(200);
     expect(maximum).toBe(1);
     expect(analyzer).toHaveBeenCalledTimes(2);
-    expect(response.body.results[2].error.code).toBe('DAILY_LIMIT');
+    expect(response.body.results[2].error.code).toBe('DAILY_BUDGET');
   });
   it('retains a paid successful result when shared budget settlement fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
