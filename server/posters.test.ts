@@ -15,6 +15,15 @@ import { overviewFixture } from '../tests/overviewFixture';
 import type { ProviderRequest } from './analyzer';
 
 const config = loadConfig({ OPENAI_API_KEY: 'fake', OPENAI_MODEL: 'test' });
+function modelScene(scene = posterFixture().scene) {
+  return {
+    ...scene,
+    posters: scene.posters.map((poster) => ({
+      ...poster,
+      covered_by_poster: false,
+    })),
+  };
+}
 async function source() {
   const bytes = await sharp({
     create: { width: 3200, height: 2400, channels: 3, background: '#ccc' },
@@ -64,7 +73,7 @@ describe('poster detection', () => {
     const parse = vi.fn().mockResolvedValue({
       status: 'completed',
       model: config.overview.model,
-      output_parsed: posterFixture().scene,
+      output_parsed: modelScene(),
     });
     const image = await source();
     const before = Buffer.from(image.bytes);
@@ -89,7 +98,10 @@ describe('poster detection', () => {
     scene.posters[0].bounds.left = 1;
     const parse = vi
       .fn()
-      .mockResolvedValue({ status: 'completed', output_parsed: scene });
+      .mockResolvedValue({
+        status: 'completed',
+        output_parsed: modelScene(scene),
+      });
     await expect(
       createPosterDetector(config, { parse })(
         await source(),
@@ -106,13 +118,64 @@ describe('poster detection', () => {
     });
     const parse = vi
       .fn()
-      .mockResolvedValue({ status: 'completed', output_parsed: scene });
+      .mockResolvedValue({
+        status: 'completed',
+        output_parsed: modelScene(scene),
+      });
     const result = await createPosterDetector(config, { parse })(
       await source(),
       new AbortController().signal,
     );
     expect(result.result.scene.posters).toEqual([scene.posters[0]]);
     expect(result.result.scene.photo_retake_reason).toBeNull();
+    expect(parse).toHaveBeenCalledOnce();
+  });
+  it('returns the front poster and nearby slight overlaps without exposing the covered candidate', async () => {
+    const scene = posterFixture().scene;
+    const poster = scene.posters[0];
+    const foreground = {
+      ...poster,
+      label: 'Front notice',
+      bounds: { left: 0.12, top: 0.25, right: 0.46, bottom: 0.7 },
+    };
+    const left = {
+      ...poster,
+      label: 'Left side notice',
+      bounds: { left: 0.56, top: 0.12, right: 0.75, bottom: 0.57 },
+    };
+    const right = {
+      ...poster,
+      label: 'Right side notice',
+      bounds: { left: 0.73, top: 0.49, right: 0.95, bottom: 0.92 },
+    };
+    const covered = {
+      ...poster,
+      label: 'Readable headline from the covered notice',
+      bounds: { left: 0.06, top: 0.1, right: 0.51, bottom: 0.88 },
+      retake_reason: 'The top sheet covers its printed details.',
+      covered_by_poster: true,
+    };
+    const detected = modelScene({
+      ...scene,
+      posters: [foreground, left, right],
+    });
+    detected.posters.unshift(covered);
+    const parse = vi
+      .fn()
+      .mockResolvedValue({ status: 'completed', output_parsed: detected });
+    const app = createApp({
+      config,
+      posterDetector: createPosterDetector(config, { parse }),
+    });
+    const image = await source();
+    const { body } = await request(app)
+      .post('/api/posters')
+      .attach('image', image.bytes, 'stacked-board.jpg')
+      .expect(200);
+    expect(body.scene).toEqual({
+      ...scene,
+      posters: [foreground, left, right],
+    });
     expect(parse).toHaveBeenCalledOnce();
   });
   it('keeps boundary confidence separate from text readability and retains explicit missing-content warnings', () => {

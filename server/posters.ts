@@ -2,9 +2,11 @@ import OpenAI from 'openai';
 import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { z } from 'zod';
 import { zodTextFormat } from 'openai/helpers/zod';
 import {
   posterSceneSchema,
+  MAX_POSTERS_PER_PHOTO,
   normalizePosterScene,
   type PosterSceneResult,
 } from '../shared/posters.js';
@@ -13,6 +15,20 @@ import type { AnalysisProvider } from './analyzer.js';
 import type { ValidatedImage } from './image.js';
 import { AppError, providerError } from './errors.js';
 import { calculateCost, readUsage } from './cost.js';
+
+const detectedSceneSchema = posterSceneSchema.extend({
+  posters: z
+    .array(
+      posterSceneSchema.shape.posters.element.extend({
+        covered_by_poster: z
+          .boolean()
+          .describe(
+            'True only for a back sheet substantially covered by a separate foreground notice.',
+          ),
+      }),
+    )
+    .max(MAX_POSTERS_PER_PHOTO),
+});
 
 export type PosterDetector = (
   image: ValidatedImage,
@@ -107,7 +123,7 @@ export function createPosterDetector(
               ],
             },
           ],
-          text: { format: zodTextFormat(posterSceneSchema, 'poster_scene') },
+          text: { format: zodTextFormat(detectedSceneSchema, 'poster_scene') },
           store: false,
           max_output_tokens: config.overview.maxOutputTokens,
           ...(config.overview.reasoningEffort
@@ -136,7 +152,17 @@ export function createPosterDetector(
       );
     let scene;
     try {
-      scene = normalizePosterScene(response.output_parsed, prepared.info);
+      const detected = detectedSceneSchema.parse(response.output_parsed);
+      scene = normalizePosterScene(
+        {
+          ...detected,
+          posters: detected.posters.flatMap(
+            ({ covered_by_poster, ...poster }) =>
+              covered_by_poster ? [] : [poster],
+          ),
+        },
+        prepared.info,
+      );
     } catch (cause) {
       throw new AppError(
         'MALFORMED_RESPONSE',
