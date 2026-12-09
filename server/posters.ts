@@ -21,9 +21,9 @@ const detectedSceneSchema = posterSceneSchema.extend({
     .array(
       posterSceneSchema.shape.posters.element.extend({
         paper_overlap: z
-          .enum(['none', 'margin_only', 'body_covered'])
+          .enum(['none', 'edge_only', 'body_covered'])
           .describe(
-            'Use body_covered for the back sheet if another notice crosses into its printed interior. Use margin_only for a slight overlap at an edge or corner.',
+            'Classify by depth into this sheet. A thin band along an outer edge is edge_only even when it spans the full edge or touches artwork. A foreground sheet substantially covering the interior is body_covered.',
           ),
         visible_content: z
           .enum(['notice', 'fragment'])
@@ -118,7 +118,7 @@ export function createPosterDetector(
               content: [
                 {
                   type: 'input_text',
-                  text: 'Trace the front and back paper layers before locating notices. Report only independently visible notices. Coordinates refer to this upright image.',
+                  text: 'Locate the notices and check what covers each sheet. Keep independently readable notices with edge-only overlap. Coordinates refer to this upright image.',
                 },
                 {
                   type: 'input_image',

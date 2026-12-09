@@ -127,7 +127,7 @@ describe('poster detection', () => {
     expect(result.result.scene.photo_retake_reason).toBeNull();
     expect(parse).toHaveBeenCalledOnce();
   });
-  it('keeps front and slightly overlapping notices while filtering covered bodies and artwork fragments', async () => {
+  it('keeps a back notice with full-width edge overlap and filters covered bodies and artwork fragments', async () => {
     const scene = posterFixture().scene;
     const poster = scene.posters[0];
     const foreground = {
@@ -135,15 +135,15 @@ describe('poster detection', () => {
       label: 'Front event flyer',
       bounds: { left: 0.531, top: 0.351, right: 0.835, bottom: 0.586 },
     };
-    const left = {
+    const upper = {
       ...poster,
-      label: 'Left side notice',
-      bounds: { left: 0.06, top: 0.12, right: 0.25, bottom: 0.57 },
+      label: 'Upper notice',
+      bounds: { left: 0.06, top: 0.12, right: 0.45, bottom: 0.52 },
     };
-    const right = {
+    const lower = {
       ...poster,
-      label: 'Right side notice',
-      bounds: { left: 0.23, top: 0.49, right: 0.45, bottom: 0.92 },
+      label: 'Lower notice with an intact information panel',
+      bounds: { left: 0.08, top: 0.5, right: 0.43, bottom: 0.92 },
     };
     const covered = {
       ...poster,
@@ -156,14 +156,14 @@ describe('poster detection', () => {
       ...poster,
       label: 'Exposed logo and artwork behind two small flyers',
       bounds: { left: 0.526, top: 0.535, right: 0.954, bottom: 0.79 },
-      paper_overlap: 'margin_only',
+      paper_overlap: 'edge_only',
       visible_content: 'fragment',
     };
     const detected = modelScene({
       ...scene,
-      posters: [foreground, left, right],
+      posters: [foreground, upper, lower],
     });
-    detected.posters[1].paper_overlap = 'margin_only';
+    detected.posters[2].paper_overlap = 'edge_only';
     detected.posters.unshift(covered, backdrop);
     const parse = vi
       .fn()
@@ -179,7 +179,7 @@ describe('poster detection', () => {
       .expect(200);
     expect(body.scene).toEqual({
       ...scene,
-      posters: [foreground, left, right],
+      posters: [foreground, upper, lower],
     });
     expect(parse).toHaveBeenCalledOnce();
   });
