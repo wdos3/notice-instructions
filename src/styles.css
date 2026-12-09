@@ -324,6 +324,32 @@
   outline-offset: -5px;
   z-index: 1;
 }
+.inbox-poster-region[data-outlined] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+.inbox-poster-region[data-outlined] > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.inbox-poster-region[data-outlined] polygon {
+  fill: none;
+  stroke: var(--region-stroke);
+  stroke-width: 6px;
+}
+.inbox-poster-region[data-outlined]:is(:hover, :focus-visible) polygon {
+  stroke: white;
+}
+.inbox-poster-region[data-outlined] > span {
+  position: absolute;
+  margin: 6px;
+}
 .inbox-board-caption {
   display: flex;
   align-items: center;

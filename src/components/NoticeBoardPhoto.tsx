@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type Key, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { PosterBounds } from '../../shared/posters';
+import type { PosterBounds, PosterOutline } from '../../shared/posters';
 import { posterStatuses, type PosterStatus } from '../posterStatus';
 
 export type NumberedPoster = {
@@ -9,7 +9,10 @@ export type NumberedPoster = {
   number: number;
   status?: PosterStatus;
 };
-type BoardPoster = NumberedPoster & { bounds: PosterBounds };
+type BoardPoster = NumberedPoster & {
+  bounds: PosterBounds;
+  outline?: PosterOutline;
+};
 
 function posterLabel(poster: NumberedPoster) {
   const status = poster.status
@@ -171,25 +174,62 @@ export function NoticeBoardPhoto({
     <div className="inbox-board-photo">
       <img src={url} alt={alt} />
       {posters.map((poster) => {
-        const { id, bounds, status, number } = poster;
+        const { id, bounds, outline, status, number } = poster;
+        const frame = outline
+          ? {
+              left: Math.min(...outline.map(({ x }) => x)),
+              top: Math.min(...outline.map(({ y }) => y)),
+              right: Math.max(...outline.map(({ x }) => x)),
+              bottom: Math.max(...outline.map(({ y }) => y)),
+            }
+          : bounds;
+        const width = frame.right - frame.left;
+        const height = frame.bottom - frame.top;
+        const points = outline?.map(({ x, y }) => ({
+          x: ((x - frame.left) / width) * 100,
+          y: ((y - frame.top) / height) * 100,
+        }));
         return (
           <button
             key={id}
             type="button"
             className="inbox-poster-region"
             data-priority={status}
+            data-outlined={points ? true : undefined}
             aria-label={`Show overview: ${posterLabel(poster)}`}
             aria-haspopup="dialog"
             title={posterLabel(poster)}
             style={{
-              left: `${bounds.left * 100}%`,
-              top: `${bounds.top * 100}%`,
-              width: `${(bounds.right - bounds.left) * 100}%`,
-              height: `${(bounds.bottom - bounds.top) * 100}%`,
+              left: `${frame.left * 100}%`,
+              top: `${frame.top * 100}%`,
+              width: `${width * 100}%`,
+              height: `${height * 100}%`,
+              clipPath:
+                points &&
+                `polygon(${points.map(({ x, y }) => `${x}% ${y}%`).join(', ')})`,
             }}
             onClick={(event) => onSelect(id, event.currentTarget)}
           >
-            <span>{number}</span>
+            {points && (
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <polygon
+                  points={points.map(({ x, y }) => `${x},${y}`).join(' ')}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            )}
+            <span
+              style={
+                points && { left: `${points[0].x}%`, top: `${points[0].y}%` }
+              }
+            >
+              {number}
+            </span>
           </button>
         );
       })}

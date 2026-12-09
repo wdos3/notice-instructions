@@ -155,6 +155,12 @@ test('copies in the same photo share a number, an overview, and compatible detai
     label: `Poster ${index + 1}`,
     bounds: { left: index / 4, top: 0, right: (index + 1) / 4, bottom: 1 },
   }));
+  scene.scene.posters[0].outline = [
+    { x: 0.05, y: 0.07 },
+    { x: 0.24, y: 0 },
+    { x: 0.25, y: 0.99 },
+    { x: 0, y: 1 },
+  ];
   await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
   await page.route('**/api/overview', async (route) => {
     const request = route.request();
@@ -251,6 +257,15 @@ test('copies in the same photo share a number, an overview, and compatible detai
   const board = page.getByRole('region', { name: 'Photo overview' });
   const regions = board.locator('.inbox-poster-region');
   await expect(regions).toHaveText(['1', '1', '1', '2']);
+  const first = regions.first();
+  await expect(first.locator('polygon')).toBeAttached();
+  await first.scrollIntoViewIfNeeded();
+  expect(
+    await first.evaluate((region) => {
+      const { left, top } = region.getBoundingClientRect();
+      return region.contains(document.elementFromPoint(left + 1, top + 1));
+    }),
+  ).toBe(false);
   await expect(
     board
       .getByRole('group', { name: 'Posters in this photo' })

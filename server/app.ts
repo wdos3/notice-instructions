@@ -438,12 +438,11 @@ export function createApp({
         (signal) => posterDetector(image, signal),
         'overview',
       );
-      response.json(
-        posterSceneResultSchema.parse({
-          ...result,
-          scene: normalizePosterScene(result.scene),
-        }),
-      );
+      const scene = normalizePosterScene(result.scene);
+      // Cached clients validate the original response shape strictly.
+      if (request.body?.include_outline !== 'true')
+        for (const poster of scene.posters) delete poster.outline;
+      response.json(posterSceneResultSchema.parse({ ...result, scene }));
     }),
   );
   app.post(

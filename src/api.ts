@@ -207,6 +207,7 @@ export async function detectPosters(
 ) {
   const body = new FormData();
   const prepared = await preparePosterUpload(file, signal);
+  body.append('include_outline', 'true');
   body.append('image', prepared.file);
   const result = await requestPhoto(
     '/api/posters',

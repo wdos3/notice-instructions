@@ -18,7 +18,11 @@ import {
   prepareOverviewUpload,
 } from './imageUpload';
 import type { createPosterOcr } from './posterOcr';
-import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
+import {
+  MAX_PHOTOS,
+  type PosterBounds,
+  type PosterOutline,
+} from '../shared/posters';
 import { seoulCalendarDate } from '../shared/seoulDate';
 import { noticeFeedbackKey } from './profile';
 import { candidatePosterFiles, groupInboxPosters } from './posterGrouping';
@@ -35,6 +39,7 @@ export type InboxEntry = {
   sourceId?: string;
   label?: string;
   bounds?: PosterBounds;
+  outline?: PosterOutline;
   retakeReason?: string;
   state:
     | 'selected'
@@ -273,6 +278,7 @@ export function useNoticeInbox({
               sourceId: entry.id,
               label: poster.label,
               bounds: poster.bounds,
+              outline: poster.outline,
               state: 'queued',
               retakeReason: poster.retake_reason ?? undefined,
             });
@@ -543,6 +549,7 @@ export function useNoticeInbox({
                   sourceId: entry.sourceId,
                   label: entry.label,
                   bounds: entry.bounds,
+                  outline: entry.outline,
                   state: 'queued',
                 },
           ),

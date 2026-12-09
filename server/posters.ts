@@ -15,12 +15,12 @@ import type { AnalysisProvider } from './analyzer.js';
 import type { ValidatedImage } from './image.js';
 import { AppError, providerError } from './errors.js';
 import { calculateCost, readUsage } from './cost.js';
-import { refinePosterBounds } from './posterBounds.js';
+import { refinePosterGeometry } from './posterBounds.js';
 
 const detectedSceneSchema = posterSceneSchema.extend({
   posters: z
     .array(
-      posterSceneSchema.shape.posters.element.extend({
+      posterSceneSchema.shape.posters.element.omit({ outline: true }).extend({
         paper_overlap: z
           .enum(['none', 'edge_only', 'body_covered'])
           .describe(
@@ -192,8 +192,10 @@ export function createPosterDetector(
         .toBuffer({ resolveWithObject: true });
       signal.throwIfAborted();
       const preview = { data, width: info.width, height: info.height };
-      for (const poster of scene.posters)
-        poster.bounds = refinePosterBounds(poster.bounds, preview);
+      scene.posters = scene.posters.map((poster) => ({
+        ...poster,
+        ...refinePosterGeometry(poster.bounds, preview),
+      }));
     }
     return {
       result: { scene, timing_ms: Math.round(performance.now() - started) },

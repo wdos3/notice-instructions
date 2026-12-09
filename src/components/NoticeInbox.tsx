@@ -498,8 +498,8 @@ export function NoticeInbox({
                           : `Board photo: ${source.file.name}`
                       }
                       posters={groups.flatMap((group) =>
-                        group.copies.flatMap(({ id, bounds }) =>
-                          bounds ? [{ ...group, id, bounds }] : [],
+                        group.copies.flatMap(({ id, bounds, outline }) =>
+                          bounds ? [{ ...group, id, bounds, outline }] : [],
                         ),
                       )}
                       onSelect={openPoster}

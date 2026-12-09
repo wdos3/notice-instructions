@@ -108,7 +108,7 @@ describe('poster detection', () => {
       ),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
-  it('fits the box to a slanted paper edge instead of the image edge', async () => {
+  it('returns fitted corners and keeps the crop close to slanted paper edges', async () => {
     const width = 560;
     const height = 760;
     const board = Buffer.from(`
@@ -137,22 +137,39 @@ describe('poster detection', () => {
       .fn()
       .mockResolvedValue({ status: 'completed', output_parsed: detected });
     const bytes = await sharp(board).jpeg().toBuffer();
-    const image = await validateImage(
-      { buffer: bytes, mimetype: 'image/jpeg' },
+    const app = createApp({
       config,
-    );
-    const { result } = await createPosterDetector(config, { parse })(
-      image,
-      new AbortController().signal,
-    );
-    expect(result.scene.posters.map(({ label }) => label)).toEqual([
+      posterDetector: createPosterDetector(config, { parse }),
+    });
+    const { body } = await request(app)
+      .post('/api/posters')
+      .field('include_outline', 'true')
+      .attach('image', bytes, 'board.jpg')
+      .expect(200);
+    const withOutlines = normalizePosterScene(body.scene);
+    expect(withOutlines.posters.map(({ label }) => label)).toEqual([
       'Upper poster',
       'Lower poster',
     ]);
-    const [upper, lower] = result.scene.posters;
+    const [upper, lower] = withOutlines.posters;
     expect(Math.abs(upper.bounds.bottom * height - 393)).toBeLessThanOrEqual(4);
     expect(Math.abs(lower.bounds.bottom * height - 733)).toBeLessThanOrEqual(4);
-    expect(parse).toHaveBeenCalledOnce();
+    expect(upper.outline).toHaveLength(4);
+    expect(lower.outline).toHaveLength(4);
+    const [, upperRight] = upper.outline!;
+    const [, , lowerRight, lowerLeft] = lower.outline!;
+    expect(Math.abs(upperRight.x * width - 466)).toBeLessThanOrEqual(4);
+    expect(Math.abs(upperRight.y * height - 78)).toBeLessThanOrEqual(4);
+    expect(Math.abs(lowerRight.y * height - 733)).toBeLessThanOrEqual(4);
+    expect(Math.abs(lowerLeft.y * height - 726)).toBeLessThanOrEqual(4);
+    const legacy = await request(app)
+      .post('/api/posters')
+      .attach('image', bytes, 'board.jpg')
+      .expect(200);
+    expect(legacy.body.scene.posters).toEqual(
+      withOutlines.posters.map(({ outline: _outline, ...poster }) => poster),
+    );
+    expect(parse).toHaveBeenCalledTimes(2);
   });
   it('filters the recorded edge strip in upright pixel proportions before returning posters', async () => {
     const scene = posterFixture().scene;

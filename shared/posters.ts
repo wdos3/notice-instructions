@@ -10,12 +10,25 @@ export const posterBoundsSchema = z.strictObject({
   bottom: z.number().min(0).max(1),
 });
 export type PosterBounds = z.infer<typeof posterBoundsSchema>;
+const posterPointSchema = z.strictObject({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+// Clockwise from the top left, in the same upright image coordinates as bounds.
+const posterOutlineSchema = z.tuple([
+  posterPointSchema,
+  posterPointSchema,
+  posterPointSchema,
+  posterPointSchema,
+]);
+export type PosterOutline = z.infer<typeof posterOutlineSchema>;
 export const posterSceneSchema = z.strictObject({
   posters: z
     .array(
       z.strictObject({
         label: z.string().trim().min(1).max(120),
         bounds: posterBoundsSchema,
+        outline: posterOutlineSchema.optional(),
         confidence: z.number().min(0).max(1),
         retake_reason: z.string().trim().min(1).max(240).nullable(),
       }),
