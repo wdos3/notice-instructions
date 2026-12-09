@@ -4,7 +4,6 @@ import {
   CalendarDays,
   CalendarClock,
   ChevronRight,
-  CircleAlert,
   Clock3,
   Expand,
   Info,
@@ -16,14 +15,14 @@ import {
   readableOverviewPoints,
   type OverviewSection,
 } from '../../shared/overview';
-import { priorityLabels, type PriorityDecision } from '../../shared/priority';
 import { supplementalOverviewPoints } from '../../shared/noticeGroups';
 import type { InboxEntry } from '../useNoticeInbox';
 import type { overviewTiming } from '../overviewDate';
+import { posterStatuses, type PosterStatus } from '../posterStatus';
 
 export function NoticeOverviewCard({
   entry,
-  decision,
+  status,
   needsCheck,
   source,
   disabled,
@@ -38,7 +37,7 @@ export function NoticeOverviewCard({
   onRemove,
 }: {
   entry: InboxEntry;
-  decision: PriorityDecision;
+  status: PosterStatus;
   needsCheck: boolean;
   source?: InboxEntry;
   disabled: boolean;
@@ -88,7 +87,8 @@ export function NoticeOverviewCard({
   const showSummary =
     summary &&
     summary.text.toLocaleLowerCase() !== overview.title.toLocaleLowerCase() &&
-    (decision.level === 'important' ||
+    (status === 'important' ||
+      status === 'expired' ||
       summary.section === 'warnings' ||
       facts.length === 0);
   const warnings = [
@@ -112,21 +112,18 @@ export function NoticeOverviewCard({
   );
   const category = overview.topics[0]?.category;
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
+  const { Icon: StatusIcon, label: statusLabel } = posterStatuses[status];
   return (
     <article
-      className={`inbox-card inbox-${decision.level}`}
-      data-priority={decision.level}
+      className={`inbox-card inbox-${status}`}
+      data-priority={status}
       aria-label={overview.title}
     >
       <div className="inbox-card-header">
         <div className="inbox-badges">
           <span className="inbox-badge">
-            {decision.level === 'important' ? (
-              <CircleAlert size={14} aria-hidden="true" />
-            ) : (
-              <Info size={14} aria-hidden="true" />
-            )}
-            {priorityLabels[decision.level]}
+            <StatusIcon size={14} aria-hidden="true" />
+            {statusLabel}
           </span>
           {needsCheck && (
             <span className="inbox-check inbox-check-label">
@@ -160,19 +157,12 @@ export function NoticeOverviewCard({
               {overview.title}
             </button>
           </h3>
-          {decision.level !== 'skippable' && showSummary && (
+          {status !== 'skippable' && showSummary && (
             <p className="inbox-summary">{summary.text}</p>
           )}
         </div>
       </div>
-      {timing.expired &&
-        !timing.date?.expired &&
-        decision.level !== 'skippable' && (
-          <div>
-            <span className="inbox-deadline-badge">Expired</span>
-          </div>
-        )}
-      {decision.level !== 'skippable' && facts.length > 0 && (
+      {status !== 'skippable' && facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
           {facts.map((fact) => {
             const isDate = fact.kind === 'date' || fact.kind === 'schedule';
@@ -198,7 +188,12 @@ export function NoticeOverviewCard({
                   <span className="inbox-fact-value">
                     <span>{date?.text ?? fact.text}</span>{' '}
                     {(date?.expired || daysLeft !== null) && (
-                      <span className="inbox-deadline-badge">
+                      <span
+                        className="inbox-deadline-badge"
+                        data-expired={
+                          timing.pastDateLabel === 'Expired' || undefined
+                        }
+                      >
                         {timing.pastDateLabel ??
                           (daysLeft === 0
                             ? 'Due today'
@@ -214,7 +209,7 @@ export function NoticeOverviewCard({
           })}
         </ul>
       )}
-      {decision.level !== 'skippable' && supplemental.length > 0 && (
+      {status !== 'skippable' && supplemental.length > 0 && (
         <div className="inbox-supplemental">
           <h4>From copies in this photo</h4>
           <ul
@@ -254,7 +249,7 @@ export function NoticeOverviewCard({
             Source &amp; checks{warnings.length ? ` (${warnings.length})` : ''}
           </span>
         </button>
-        {decision.level !== 'skippable' && (
+        {status !== 'skippable' && (
           <button
             className="inbox-card-action"
             type="button"

@@ -22,6 +22,9 @@
   --potential-accent: #775400;
   --potential-bg: #fff8df;
   --potential-border: #c8aa4e;
+  --expired-accent: #62358f;
+  --expired-bg: #f5ecff;
+  --expired-border: #a981d0;
   --skippable-accent: #216044;
   --skippable-bg: #eef8f0;
   --skippable-border: #7fb292;
@@ -173,6 +176,12 @@
   --region-tint: rgb(255 211 50 / 13%);
   --region-label: #523b00;
   --region-icon-bg: #fff5cc;
+}
+:is(.inbox-board-overview, .inbox-poster-dialog) [data-priority='expired'] {
+  --region-stroke: #a268ed;
+  --region-tint: rgb(146 75 226 / 18%);
+  --region-label: var(--expired-accent);
+  --region-icon-bg: var(--expired-bg);
 }
 :is(.inbox-board-overview, .inbox-poster-dialog) [data-priority='skippable'] {
   --region-stroke: #8b969d;
@@ -396,6 +405,9 @@
 .inbox-important {
   border-left-color: var(--important-accent);
 }
+.inbox-expired {
+  border-left-color: var(--expired-accent);
+}
 .inbox-skippable {
   border-left-color: var(--skippable-border);
   background: var(--soft-surface);
@@ -545,6 +557,12 @@
   font-size: 0.85em;
   font-weight: 650;
 }
+.inbox-expired .inbox-badge,
+.inbox-deadline-badge[data-expired='true'] {
+  color: var(--expired-accent);
+  background: var(--expired-bg);
+  border-color: var(--expired-border);
+}
 .inbox-card-footer {
   display: flex;
   gap: 0.45rem;
@@ -671,6 +689,9 @@
   --potential-accent: #f5d57e;
   --potential-bg: #342d1b;
   --potential-border: #9f8742;
+  --expired-accent: #e0c2ff;
+  --expired-bg: #362448;
+  --expired-border: #9e7abd;
   --skippable-accent: #a3ddba;
   --skippable-bg: #20352b;
   --skippable-border: #659779;

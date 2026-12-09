@@ -1,33 +1,21 @@
 import { useId, useRef, useState, type Key, type ReactElement } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleAlert,
-  Info,
-  Minus,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PosterBounds } from '../../shared/posters';
-import { priorityLabels, type PriorityLevel } from '../../shared/priority';
-
-const priorityIcons = {
-  important: CircleAlert,
-  potential: Info,
-  skippable: Minus,
-};
+import { posterStatuses, type PosterStatus } from '../posterStatus';
 
 export type NumberedPoster = {
   id: string;
   title: string;
   number: number;
-  priority?: PriorityLevel;
+  status?: PosterStatus;
 };
 type BoardPoster = NumberedPoster & { bounds: PosterBounds };
 
 function posterLabel(poster: NumberedPoster) {
-  const priority = poster.priority
-    ? ` (${priorityLabels[poster.priority]})`
+  const status = poster.status
+    ? ` (${posterStatuses[poster.status].label})`
     : '';
-  return `Poster ${poster.number}: ${poster.title}${priority}`;
+  return `Poster ${poster.number}: ${poster.title}${status}`;
 }
 
 export function PosterNumbers({
@@ -50,7 +38,7 @@ export function PosterNumbers({
         <button
           key={poster.id}
           type="button"
-          data-priority={poster.priority}
+          data-priority={poster.status}
           aria-label={posterLabel(poster)}
           aria-haspopup={selected === undefined ? 'dialog' : undefined}
           aria-current={poster.number === selected ? 'true' : undefined}
@@ -66,15 +54,12 @@ export function PosterNumbers({
 export function NoticeBoardLegend() {
   return (
     <ul className="inbox-board-legend" aria-label="Poster priorities">
-      {(Object.keys(priorityIcons) as PriorityLevel[]).map((priority) => {
-        const Icon = priorityIcons[priority];
-        return (
-          <li key={priority} data-priority={priority}>
-            <Icon size={16} aria-hidden="true" />
-            {priorityLabels[priority]}
-          </li>
-        );
-      })}
+      {Object.entries(posterStatuses).map(([status, { Icon, label }]) => (
+        <li key={status} data-priority={status}>
+          <Icon size={16} aria-hidden="true" />
+          {label}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -186,13 +171,13 @@ export function NoticeBoardPhoto({
     <div className="inbox-board-photo">
       <img src={url} alt={alt} />
       {posters.map((poster) => {
-        const { id, bounds, priority, number } = poster;
+        const { id, bounds, status, number } = poster;
         return (
           <button
             key={id}
             type="button"
             className="inbox-poster-region"
-            data-priority={priority}
+            data-priority={status}
             aria-label={`Show overview: ${posterLabel(poster)}`}
             aria-haspopup="dialog"
             title={posterLabel(poster)}

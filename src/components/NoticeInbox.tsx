@@ -18,6 +18,7 @@ import {
 } from '../useNoticeInbox';
 import { MAX_UPLOAD_BYTES } from '../imageUpload';
 import { overviewTiming } from '../overviewDate';
+import type { PosterStatus } from '../posterStatus';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
@@ -186,12 +187,17 @@ export function NoticeInbox({
           preferred.find((reading) => reading.timing.expired) ??
           preferred[0];
         const entry = best?.entry ?? poster;
+        const priority = preferred[0]?.decision.level;
+        const status: PosterStatus | undefined =
+          priority && priority !== 'skippable' && best?.timing.expired
+            ? 'expired'
+            : priority;
         return {
           id: poster.id,
           number: index + 1,
           title:
             entry.overview?.overview.title ?? entry.label ?? entry.file.name,
-          priority: preferred[0]?.decision.level,
+          status,
           entry,
           reading: best,
           copies,
@@ -537,14 +543,11 @@ export function NoticeInbox({
           }}
           onClose={closePoster}
         >
-          {selectedGroup.reading && selectedGroup.priority ? (
+          {selectedGroup.reading && selectedGroup.status ? (
             <NoticeOverviewCard
               key={selectedGroup.id}
               entry={selectedGroup.entry}
-              decision={{
-                ...selectedGroup.reading.decision,
-                level: selectedGroup.priority,
-              }}
+              status={selectedGroup.status}
               needsCheck={
                 selectedGroup.readingsDiffer || selectedGroup.reading.needsCheck
               }

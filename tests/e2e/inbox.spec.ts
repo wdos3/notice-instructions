@@ -363,10 +363,18 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   expect(reads).toBe(2);
 });
 
-test('numbered overviews retain expiry badges and update at the cutoff', async ({
+test('expired posters share one appearance and skipped posters stay skipped at the cutoff', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T08:59:00Z'));
+  const profile = blankProfile();
+  profile.categories.events = 'avoid';
+  await page.addInitScript((profile) => {
+    localStorage.setItem(
+      'visnotice-profile-v1',
+      JSON.stringify({ version: 1, profile, feedback: [] }),
+    );
+  }, profile);
   await page.route('**/api/config', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
@@ -397,16 +405,21 @@ test('numbered overviews retain expiry badges and update at the cutoff', async (
       priority: 'important',
       time: '18:00',
     },
+    {
+      title: 'Evening film screening',
+      date: 'Event: Nov 29, 2026',
+      priority: 'skippable',
+    },
   ];
   const scene = posterFixture();
   scene.scene.posters = notices.map(({ title }, index) => ({
     ...scene.scene.posters[0],
     label: title,
     bounds: {
-      left: (index % 2) / 2,
-      top: Math.floor(index / 2) / 2,
-      right: (index % 2) / 2 + 0.5,
-      bottom: Math.floor(index / 2) / 2 + 0.5,
+      left: (index % 3) / 3,
+      top: Math.floor(index / 3) / 2,
+      right: ((index % 3) + 1) / 3,
+      bottom: (Math.floor(index / 3) + 1) / 2,
     },
   }));
   await page.route('**/api/posters', (route) => route.fulfill({ json: scene }));
@@ -422,7 +435,9 @@ test('numbered overviews retain expiry badges and update at the cutoff', async (
     const notice = notices[Number(match?.[1]) - 1];
     expect(notice, `Expected a fixture for ${name}`).toBeDefined();
     const { title, date, priority, time, printed } = notice;
-    const overview = overviewFixture();
+    const overview = overviewFixture(
+      priority === 'skippable' ? 'event' : 'research',
+    );
     overview.title = title;
     overview.language = 'en';
     overview.purpose = priority === 'important' ? 'obligation' : 'opportunity';
@@ -455,26 +470,74 @@ test('numbered overviews retain expiry badges and update at the cutoff', async (
       .toBuffer(),
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
-  await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
+  await expect(page.getByText('5 of 5 overviews ready')).toBeVisible();
   const numbers = page.getByRole('group', { name: 'Posters in this photo' });
-  await expect(numbers.getByRole('button')).toHaveText(['1', '2', '3', '4']);
-  for (const [index, expired] of [true, true, false, false].entries()) {
+  await expect(numbers.getByRole('button')).toHaveText([
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+  ]);
+  await expect(
+    page.getByRole('list', { name: 'Poster priorities' }).getByText('Expired'),
+  ).toBeVisible();
+  const statuses = [
+    'expired',
+    'expired',
+    'potential',
+    'important',
+    'skippable',
+  ];
+  for (const [index, status] of statuses.entries()) {
     const title = notices[index].title;
+    await expect(posterRegion(page, title)).toHaveAttribute(
+      'data-priority',
+      status,
+    );
+    await expect(numbers.getByRole('button').nth(index)).toHaveAttribute(
+      'data-priority',
+      status,
+    );
     const dialog = await showPoster(page, title);
-    const badge = dialog.getByText('Expired', { exact: true });
-    if (expired) await expect(badge).toBeVisible();
-    else await expect(badge).toHaveCount(0);
+    const article = dialog.getByRole('article');
+    await expect(article).toHaveAttribute('data-priority', status);
+    if (status === 'expired') {
+      await expect(article.locator('.inbox-badge')).toHaveText('Expired');
+      await expect(
+        article.getByRole('button', { name: 'View details' }),
+      ).toBeVisible();
+    } else
+      await expect(article.getByText('Expired', { exact: true })).toHaveCount(
+        0,
+      );
+    if (status === 'skippable')
+      await expect(article.locator('.inbox-badge')).toHaveText(
+        'Can be skipped',
+      );
     if (index === 1)
       await expect(
         dialog.getByText('Apply by Dec 6, 2026', { exact: true }),
       ).toBeVisible();
-    if (index < 3) await closeOverview(page);
+    await closeOverview(page);
   }
+  const strokes = await page
+    .locator('.inbox-poster-region')
+    .evaluateAll((items) =>
+      items.map((item) => getComputedStyle(item).borderTopColor),
+    );
+  expect(strokes[0]).toBe(strokes[1]);
+  expect(new Set([strokes[0], ...strokes.slice(2)]).size).toBe(4);
+
+  const lastOpen = await showPoster(page, notices[3].title);
   await page.clock.setFixedTime(new Date('2026-12-08T09:01:00Z'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(
-    page.getByRole('dialog').getByText('Expired', { exact: true }),
-  ).toBeVisible();
+  await expect(lastOpen.locator('.inbox-badge')).toHaveText('Expired');
+  await closeOverview(page);
+  await expect(posterRegion(page, notices[3].title)).toHaveAttribute(
+    'data-priority',
+    'expired',
+  );
 });
 
 test('numbered popups preserve photo navigation and restore focus when closed', async ({
