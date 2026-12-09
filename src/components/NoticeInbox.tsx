@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   ArrowRight,
+  ArrowUp,
   Camera,
   Expand,
   LoaderCircle,
@@ -116,6 +117,7 @@ export function NoticeInbox({
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const cameraButton = useRef<HTMLButtonElement>(null);
+  const photoOverview = useRef<HTMLDetailsElement>(null);
   const [overviewJump, setOverviewJump] = useState<{ id: string } | null>(null);
   const completeOverviewJump = useCallback((request: { id: string }) => {
     setOverviewJump((current) => (current === request ? null : current));
@@ -270,6 +272,13 @@ export function NoticeInbox({
       setTopic('all');
     }
     setOverviewJump({ id });
+  };
+  const returnToPhotos = () => {
+    const panel = photoOverview.current;
+    if (!panel) return;
+    panel.open = true;
+    panel.querySelector('summary')?.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start' });
   };
   const editingEntry = entries.find((entry) => entry.id === editing);
   const previewEntry = entries.find((entry) => entry.id === previewing);
@@ -586,7 +595,7 @@ export function NoticeInbox({
               </button>
             )}
           </div>
-          <details className="inbox-board-overview" open>
+          <details ref={photoOverview} className="inbox-board-overview" open>
             <summary>Photo overview</summary>
             <section
               className="inbox-board-content"
@@ -685,6 +694,13 @@ export function NoticeInbox({
       )}
       {ready.length > 0 && (
         <div className="inbox-results">
+          <button
+            className="inbox-card-action inbox-back-to-photos"
+            type="button"
+            onClick={returnToPhotos}
+          >
+            <ArrowUp size={16} aria-hidden="true" /> Back to photos
+          </button>
           <div className="inbox-heading">
             <h2>Your notices</h2>
             {orderChanged && (

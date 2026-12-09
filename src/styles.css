@@ -183,6 +183,9 @@
   font-size: 1.2rem;
   font-weight: 650;
 }
+.inbox-board-overview {
+  scroll-margin-block-start: 0.5rem;
+}
 .inbox-board-content {
   display: grid;
   gap: 0.6rem;
@@ -350,7 +353,9 @@
   gap: 0.35rem;
 }
 .inbox-card {
-  scroll-margin-block-start: 1rem;
+  scroll-margin-block-start: calc(
+    var(--photo-return-top) + var(--photo-return-height) + 0.5rem
+  );
 }
 .inbox-card:focus {
   outline: 2px solid var(--teal);
@@ -419,6 +424,10 @@
 .inbox-list {
   display: grid;
   gap: 1rem;
+}
+.inbox-results {
+  --photo-return-top: max(0.5rem, env(safe-area-inset-top, 0px));
+  --photo-return-height: max(44px, 2.5rem);
 }
 .inbox-filters {
   display: flex;
@@ -672,6 +681,15 @@
 }
 .inbox-card-action svg {
   flex: none;
+}
+.inbox-back-to-photos {
+  position: sticky;
+  top: var(--photo-return-top);
+  z-index: 2;
+  justify-self: start;
+  min-height: var(--photo-return-height);
+  padding-inline: 0.8rem;
+  box-shadow: 0 2px 7px rgb(29 58 63 / 12%);
 }
 .inbox-card-action[aria-expanded='true'] > .inbox-source-chevron {
   transform: rotate(90deg);
@@ -2101,6 +2119,7 @@ mark[data-numeric-value] {
   .site-header,
   .site-footer,
   .results-toolbar,
+  .inbox-back-to-photos,
   .debug-details,
   .experiment-settings {
     display: none;

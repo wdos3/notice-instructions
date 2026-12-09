@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import sharp from 'sharp';
 import { blankProfile } from '../../shared/profile';
 import { overviewFixture } from '../overviewFixture';
@@ -489,7 +489,7 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
   ).toBeVisible();
 });
 
-test('photo overview collapses and reopening it preserves board navigation', async ({
+test('the sticky return control reopens the photo overview and preserves board navigation', async ({
   page,
 }, info) => {
   await page.route('**/api/config', async (route) => {
@@ -542,7 +542,9 @@ test('photo overview collapses and reopening it preserves board navigation', asy
   const disclosure = page
     .locator('summary')
     .filter({ hasText: /^Photo overview$/ });
+  const backToPhotos = page.getByRole('button', { name: 'Back to photos' });
   await expect(overview).toBeVisible();
+  await expect(backToPhotos).toHaveCount(0);
   await disclosure.click();
   await expect(overview).toBeHidden();
   await page
@@ -553,11 +555,34 @@ test('photo overview collapses and reopening it preserves board navigation', asy
     page.getByRole('article', { name: overviews[0].title, exact: true }),
   ).toBeVisible();
   await expect(overview).toBeHidden();
-  await disclosure.press('Enter');
+  await backToPhotos.press('Enter');
+  await expect(disclosure).toBeFocused();
+  await expect(disclosure).toBeInViewport();
+  await expect(overview).toBeVisible();
   const rail = overview.locator('.inbox-boards');
   const boards = rail.locator(':scope > .inbox-board');
   await expect(boards).toHaveCount(3);
   const nav = overview.getByRole('group', { name: 'Browse board photos' });
+  const openPoster = async (position: number) => {
+    const { title } = overviews[position];
+    const overlay = overview.getByRole('button', {
+      name: `Show overview: ${title} (Potentially important)`,
+    });
+    if (info.project.name === 'mobile') await overlay.tap();
+    else await overlay.click();
+    const card = page.getByRole('article', { name: title, exact: true });
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport();
+    return card;
+  };
+  const expectStickyReturn = async (card: Locator) => {
+    await expect(backToPhotos).toBeInViewport({ ratio: 1 });
+    const button = (await backToPhotos.boundingBox())!;
+    expect(button.y).toBeLessThanOrEqual(16);
+    expect((await card.boundingBox())!.y).toBeGreaterThan(
+      button.y + button.height,
+    );
+  };
   if (info.project.name === 'desktop') {
     await expect(nav).toBeHidden();
     await expect(boards.filter({ visible: true })).toHaveCount(3);
@@ -566,6 +591,11 @@ test('photo overview collapses and reopening it preserves board navigation', asy
         (element) => element.scrollWidth - element.clientWidth,
       ),
     ).toBe(0);
+    await expectStickyReturn(await openPoster(2));
+    await backToPhotos.click();
+    await expect(disclosure).toBeFocused();
+    await expect(disclosure).toBeInViewport();
+    await openPoster(0);
     return;
   }
 
@@ -593,21 +623,11 @@ test('photo overview collapses and reopening it preserves board navigation', asy
     await expect(boards.filter({ visible: true })).toHaveCount(1);
     await expect(boards.nth(number - 1)).toBeVisible();
   };
-  const tapPoster = async (position: number) => {
-    const { title } = overviews[position];
-    const overlay = overview.getByRole('button', {
-      name: `Show overview: ${title} (Potentially important)`,
-    });
-    await overlay.tap();
-    const card = page.getByRole('article', { name: title, exact: true });
-    await expect(card).toBeFocused();
-    await expect(card).toBeInViewport();
-  };
   await expectPhoto(1);
   await expect(
     nav.getByRole('button', { name: 'Previous photo' }),
   ).toBeDisabled();
-  await tapPoster(0);
+  await openPoster(0);
   await swipe('left');
   await expectPhoto(2);
   await disclosure.tap();
@@ -617,10 +637,14 @@ test('photo overview collapses and reopening it preserves board navigation', asy
   await expect(
     page.getByRole('article', { name: overviews[1].title, exact: true }),
   ).not.toBeFocused();
-  await tapPoster(1);
+  await expectStickyReturn(await openPoster(1));
+  await backToPhotos.tap();
+  await expect(disclosure).toBeFocused();
+  await expect(disclosure).toBeInViewport();
+  await expectPhoto(2);
   await nav.getByRole('button', { name: 'Next photo' }).tap();
   await expectPhoto(3);
-  await tapPoster(2);
+  await openPoster(2);
   await expect(nav.getByRole('button', { name: 'Next photo' })).toBeDisabled();
   await swipe('right');
   await expectPhoto(2);
