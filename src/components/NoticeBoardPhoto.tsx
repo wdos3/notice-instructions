@@ -15,12 +15,53 @@ const priorityIcons = {
   skippable: Minus,
 };
 
-export type BoardPoster = {
+export type NumberedPoster = {
   id: string;
   title: string;
-  bounds: PosterBounds;
-  priority: PriorityLevel;
+  number: number;
+  priority?: PriorityLevel;
 };
+type BoardPoster = NumberedPoster & { bounds: PosterBounds };
+
+function posterLabel(poster: NumberedPoster) {
+  const priority = poster.priority
+    ? ` (${priorityLabels[poster.priority]})`
+    : '';
+  return `Poster ${poster.number}: ${poster.title}${priority}`;
+}
+
+export function PosterNumbers({
+  posters,
+  selected,
+  onSelect,
+}: {
+  posters: NumberedPoster[];
+  selected?: number;
+  onSelect: (id: string, trigger: HTMLButtonElement) => void;
+}) {
+  if (!posters.length) return null;
+  return (
+    <div
+      className="inbox-poster-numbers"
+      role="group"
+      aria-label="Posters in this photo"
+    >
+      {posters.map((poster) => (
+        <button
+          key={poster.id}
+          type="button"
+          data-priority={poster.priority}
+          aria-label={posterLabel(poster)}
+          aria-haspopup={selected === undefined ? 'dialog' : undefined}
+          aria-current={poster.number === selected ? 'true' : undefined}
+          onClick={(event) => onSelect(poster.id, event.currentTarget)}
+        >
+          {poster.number}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function NoticeBoardLegend() {
   return (
@@ -139,32 +180,31 @@ export function NoticeBoardPhoto({
   url: string;
   alt: string;
   posters: BoardPoster[];
-  onSelect: (id: string) => void;
+  onSelect: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   return (
     <div className="inbox-board-photo">
       <img src={url} alt={alt} />
-      {posters.map(({ id, title, bounds, priority }) => {
-        const Icon = priorityIcons[priority];
+      {posters.map((poster) => {
+        const { id, bounds, priority, number } = poster;
         return (
           <button
             key={id}
             type="button"
             className="inbox-poster-region"
             data-priority={priority}
-            aria-label={`Show overview: ${title} (${priorityLabels[priority]})`}
-            title={`${title} · ${priorityLabels[priority]}`}
+            aria-label={`Show overview: ${posterLabel(poster)}`}
+            aria-haspopup="dialog"
+            title={posterLabel(poster)}
             style={{
               left: `${bounds.left * 100}%`,
               top: `${bounds.top * 100}%`,
               width: `${(bounds.right - bounds.left) * 100}%`,
               height: `${(bounds.bottom - bounds.top) * 100}%`,
             }}
-            onClick={() => onSelect(id)}
+            onClick={(event) => onSelect(id, event.currentTarget)}
           >
-            <span>
-              <Icon size={16} aria-hidden="true" />
-            </span>
+            <span>{number}</span>
           </button>
         );
       })}

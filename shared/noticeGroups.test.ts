@@ -114,6 +114,38 @@ describe('similar poster presentation groups', () => {
     ).toHaveLength(2);
   });
 
+  it('matches partial fallback readings with a shared cohort and distinctive lines', () => {
+    const common = [
+      'University Archive Conservation Workshop',
+      '자료 복원 실무 교육 과정 안내',
+      '참가자에게 기록물 관리 기초 이론과 실습 도구를 제공합니다',
+      '훼손된 기록을 조심스럽게 펴고 종이 보존 상자를 만드는 연습',
+      '접수 기간 2028.08.05.',
+      '12기 모집',
+    ].join('\n');
+    const left = `${common}\n종이결을 확인하고 부드러운 솔을 사용해 모래를 털어내는 작업입니다\n면장갑과 도구를 책상 위에 차례대로 준비해 주세요`;
+    const right = `${common}\n수강 인원은 사전 심사 결과에 따라 달라질 수 있으며 등록비는 무료입니다\n온도와 습도의 변화에 따라 장비를 점검하는 실습을 진행합니다`;
+    const group = (text: string, fallback: boolean) =>
+      groupSimilarNotices(
+        [
+          { text: left, overview: overviewFixture() },
+          { text, overview: overviewFixture('event') },
+        ],
+        (item) => item.overview,
+        fallback
+          ? { fallbackOcrText: (item) => item.text }
+          : { ocrText: (item) => item.text },
+      );
+    expect(group(right, false)).toHaveLength(2);
+    expect(group(right, true)).toHaveLength(1);
+    expect(group(right.replace('12기 모집', '13기 모집'), true)).toHaveLength(
+      2,
+    );
+    expect(
+      group(right.replace('2028.08.05.', '2028.08.06.'), true),
+    ).toHaveLength(2);
+  });
+
   it.each([
     workshopText.replaceAll('2028', '2029'),
     workshopText.replace('12기', '13기'),
@@ -132,23 +164,7 @@ describe('similar poster presentation groups', () => {
     ).toHaveLength(2);
   });
 
-  it('allows an independently confirmed copy of the same photo despite an OCR digit error', () => {
-    const items = [
-      { overview: overviewFixture(), text: workshopText },
-      {
-        overview: overviewFixture('event'),
-        text: workshopText.replace('12기', '13기'),
-      },
-    ];
-    expect(
-      groupSimilarNotices(items, (item) => item.overview, {
-        ocrText: (item) => item.text,
-        sameCapture: () => true,
-      }),
-    ).toEqual([{ members: items, readingsDiffer: true }]);
-  });
-
-  it('uses an agreed printed edition and schedule when a separate photo misreads a digit', () => {
+  it('uses an agreed printed edition and schedule when one reading misreads a digit', () => {
     const first = overviewFixture();
     const second = overviewFixture('event');
     first.grouping_identity = { ...workshopIdentity };
@@ -211,11 +227,6 @@ describe('similar poster presentation groups', () => {
       Object.assign(second.grouping_identity!, difference);
       expect(
         groupSimilarNotices([first, second], (value) => value),
-      ).toHaveLength(2);
-      expect(
-        groupSimilarNotices([first, second], (value) => value, {
-          sameCapture: () => true,
-        }),
       ).toHaveLength(2);
     },
   );

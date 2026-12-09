@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -33,11 +33,9 @@ export function NoticeOverviewCard({
   onPreview,
   onCancel,
   retakeControls,
-  relatedNotices,
   relatedEntries = [],
+  readingsDiffer,
   onRemove,
-  focusRequest,
-  onFocusHandled,
 }: {
   entry: InboxEntry;
   decision: PriorityDecision;
@@ -50,30 +48,12 @@ export function NoticeOverviewCard({
   onPreview: () => void;
   onCancel: () => void;
   retakeControls: ReactNode;
-  relatedNotices?: ReactNode;
   relatedEntries?: readonly InboxEntry[];
+  readingsDiffer: boolean;
   onRemove: () => void;
-  focusRequest?: { id: string };
-  onFocusHandled: (request: { id: string }) => void;
 }) {
-  const article = useRef<HTMLElement>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
   const sourcePanelId = useId();
-  useEffect(() => {
-    const target = article.current;
-    if (!focusRequest || !target) return;
-    // A card can sit inside both a bundle and the skipped-notices section.
-    for (
-      let parent = target.parentElement;
-      parent;
-      parent = parent.parentElement
-    ) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
-    }
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'start' });
-    onFocusHandled(focusRequest);
-  }, [focusRequest, onFocusHandled]);
   const overview = entry.overview!.overview;
   const candidates = readableOverviewPoints(overview);
   const summary =
@@ -113,12 +93,18 @@ export function NoticeOverviewCard({
       facts.length === 0);
   const warnings = [
     ...new Set([
+      ...(readingsDiffer
+        ? ['Readings of the copies differ. Check the original photo.']
+        : []),
       ...overview.uncertainties,
       ...(entry.result?.analysis.uncertainties.map((item) => item.reason) ??
         []),
     ]),
   ];
   const inferences = entry.overview!.inferences ?? [];
+  const errors = new Set(
+    [entry, ...relatedEntries].flatMap((item) => item.error ?? []),
+  );
   const supplemental = supplementalOverviewPoints(
     entry,
     relatedEntries,
@@ -128,8 +114,6 @@ export function NoticeOverviewCard({
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
   return (
     <article
-      ref={article}
-      tabIndex={-1}
       className={`inbox-card inbox-${decision.level}`}
       data-priority={decision.level}
       aria-label={overview.title}
@@ -232,8 +216,11 @@ export function NoticeOverviewCard({
       )}
       {decision.level !== 'skippable' && supplemental.length > 0 && (
         <div className="inbox-supplemental">
-          <h4>From related posters</h4>
-          <ul className="inbox-facts" aria-label="Details from related posters">
+          <h4>From copies in this photo</h4>
+          <ul
+            className="inbox-facts"
+            aria-label="Details from copies in this photo"
+          >
             {supplemental.map(({ item, point }) => (
               <li key={`${item.id}:${point.index}`}>
                 <button
@@ -250,7 +237,6 @@ export function NoticeOverviewCard({
         </div>
       )}
       {entry.retakeReason && retakeControls}
-      {relatedNotices}
       <div className="inbox-card-footer">
         <button
           type="button"
@@ -347,17 +333,15 @@ export function NoticeOverviewCard({
             </small>
           </blockquote>
         ))}
-        {!relatedNotices && (
-          <button
-            type="button"
-            className="text-button"
-            aria-label={`Remove ${entry.file.name}`}
-            onClick={onRemove}
-            disabled={loading}
-          >
-            Remove poster
-          </button>
-        )}
+        <button
+          type="button"
+          className="text-button"
+          aria-label={`Remove ${entry.file.name}`}
+          onClick={onRemove}
+          disabled={loading}
+        >
+          Remove poster
+        </button>
       </div>
       {loading && (
         <div className="processing-state" role="status">
@@ -368,11 +352,11 @@ export function NoticeOverviewCard({
           </button>
         </div>
       )}
-      {entry.error && (
-        <p role="alert" className="inbox-check">
-          {entry.error}
+      {[...errors].map((error) => (
+        <p key={error} role="alert" className="inbox-check">
+          {error}
         </p>
-      )}
+      ))}
     </article>
   );
 }

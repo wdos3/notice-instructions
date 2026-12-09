@@ -1,18 +1,9 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUp,
   Camera,
   Expand,
   LoaderCircle,
-  SlidersHorizontal,
   Upload,
   X,
 } from 'lucide-react';
@@ -31,30 +22,19 @@ import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
 import { NoticePhotoPreview } from './NoticePhotoPreview';
-import { NoticeBundle } from './NoticeBundle';
 import {
   NoticeBoardGallery,
   NoticeBoardLegend,
   NoticeBoardPhoto,
+  PosterNumbers,
 } from './NoticeBoardPhoto';
+import { PosterOverviewDialog } from './PosterOverviewDialog';
 
 const weights: Record<PriorityLevel, number> = {
   important: 0,
   potential: 1,
   skippable: 2,
 };
-const matchedRules = new Set([
-  'overview-possible-match',
-  'overview-funding-unchecked',
-  'possible-profile-match',
-]);
-const lowerRelevanceRules = new Set([
-  'overview-avoidance-needs-review',
-  'overview-feedback-less',
-  'partial-avoidance',
-  'audience-exclusion-needs-review',
-]);
-
 function entryStatus(entry: InboxEntry) {
   if (entry.result && !entry.overview) return 'Full reading ready';
   if (entry.state === 'reading') {
@@ -83,7 +63,6 @@ export function NoticeInbox({
   active,
   onOpen,
   onComparison,
-  onEditProfile,
 }: {
   config: PublicConfig | null;
   offline: boolean;
@@ -92,9 +71,7 @@ export function NoticeInbox({
   feedbackEntries: ProfileStore['feedback'];
   onOpen: (notice: OpenInboxNotice) => void;
   onComparison: (comparison: ComparisonResult, file: File) => void;
-  onEditProfile: () => void;
 }) {
-  const [filter, setFilter] = useState('all');
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     if (!active) return;
@@ -106,8 +83,6 @@ export function NoticeInbox({
       window.removeEventListener('focus', refresh);
     };
   }, [active]);
-  const [topic, setTopic] = useState('all');
-  const [frozenOrder, setFrozenOrder] = useState<string[] | null>(null);
   const [camera, setCamera] = useState(false);
   const [replacing, setReplacing] = useState<string | null>(null);
   const replacementInput = useRef<HTMLInputElement>(null);
@@ -117,11 +92,10 @@ export function NoticeInbox({
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const cameraButton = useRef<HTMLButtonElement>(null);
-  const photoOverview = useRef<HTMLDetailsElement>(null);
-  const [overviewJump, setOverviewJump] = useState<{ id: string } | null>(null);
-  const completeOverviewJump = useCallback((request: { id: string }) => {
-    setOverviewJump((current) => (current === request ? null : current));
-  }, []);
+  const [posterSelection, setPosterSelection] = useState<{
+    id: string;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const {
     entries,
     posterGroups,
@@ -150,143 +124,98 @@ export function NoticeInbox({
   const ready = entries.filter((entry) => entry.overview);
   const sources = entries.filter((entry) => !entry.sourceId);
   const posters = entries.filter((entry) => entry.sourceId);
-  const recoveryPosters = posters.filter(
-    (entry) =>
-      !entry.overview &&
-      ['selected', 'cancelled', 'failed', 'retake'].includes(entry.state),
-  );
-  const readings = ready.map((entry, index) => {
-    const reading = entry.overview!;
-    const feedback = feedbackEntries.find(
-      (item) => item.key === entry.feedbackKey,
-    )?.value;
-    let decision = classifyOverview(reading.overview, profile, feedback);
-    if (entry.result) {
-      const full = classifyNotice(entry.result.analysis, profile, feedback);
-      if (full.personalized && full.rule !== 'profile-metadata-unavailable')
-        decision = full;
-      else if (
-        Object.values(full.items).some((item) =>
-          ['stated-obligation', 'stated-change'].includes(item.rule),
+  const readings = new Map(
+    ready.map((entry) => {
+      const reading = entry.overview!;
+      const feedback = feedbackEntries.find(
+        (item) => item.key === entry.feedbackKey,
+      )?.value;
+      let decision = classifyOverview(reading.overview, profile, feedback);
+      if (entry.result) {
+        const full = classifyNotice(entry.result.analysis, profile, feedback);
+        if (full.personalized && full.rule !== 'profile-metadata-unavailable')
+          decision = full;
+        else if (
+          Object.values(full.items).some((item) =>
+            ['stated-obligation', 'stated-change'].includes(item.rule),
+          )
         )
+          decision = { ...full, level: 'important' };
+      }
+      const needsCheck =
+        decision.needsCheck ||
+        Boolean(entry.retakeReason) ||
+        reading.overview.uncertainties.length > 0 ||
+        Boolean(reading.inferences?.some((item) => !item.date_year)) ||
+        Boolean(entry.result?.analysis.uncertainties.length);
+      const timing = overviewTiming(reading, entry.uploadedOn, now);
+      return [entry.id, { entry, decision, needsCheck, timing }] as const;
+    }),
+  );
+  const grouped = posterGroups.flat();
+  const groupsByFirstPoster = new Map(
+    grouped.map((group) => [group.members[0].id, group] as const),
+  );
+  const repeatedIds = new Set(
+    grouped.flatMap(({ members }) => members.slice(1).map(({ id }) => id)),
+  );
+  const boards = sources.map((source) => {
+    const groups = posters
+      .filter(
+        (poster) =>
+          poster.sourceId === source.id && !repeatedIds.has(poster.id),
       )
-        decision = { ...full, level: 'important' };
-    }
-    const needsCheck =
-      decision.needsCheck ||
-      Boolean(entry.retakeReason) ||
-      reading.overview.uncertainties.length > 0 ||
-      Boolean(reading.inferences?.some((item) => !item.date_year)) ||
-      Boolean(entry.result?.analysis.uncertainties.length);
-    const timing = overviewTiming(reading, entry.uploadedOn, now);
-    return { entry, index, decision, needsCheck, timing };
+      .map((poster, index) => {
+        const group = groupsByFirstPoster.get(poster.id);
+        const copies = group?.members ?? [poster];
+        const preferred = copies
+          .flatMap(({ id }) => readings.get(id) ?? [])
+          .sort(
+            (a, b) =>
+              weights[a.decision.level] - weights[b.decision.level] ||
+              Number(Boolean(a.entry.retakeReason)) -
+                Number(Boolean(b.entry.retakeReason)) ||
+              Number(a.needsCheck) - Number(b.needsCheck) ||
+              b.entry.overview!.overview.points.length -
+                a.entry.overview!.overview.points.length,
+          );
+        const best =
+          preferred.find(
+            (reading) => reading.timing.hasEndDate && !reading.timing.expired,
+          ) ??
+          preferred.find((reading) => reading.timing.expired) ??
+          preferred[0];
+        const entry = best?.entry ?? poster;
+        return {
+          id: poster.id,
+          number: index + 1,
+          title:
+            entry.overview?.overview.title ?? entry.label ?? entry.file.name,
+          priority: preferred[0]?.decision.level,
+          entry,
+          reading: best,
+          copies,
+          readingsDiffer: group?.readingsDiffer ?? false,
+        };
+      });
+    return { source, groups };
   });
-  const readingsById = new Map(readings.map((item) => [item.entry.id, item]));
-  const groups = posterGroups.map(({ members: posters, readingsDiffer }) => {
-    const members = posters.map(({ id }) => readingsById.get(id)!);
-    const preferred = [...members].sort(
-      (a, b) =>
-        weights[a.decision.level] - weights[b.decision.level] ||
-        Number(Boolean(a.entry.retakeReason)) -
-          Number(Boolean(b.entry.retakeReason)) ||
-        Number(a.needsCheck) - Number(b.needsCheck) ||
-        b.entry.overview!.overview.points.length -
-          a.entry.overview!.overview.points.length,
-    );
-    const level = preferred[0].decision.level;
-    const representative =
-      preferred.find(
-        (item) => item.timing.hasEndDate && !item.timing.expired,
-      ) ??
-      preferred.find((item) => item.timing.expired) ??
-      preferred[0];
-    const expired = representative.timing.expired;
-    return {
-      representative: {
-        ...representative,
-        expired,
-        decision: { ...representative.decision, level },
-      },
-      readingsDiffer,
-      members: members.map((item) => ({
-        ...item,
-        expired,
-        decision: { ...item.decision, level },
-      })),
-    };
-  });
-  const groupsById = new Map(
-    groups.flatMap((group) =>
-      group.members.map(({ entry }) => [entry.id, group] as const),
-    ),
+  const selectedPoster = posterSelection?.id;
+  const selectedBoard = boards.find(({ groups }) =>
+    groups.some(({ copies }) => copies.some(({ id }) => id === selectedPoster)),
   );
-  const compareTiers = (
-    a: (typeof groups)[number]['representative'],
-    b: (typeof groups)[number]['representative'],
-  ) =>
-    Number(a.expired) - Number(b.expired) ||
-    weights[a.decision.level] - weights[b.decision.level];
-  const priorityRanked = groups
-    .flatMap((group) => group.members)
-    .sort(
-      (a, b) =>
-        compareTiers(a, b) ||
-        Number(!matchedRules.has(a.decision.rule)) -
-          Number(!matchedRules.has(b.decision.rule)) ||
-        Number(lowerRelevanceRules.has(a.decision.rule)) -
-          Number(lowerRelevanceRules.has(b.decision.rule)) ||
-        a.index - b.index,
-    );
-  const frozenPositions = new Map(frozenOrder?.map((id, index) => [id, index]));
-  const ranked = frozenOrder
-    ? [...priorityRanked].sort(
-        (a, b) =>
-          compareTiers(a, b) ||
-          (frozenPositions.get(a.entry.id) ?? frozenOrder.length) -
-            (frozenPositions.get(b.entry.id) ?? frozenOrder.length),
-      )
-    : priorityRanked;
-  const orderChanged = ranked.some(
-    (item, index) => item.entry.id !== priorityRanked[index].entry.id,
+  const selectedGroup = selectedBoard?.groups.find(({ copies }) =>
+    copies.some(({ id }) => id === selectedPoster),
   );
-  const freezeOrder = () =>
-    setFrozenOrder(
-      (previous) => previous ?? priorityRanked.map((item) => item.entry.id),
-    );
-  const filtered = ranked.filter(
-    ({ entry, decision, needsCheck }) =>
-      (filter === 'all' ||
-        (filter === 'check' ? needsCheck : decision.level === filter)) &&
-      (topic === 'all' ||
-        entry.overview!.overview.topics.some(
-          (item) => item.category === topic,
-        )),
-  );
-  const skipped = filtered.filter(
-    (item) => item.decision.level === 'skippable',
-  );
-  const jumpToOverview = (id: string) => {
-    const group = groupsById.get(id);
-    if (!filtered.some((item) => groupsById.get(item.entry.id) === group)) {
-      setFilter('all');
-      setTopic('all');
-    }
-    setOverviewJump({ id });
+  const openPoster = (id: string, trigger: HTMLButtonElement) => {
+    setPosterSelection({ id, trigger });
   };
-  const returnToPhotos = () => {
-    const panel = photoOverview.current;
-    if (!panel) return;
-    panel.open = true;
-    panel.querySelector('summary')?.focus({ preventScroll: true });
-    panel.scrollIntoView({ block: 'start' });
+  const closePoster = () => {
+    cancelDetails();
+    setPosterSelection(null);
   };
   const editingEntry = entries.find((entry) => entry.id === editing);
   const previewEntry = entries.find((entry) => entry.id === previewing);
-  const requestReplacement = (id: string, useCamera: boolean) => {
-    setReplacing(id);
-    if (useCamera) setCamera(true);
-    else replacementInput.current?.click();
-  };
   const retakeActions = (entry: (typeof entries)[number]) => (
     <div className="inbox-retake">
       <p className="inbox-check">
@@ -304,7 +233,10 @@ export function NoticeInbox({
           className="text-button"
           type="button"
           disabled={adding || Boolean(detailId)}
-          onClick={() => requestReplacement(entry.id, true)}
+          onClick={() => {
+            setReplacing(entry.id);
+            setCamera(true);
+          }}
         >
           Retake {entry.sourceId ? 'poster' : 'photo'}
         </button>
@@ -312,7 +244,10 @@ export function NoticeInbox({
           className="text-button"
           type="button"
           disabled={adding || Boolean(detailId)}
-          onClick={() => requestReplacement(entry.id, false)}
+          onClick={() => {
+            setReplacing(entry.id);
+            replacementInput.current?.click();
+          }}
         >
           Upload replacement {entry.sourceId ? 'poster' : 'photo'}
         </button>
@@ -357,7 +292,10 @@ export function NoticeInbox({
           type="button"
           className="text-button"
           disabled={detailId === entry.id}
-          onClick={() => remove(entry)}
+          onClick={() => {
+            remove(entry);
+            if (entry.id === selectedPoster) closePoster();
+          }}
           aria-label={`Remove ${entry.file.name}`}
         >
           Remove
@@ -386,70 +324,6 @@ export function NoticeInbox({
     </>
   );
 
-  const card = (
-    { entry, decision, needsCheck, timing }: (typeof ranked)[number],
-    relatedNotices?: ReactNode,
-    key = entry.id,
-    relatedEntries?: readonly InboxEntry[],
-  ) => (
-    <NoticeOverviewCard
-      key={key}
-      entry={entry}
-      decision={decision}
-      needsCheck={needsCheck}
-      source={sources.find((source) => source.id === entry.sourceId)}
-      disabled={Boolean(detailId) || (!entry.result && disabled)}
-      loading={detailId === entry.id}
-      timing={timing}
-      onOpen={(target, source = entry) => {
-        if (source.id !== entry.id) jumpToOverview(source.id);
-        void open(source, target);
-      }}
-      onPreview={() => setPreviewing(entry.id)}
-      onCancel={cancelDetails}
-      onRemove={() => remove(entry)}
-      onFocusHandled={completeOverviewJump}
-      focusRequest={
-        !relatedNotices && overviewJump?.id === entry.id
-          ? overviewJump
-          : undefined
-      }
-      retakeControls={entry.retakeReason ? retakeActions(entry) : null}
-      relatedNotices={relatedNotices}
-      relatedEntries={relatedEntries}
-    />
-  );
-  const groupedCards = (items: typeof ranked) =>
-    [...new Set(items.map(({ entry }) => groupsById.get(entry.id)!))].map(
-      (group) => {
-        if (group.members.length === 1) return card(group.members[0]);
-        const retakes = group.members.filter(
-          (member) => member.entry.retakeReason,
-        ).length;
-        return card(
-          {
-            ...group.representative,
-            needsCheck: group.members.some((member) => member.needsCheck),
-          },
-          <NoticeBundle
-            count={group.members.length}
-            retakes={retakes}
-            readingsDiffer={group.readingsDiffer}
-            openRequest={
-              group.members.some(({ entry }) => entry.id === overviewJump?.id)
-                ? (overviewJump ?? undefined)
-                : undefined
-            }
-          >
-            {group.members.map((member) => card(member))}
-          </NoticeBundle>,
-          group.members[0].entry.id,
-          group.members
-            .map((member) => member.entry)
-            .filter((entry) => entry.id !== group.representative.entry.id),
-        );
-      },
-    );
   return (
     <section
       className="notice-inbox"
@@ -595,20 +469,20 @@ export function NoticeInbox({
               </button>
             )}
           </div>
-          <details ref={photoOverview} className="inbox-board-overview" open>
+          <details className="inbox-board-overview" open>
             <summary>Photo overview</summary>
             <section
               className="inbox-board-content"
               aria-label="Photo overview"
             >
-              {ready.some((entry) => entry.bounds) && (
+              {posters.length > 0 && (
                 <>
-                  <p>Select a poster to jump to its overview.</p>
+                  <p>Tap a poster or its number to open its overview.</p>
                   <NoticeBoardLegend />
                 </>
               )}
               <NoticeBoardGallery>
-                {sources.map((source) => (
+                {boards.map(({ source, groups }) => (
                   <Fragment key={source.id}>
                     <NoticeBoardPhoto
                       url={source.adjusted?.url ?? source.url}
@@ -617,20 +491,14 @@ export function NoticeInbox({
                           ? 'Preview of the selected notice'
                           : `Board photo: ${source.file.name}`
                       }
-                      posters={ranked.flatMap(({ entry, decision }) =>
-                        entry.sourceId === source.id && entry.bounds
-                          ? [
-                              {
-                                id: entry.id,
-                                title: entry.overview!.overview.title,
-                                bounds: entry.bounds,
-                                priority: decision.level,
-                              },
-                            ]
-                          : [],
+                      posters={groups.flatMap((group) =>
+                        group.copies.flatMap(({ id, bounds }) =>
+                          bounds ? [{ ...group, id, bounds }] : [],
+                        ),
                       )}
-                      onSelect={jumpToOverview}
+                      onSelect={openPoster}
                     />
+                    <PosterNumbers posters={groups} onSelect={openPoster} />
                     <div className="inbox-board-caption">
                       <strong>{source.file.name}</strong>
                       <button
@@ -653,153 +521,77 @@ export function NoticeInbox({
               </NoticeBoardGallery>
             </section>
           </details>
-          {recoveryPosters.length > 0 && (
-            <section
-              className="inbox-poster-recovery"
-              aria-label="Posters needing attention"
-            >
-              <h2>Posters needing attention</h2>
-              <div className="inbox-queue">
-                {recoveryPosters.map((entry) => (
-                  <div className="inbox-queued" key={entry.id}>
-                    <button
-                      type="button"
-                      className="notice-photo-button inbox-thumbnail"
-                      aria-label={`Enlarge photo: ${entry.label ?? entry.file.name}`}
-                      aria-haspopup="dialog"
-                      onClick={() => setPreviewing(entry.id)}
-                    >
-                      <img
-                        src={entry.adjusted?.url ?? entry.thumbnailUrl}
-                        alt=""
-                      />
-                      <Expand size={14} aria-hidden="true" />
-                    </button>
-                    <div>
-                      <strong>
-                        {entry.result?.analysis.document.title_english ??
-                          entry.label ??
-                          entry.file.name}
-                      </strong>
-                      <span>{entryStatus(entry)}</span>
-                      {entryActions(entry)}
-                    </div>
-                    {entry.retakeReason && retakeActions(entry)}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
         </>
       )}
-      {ready.length > 0 && (
-        <div className="inbox-results">
-          <button
-            className="inbox-card-action inbox-back-to-photos"
-            type="button"
-            onClick={returnToPhotos}
-          >
-            <ArrowUp size={16} aria-hidden="true" /> Back to photos
-          </button>
-          <div className="inbox-heading">
-            <h2>Your notices</h2>
-            {orderChanged && (
+      {active && posterSelection && selectedBoard && selectedGroup && (
+        <PosterOverviewDialog
+          number={selectedGroup.number}
+          title={selectedGroup.title}
+          posters={selectedBoard.groups}
+          trigger={posterSelection.trigger}
+          onSelect={(id) => {
+            if (id !== selectedGroup.id) {
+              cancelDetails();
+              setPosterSelection({ ...posterSelection, id });
+            }
+          }}
+          onClose={closePoster}
+        >
+          {selectedGroup.reading && selectedGroup.priority ? (
+            <NoticeOverviewCard
+              key={selectedGroup.id}
+              entry={selectedGroup.entry}
+              decision={{
+                ...selectedGroup.reading.decision,
+                level: selectedGroup.priority,
+              }}
+              needsCheck={
+                selectedGroup.readingsDiffer || selectedGroup.reading.needsCheck
+              }
+              source={selectedBoard.source}
+              disabled={
+                Boolean(detailId) || (!selectedGroup.entry.result && disabled)
+              }
+              loading={selectedGroup.copies.some(({ id }) => id === detailId)}
+              timing={selectedGroup.reading.timing}
+              onOpen={(target, source = selectedGroup.entry) =>
+                void open(source, target)
+              }
+              onPreview={() => setPreviewing(selectedGroup.entry.id)}
+              onCancel={cancelDetails}
+              onRemove={() => {
+                remove(selectedGroup.entry);
+                closePoster();
+              }}
+              retakeControls={
+                selectedGroup.entry.retakeReason
+                  ? retakeActions(selectedGroup.entry)
+                  : null
+              }
+              relatedEntries={selectedGroup.copies.filter(
+                ({ id }) => id !== selectedGroup.entry.id,
+              )}
+              readingsDiffer={selectedGroup.readingsDiffer}
+            />
+          ) : (
+            <div className="inbox-poster-status">
+              <h3>{selectedGroup.title}</h3>
               <button
                 type="button"
-                className="text-button"
-                onClick={() => setFrozenOrder(null)}
+                className="text-button inbox-board-enlarge"
+                aria-label={`Enlarge photo: ${selectedGroup.title}`}
+                aria-haspopup="dialog"
+                onClick={() => setPreviewing(selectedGroup.entry.id)}
               >
-                Update priority order
+                <Expand size={16} aria-hidden="true" /> Enlarge poster
               </button>
-            )}
-            <button
-              className="text-button"
-              type="button"
-              onClick={onEditProfile}
-            >
-              Edit priorities
-            </button>
-          </div>
-          <details className="inbox-filter-panel">
-            <summary>
-              <span>
-                {orderChanged
-                  ? 'Priority order held'
-                  : 'Eligible notices first'}
-              </span>
-              <span className="inbox-filter-label">
-                <SlidersHorizontal size={16} aria-hidden="true" />
-                Filters
-                {filter !== 'all' || topic !== 'all'
-                  ? ` (${Number(filter !== 'all') + Number(topic !== 'all')})`
-                  : ''}
-              </span>
-            </summary>
-            <div className="inbox-filters">
-              <label>
-                Show
-                <select
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
-                >
-                  <option value="all">All notices</option>
-                  <option value="important">Important</option>
-                  <option value="potential">Potentially important</option>
-                  <option value="skippable">Can be skipped</option>
-                  <option value="check">Needs checking</option>
-                </select>
-              </label>
-              <label>
-                Topic
-                <select
-                  value={topic}
-                  onChange={(event) => setTopic(event.target.value)}
-                >
-                  <option value="all">All topics</option>
-                  {[
-                    ...new Set(
-                      ready.flatMap((entry) =>
-                        entry.overview!.overview.topics.map(
-                          (item) => item.category,
-                        ),
-                      ),
-                    ),
-                  ].map((category) => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <p role="status">{entryStatus(selectedGroup.entry)}</p>
+              {entryActions(selectedGroup.entry)}
+              {selectedGroup.entry.retakeReason &&
+                retakeActions(selectedGroup.entry)}
             </div>
-          </details>
-          {filtered.length === 0 && <p>No notices match these filters.</p>}
-          <div
-            className="inbox-list"
-            onPointerDown={freezeOrder}
-            onFocus={freezeOrder}
-          >
-            {groupedCards(
-              filtered.filter((item) => item.decision.level !== 'skippable'),
-            )}
-          </div>
-          {skipped.length > 0 && (
-            <details
-              className="inbox-skipped"
-              onPointerDown={freezeOrder}
-              onFocus={freezeOrder}
-              open={filter === 'skippable' ? true : undefined}
-            >
-              <summary>
-                Can be skipped · {skipped.length}
-                {skipped.some((item) => item.needsCheck)
-                  ? ' · Reading warnings available'
-                  : ''}
-              </summary>
-              {groupedCards(skipped)}
-            </details>
           )}
-        </div>
+        </PosterOverviewDialog>
       )}
       {config &&
         (config.debug_enabled || config.comparison_enabled) &&
@@ -845,14 +637,14 @@ export function NoticeInbox({
           onClose={() => {
             setCamera(false);
             setReplacing(null);
-            cameraButton.current?.focus();
+            if (!replacing) cameraButton.current?.focus();
           }}
           onPhoto={(file) => {
             if (replacing) void replace(replacing, file);
             else addFiles([file]);
             setCamera(false);
             setReplacing(null);
-            cameraButton.current?.focus();
+            if (!replacing) cameraButton.current?.focus();
           }}
           onUpload={() => {
             setCamera(false);

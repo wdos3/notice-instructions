@@ -3,9 +3,9 @@ import sharp from 'sharp';
 import { overviewFixture } from '../overviewFixture';
 import { posterFixture } from '../posterFixture';
 
-test('a one percent resize preserves poster groups despite different readings', async ({
+test('a resized board and other photos keep independent poster numbers and readings', async ({
   page,
-}) => {
+}, info) => {
   const board = (color: string) =>
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="3000" viewBox="0 0 400 300">
       <rect width="400" height="300" fill="#123529"/>
@@ -58,8 +58,8 @@ test('a one percent resize preserves poster groups despite different readings', 
       '학내 창작 작품 전시회',
     ],
     resized: [
-      'Archives class',
-      '참가자에게 실습 도구 제공',
+      'Paper repair workshop',
+      '기록관 종이 자료 보존 실습',
       'Showcase event',
       '사전 예매 없이 무료 관람',
     ],
@@ -110,34 +110,25 @@ test('a one percent resize preserves poster groups despite different readings', 
     .getByRole('button', { name: 'Read 3 notices', exact: true })
     .click();
   await expect(page.getByText('6 of 6 overviews ready')).toBeVisible();
-  const cards = page.locator('.inbox-results > .inbox-list > article');
-  await expect(cards).toHaveCount(4);
-  for (const [one, two] of [
-    ['Paper repair workshop', 'Archives class'],
-    ['Student exhibition', 'Showcase event'],
-  ]) {
-    const group = cards
-      .filter({
-        has: page.getByRole('heading', {
-          name: new RegExp(`^(${one}|${two})$`),
-        }),
-      })
-      .locator('.inbox-related');
-    await expect(group.locator('summary')).toContainText('2 similar posters');
-    await group.locator('summary').click();
-    const members = group.getByRole('article');
-    await expect(members).toHaveCount(2);
-    for (const title of [one, two])
-      await expect(
-        members.getByRole('heading', { name: title, exact: true }),
-      ).toBeVisible();
+  const boards = page.locator('.inbox-board');
+  await expect(boards).toHaveCount(3);
+  for (const [index, name] of ['original', 'resized', 'changed'].entries()) {
+    if (index && info.project.name === 'mobile')
+      await page.getByRole('button', { name: 'Next photo' }).tap();
+    const numbers = boards
+      .nth(index)
+      .getByRole('group', { name: 'Posters in this photo' });
+    await expect(numbers.getByRole('button')).toHaveText(['1', '2']);
+    await numbers.getByText('1', { exact: true }).click();
+    const popup = page.getByRole('dialog', {
+      name: 'Poster 1: ' + readings[name][0],
+    });
+    await expect(popup).toBeVisible();
+    await expect(popup.getByText('From copies in this photo')).toHaveCount(0);
+    await popup.getByRole('button', { name: /^Source & checks/ }).click();
     await expect(
-      members.getByRole('button', { name: /^Enlarge photo:/ }),
-    ).toHaveCount(2);
+      popup.getByText(name + '.jpg', { exact: false }),
+    ).toBeVisible();
+    await popup.getByRole('button', { name: 'Close overview' }).click();
   }
-  await expect(
-    cards
-      .filter({ hasText: 'New event announcement' })
-      .locator('.inbox-related'),
-  ).toHaveCount(0);
 });

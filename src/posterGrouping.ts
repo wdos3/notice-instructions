@@ -3,50 +3,26 @@ import {
   possiblePosterTextMatch,
   posterTextGrams,
 } from '../shared/noticeGroups';
-import { nearIdenticalPhotos, samePosterRegion } from './duplicatePhotos';
 import type { InboxEntry } from './useNoticeInbox';
 
 export function groupInboxPosters(
   entries: readonly InboxEntry[],
   includeFallback = true,
 ) {
-  const sources = entries.filter((entry) => !entry.sourceId);
-  const matchingSources = new Map<string, Set<string>>();
-  for (const [index, source] of sources.entries()) {
-    if (!source.photoSignature || source.adjusted) continue;
-    const matches = new Set<string>();
-    for (const other of sources.slice(index + 1)) {
-      if (
-        other.photoSignature &&
-        !other.adjusted &&
-        nearIdenticalPhotos(source.photoSignature, other.photoSignature)
-      )
-        matches.add(other.id);
-    }
-    if (matches.size) matchingSources.set(source.id, matches);
+  const byPhoto = new Map<string, InboxEntry[]>();
+  for (const entry of entries) {
+    if (!entry.sourceId || !entry.overview) continue;
+    const posters = byPhoto.get(entry.sourceId);
+    if (posters) posters.push(entry);
+    else byPhoto.set(entry.sourceId, [entry]);
   }
-  return groupSimilarNotices(
-    entries.filter((entry) => entry.overview),
-    (entry) => entry.overview!.overview,
-    {
-      sameCapture: (a, b) =>
-        !!a.sourceId &&
-        !!b.sourceId &&
-        !!a.bounds &&
-        !!b.bounds &&
-        // Replacement photos retain a slot for navigation and have new pixels.
-        !a.hash &&
-        !b.hash &&
-        !a.adjusted &&
-        !b.adjusted &&
-        (matchingSources.get(a.sourceId)?.has(b.sourceId) === true ||
-          matchingSources.get(b.sourceId)?.has(a.sourceId) === true) &&
-        samePosterRegion(a.bounds, b.bounds),
+  return [...byPhoto.values()].map((posters) =>
+    groupSimilarNotices(posters, (entry) => entry.overview!.overview, {
       ocrText: (entry) => entry.ocrText,
       fallbackOcrText: includeFallback
         ? (entry) => entry.paddleOcrText
         : undefined,
-    },
+    }),
   );
 }
 
@@ -93,11 +69,12 @@ function similarLayout(a: Layout | undefined, b: Layout | undefined) {
   return Math.sqrt(squaredDifference / (gridSize ** 2 * 3)) <= 35;
 }
 
-export async function candidatePosterFiles(
-  groups: ReturnType<typeof groupInboxPosters>,
+async function candidatesForPhoto(
+  groups: ReturnType<typeof groupInboxPosters>[number],
   attempted: WeakSet<File>,
   signal: AbortSignal,
 ) {
+  if (groups.length < 2) return [];
   const readings = groups.map(({ members }) =>
     members.map((entry) => ({
       file: entry.adjusted?.file ?? entry.file,
@@ -140,4 +117,16 @@ export async function candidatePosterFiles(
     }
   }
   return [...candidates].filter((file) => !attempted.has(file));
+}
+
+export async function candidatePosterFiles(
+  photos: ReturnType<typeof groupInboxPosters>,
+  attempted: WeakSet<File>,
+  signal: AbortSignal,
+) {
+  const files: File[] = [];
+  for (const groups of photos) {
+    files.push(...(await candidatesForPhoto(groups, attempted, signal)));
+  }
+  return files;
 }

@@ -438,8 +438,8 @@ export default function App() {
                   </h2>
                   <p>
                     {prioritiesSet
-                      ? 'Notices are ranked using your interests and goals.'
-                      : 'Choose interests and goals to personalize which notices appear first. You can skip this.'}
+                      ? 'Notice priorities use your interests and goals.'
+                      : 'Choose interests and goals to personalize the priority shown on each poster. You can skip this.'}
                   </p>
                 </div>
                 <button
@@ -459,7 +459,6 @@ export default function App() {
             profile={personal.profile}
             feedbackEntries={personal.feedback}
             active={!hasResult && !libraryVisible && !settingsVisible}
-            onEditProfile={editProfile}
             onOpen={openInboxResult}
             onComparison={(next, file) => {
               cancel();

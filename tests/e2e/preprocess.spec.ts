@@ -66,15 +66,21 @@ test('ignores an edge strip and straightens two isolated posters independently w
     for (let index = 0; index < left.length; index++)
       expect(Math.abs(left[index] - right[index])).toBeLessThanOrEqual(2);
     const overview = overviewFixture();
-    overview.title = (form.get('image') as File).name.includes('poster-1')
-      ? 'Left seminar'
-      : 'Right seminar';
+    const isLeft = (form.get('image') as File).name.includes('poster-1');
+    overview.title = isLeft ? 'Left seminar' : 'Right seminar';
     overview.audience = null;
-    overview.points[1] = {
-      section: 'deadlines',
-      text: 'Seminar on November 28',
-      source_quote: '11월 28일 (토)',
-    };
+    overview.points = [
+      {
+        section: 'context',
+        text: overview.title,
+        source_quote: isLeft ? '공공 천문학 강연' : '지역 도자기 전시회',
+      },
+      {
+        section: 'deadlines',
+        text: 'Seminar on November 28',
+        source_quote: '11월 28일 (토)',
+      },
+    ];
     overview.compact_facts = [{ kind: 'date', text: 'Nov 28', point: 1 }];
     await route.fulfill({
       json: {
@@ -115,14 +121,21 @@ test('ignores an edge strip and straightens two isolated posters independently w
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
-  await expect(page.getByText('Nov 28, 2026', { exact: true })).toHaveCount(2);
-  await expect(page.getByText(/year inferred/)).toHaveCount(0);
-  await expect(
-    page.getByRole('article').getByText('Needs checking', { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: 'Retake poster', exact: true }),
-  ).toHaveCount(0);
+  const numbers = page.getByRole('group', { name: 'Posters in this photo' });
+  for (const number of ['1', '2']) {
+    await numbers.getByText(number, { exact: true }).click();
+    const overview = page.getByRole('dialog');
+    await expect(
+      overview.getByText('Nov 28, 2026', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      overview.getByText(/year inferred|Needs checking/),
+    ).toHaveCount(0);
+    await expect(
+      overview.getByRole('button', { name: 'Retake poster', exact: true }),
+    ).toHaveCount(0);
+    await overview.getByRole('button', { name: 'Close overview' }).click();
+  }
   expect(overviewCalls).toBe(2);
 });
 
@@ -230,6 +243,9 @@ for (const variant of ['tilt', 'perspective'] as const)
     expect(right.length).toBe(left.length);
     for (let index = 0; index < left.length; index++)
       expect(Math.abs(left[index] - right[index])).toBeLessThanOrEqual(2);
+    await page
+      .getByRole('button', { name: /^Show overview: Poster 1:/ })
+      .click();
     await page.getByText('Source & checks', { exact: true }).click();
     const source = page.getByAltText('Source board photograph for this poster');
     const storedHash = await source.evaluate(async (element) => {

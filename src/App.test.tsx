@@ -27,7 +27,6 @@ import {
 vi.mock('./imageUpload', async (original) => ({
   ...(await original<typeof import('./imageUpload')>()),
   createImagePreview: vi.fn(async (file: File) => file),
-  createSourcePreview: vi.fn(async (file: File) => ({ blob: file })),
   prepareOverviewUpload: vi.fn(async (file: File) => file),
   preparePosterUpload: vi.fn(async (file: File) => ({
     file,
@@ -121,6 +120,18 @@ async function upload(
   else await screen.findByRole('alert');
 }
 
+async function openUploadedDetails() {
+  if (screen.queryByRole('button', { name: 'Read notice' })) {
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByText('1 of 1 overviews ready');
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /^Show overview: Poster 1:/,
+      }),
+    );
+  }
+}
+
 beforeEach(() => {
   installBrowserFileAPIs();
   vi.mocked(saveInstruction).mockReset();
@@ -212,10 +223,7 @@ describe('notice upload and processing', () => {
     render(<App />);
     await upload();
     expect(screen.getByAltText('Preview of the selected notice')).toBeVisible();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -268,10 +276,7 @@ describe('notice upload and processing', () => {
   it('keeps the current result and checklist when visiting settings', async () => {
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -342,10 +347,7 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -397,10 +399,7 @@ describe('notice upload and processing', () => {
     vi.mocked(saveInstruction).mockResolvedValue(entry);
     render(<App />);
     await upload(photo);
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: result.analysis.document.title_english,
@@ -456,10 +455,7 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     await screen.findByRole('heading', {
       name: demos[0].analysis.document.title_english,
@@ -490,10 +486,7 @@ describe('notice upload and processing', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/analyze')).toBe(
       false,
     );
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {
@@ -543,10 +536,7 @@ describe('notice upload and processing', () => {
     });
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'couldn’t connect to the server',
@@ -554,10 +544,7 @@ describe('notice upload and processing', () => {
     expect(
       screen.getByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {
@@ -580,10 +567,7 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'closer to the poster with less glare',
@@ -597,10 +581,7 @@ describe('notice upload and processing', () => {
     setupFetch(async () => json({ analysis: { title: 'Do not render me' } }));
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'could not be validated',
@@ -636,10 +617,7 @@ describe('notice upload and processing', () => {
     );
     render(<App />);
     await upload();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(screen.getByText('Preparing full instructions…')).toBeVisible();
     expect(
@@ -769,10 +747,7 @@ describe('notice upload and processing', () => {
       screen.getByAltText('Preview of the selected notice'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    if (screen.queryByRole('button', { name: 'Read notice' })) {
-      fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
-      await screen.findByRole('button', { name: 'View details' });
-    }
+    await openUploadedDetails();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(
       await screen.findByRole('heading', {

@@ -14,11 +14,9 @@ import {
 } from './api';
 import {
   createImagePreview,
-  createSourcePreview,
   cropPoster,
   prepareOverviewUpload,
 } from './imageUpload';
-import type { PhotoSignature } from './duplicatePhotos';
 import type { createPosterOcr } from './posterOcr';
 import { MAX_PHOTOS, type PosterBounds } from '../shared/posters';
 import { seoulCalendarDate } from '../shared/seoulDate';
@@ -33,7 +31,6 @@ export type InboxEntry = {
   url: string;
   hash: string;
   thumbnailUrl: string;
-  photoSignature?: PhotoSignature;
   adjusted?: { file: File; url: string };
   sourceId?: string;
   label?: string;
@@ -93,8 +90,8 @@ async function prepareSource(original: File, maxBytes: number) {
   const hash = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
-  const { blob: thumbnail, photoSignature } = await createSourcePreview(file);
-  return { file, hash, thumbnail, photoSignature };
+  const thumbnail = await createImagePreview(file);
+  return { file, hash, thumbnail };
 }
 export type OpenInboxNotice = {
   id: string;
@@ -205,7 +202,11 @@ export function useNoticeInbox({
           const readText = async () => {
             if (
               typeof Worker === 'undefined' ||
-              typeof WebAssembly === 'undefined'
+              typeof WebAssembly === 'undefined' ||
+              !current.current.some(
+                (other) =>
+                  other.sourceId === entry.sourceId && other.id !== entry.id,
+              )
             )
               return undefined;
             try {
@@ -371,7 +372,7 @@ export function useNoticeInbox({
       !running ||
       offline ||
       detailId ||
-      posterGroups.length < 2 ||
+      !posterGroups.some((groups) => groups.length > 1) ||
       entries.some(
         (entry) => entry.state === 'queued' || entry.state === 'reading',
       ) ||
@@ -420,15 +421,7 @@ export function useNoticeInbox({
       controller.abort();
       if (mounted.current) setCheckingSimilar(false);
     };
-  }, [
-    active,
-    detailId,
-    entries,
-    offline,
-    posterGroups.length,
-    running,
-    update,
-  ]);
+  }, [active, detailId, entries, offline, posterGroups, running, update]);
 
   const addFiles = (files: File[]) => {
     if (!files.length) return;
@@ -462,8 +455,10 @@ export function useNoticeInbox({
               );
               break;
             }
-            const { file, hash, thumbnail, photoSignature } =
-              await prepareSource(original, config.max_image_bytes);
+            const { file, hash, thumbnail } = await prepareSource(
+              original,
+              config.max_image_bytes,
+            );
             if (!mounted.current) return;
             if (current.current.some((item) => item.hash === hash)) {
               setError(`${original.name} is already in this collection.`);
@@ -478,7 +473,6 @@ export function useNoticeInbox({
                 url: URL.createObjectURL(file),
                 hash,
                 thumbnailUrl: URL.createObjectURL(thumbnail),
-                photoSignature,
                 state: 'selected',
               },
             ]);
@@ -535,22 +529,23 @@ export function useNoticeInbox({
       }
       update((items) =>
         items
-          .filter((item) => !removed.includes(item))
-          .concat({
-            id: crypto.randomUUID(),
-            file: prepared.file,
-            uploadedOn,
-            hash: prepared.hash,
-            url: URL.createObjectURL(prepared.file),
-            thumbnailUrl: URL.createObjectURL(prepared.thumbnail),
-            photoSignature: entry.sourceId
-              ? undefined
-              : prepared.photoSignature,
-            sourceId: entry.sourceId,
-            label: entry.label,
-            bounds: entry.bounds,
-            state: 'queued',
-          }),
+          .filter((item) => item.sourceId !== id)
+          .map((item) =>
+            item.id !== id
+              ? item
+              : {
+                  id,
+                  file: prepared.file,
+                  uploadedOn,
+                  hash: prepared.hash,
+                  url: URL.createObjectURL(prepared.file),
+                  thumbnailUrl: URL.createObjectURL(prepared.thumbnail),
+                  sourceId: entry.sourceId,
+                  label: entry.label,
+                  bounds: entry.bounds,
+                  state: 'queued',
+                },
+          ),
       );
       setRunning(true);
     } catch (cause) {

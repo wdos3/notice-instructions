@@ -59,9 +59,7 @@ test('local crop and rotation change the analysis copy but save original bytes',
   await editor.getByRole('button', { name: 'Use adjusted photo' }).click();
   await expect(editor).not.toBeVisible();
   await expect(
-    page.getByText(
-      'Adjusted copy for analysis. Saving keeps the original photo.',
-    ),
+    page.getByText('Showing the adjusted photo used for analysis.'),
   ).toBeVisible();
   await openUploadedNotice(page);
   await expect(

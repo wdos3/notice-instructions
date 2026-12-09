@@ -126,7 +126,7 @@ test('detail summary stays visible while scrolling and its action link clears th
   });
 });
 
-test('similar posters share priority and complementary details while keeping their own dates and progress', async ({
+test('copies in the same photo share a number, an overview, and compatible details', async ({
   page,
 }, info) => {
   const profile = blankProfile();
@@ -248,67 +248,47 @@ test('similar posters share priority and complementary details while keeping the
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
-  const mainCards = page
-    .locator('.inbox-list')
-    .first()
-    .locator(':scope > article');
-  await expect(mainCards).toHaveCount(2);
-  await expect(mainCards.locator('.inbox-badge')).toHaveCount(2);
+  const board = page.getByRole('region', { name: 'Photo overview' });
+  const regions = board.locator('.inbox-poster-region');
+  await expect(regions).toHaveText(['1', '1', '1', '2']);
   await expect(
-    mainCards.getByRole('button', {
+    board
+      .getByRole('group', { name: 'Posters in this photo' })
+      .getByRole('button'),
+  ).toHaveText(['1', '2']);
+  await expect(page.getByRole('article')).toHaveCount(0);
+  const dialog = page.getByRole('dialog', {
+    name: 'Poster 1: 2027 Research Internships',
+  });
+  for (const region of (await regions.all()).slice(0, 3)) {
+    await expect(region).toHaveAttribute('data-priority', 'important');
+    await region.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('article')).toHaveCount(1);
+    await expect(
+      dialog.getByText('Orientation takes place at the student hall.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close overview' }).click();
+    await expect(region).toBeFocused();
+  }
+  const numbers = board.getByRole('group', { name: 'Posters in this photo' });
+  await numbers.getByText('2', { exact: true }).click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', {
       name: 'Discount through Nov 30, 2026 Discount ended',
     }),
   ).toBeVisible();
-  await expect(
-    mainCards
-      .getByRole('list', { name: 'Details from related posters' })
-      .getByText('Orientation takes place at the student hall.'),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'Photo overview' }).getByRole('button', {
-      name: /^Show overview: 2027 Research Internships \(Important\)$/,
-    }),
-  ).toHaveCount(3);
-  await mainCards
-    .first()
-    .screenshot({ path: info.outputPath('combined-poster.png') });
-  const group = page.locator('.inbox-related');
-  await expect(group.getByText('Readings differ · compare')).toBeVisible();
   await page
-    .getByRole('region', { name: 'Photo overview' })
-    .getByRole('button', { name: /^Show overview: 2027 Research Internships/ })
-    .nth(2)
+    .getByRole('dialog')
+    .getByRole('group', { name: 'Posters in this photo' })
+    .getByText('1', { exact: true })
     .click();
-  const members = group.getByRole('article');
-  await expect(members).toHaveCount(3);
-  await expect(
-    members.locator('.inbox-badge').filter({ hasText: /^Important$/ }),
-  ).toHaveCount(3);
-  await expect(members.nth(2)).toBeFocused();
-  await expect(members.nth(2)).toBeInViewport();
-  await expect(
-    members.nth(0).getByRole('button', { name: 'Apply September 1–20.' }),
-  ).toBeVisible();
-  await expect(
-    members.nth(2).getByRole('button', { name: 'Apply September 1–21.' }),
-  ).toBeVisible();
-  await members
-    .nth(1)
-    .getByRole('button', { name: /^Enlarge photo:/ })
-    .click();
-  await expect(
-    page.getByRole('dialog', { name: 'Photo preview' }).getByRole('img'),
-  ).toHaveJSProperty('naturalWidth', 400);
-  await page
-    .getByRole('button', { name: 'Close photo preview', exact: true })
-    .click();
-  expect(analyses).toBe(0);
-  await page.screenshot({
-    path: info.outputPath('related-posters.png'),
-    fullPage: true,
+  await expect(dialog).toBeVisible();
+  await dialog.screenshot({
+    path: info.outputPath('shared-poster-overview.png'),
   });
-  await members
-    .nth(0)
+  expect(analyses).toBe(0);
+  await dialog
     .getByRole('button', { name: 'View details', exact: true })
     .click();
   await page.locator('.requirements-details > summary').click();
@@ -318,50 +298,20 @@ test('similar posters share priority and complementary details while keeping the
   await page
     .getByRole('button', { name: 'Back to notices', exact: true })
     .click();
-  await members
-    .nth(1)
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close overview' }).click();
+  await regions.nth(1).click();
+  await dialog
     .getByRole('button', { name: 'View details', exact: true })
     .click();
-  await page.locator('.requirements-details > summary').click();
-  await expect(
-    page.getByRole('checkbox', { name: 'Research plan', exact: true }),
-  ).not.toBeChecked();
-  await page
-    .getByRole('button', { name: 'Back to notices', exact: true })
-    .click();
-  await members
-    .nth(0)
-    .getByRole('button', { name: 'View details', exact: true })
-    .click();
-  await page.locator('.requirements-details > summary').click();
+  if (
+    !(await page
+      .getByRole('checkbox', { name: 'Research plan', exact: true })
+      .isVisible())
+  )
+    await page.locator('.requirements-details > summary').click();
   await expect(
     page.getByRole('checkbox', { name: 'Research plan', exact: true }),
   ).toBeChecked();
-  expect(analyses).toBe(2);
-  await page
-    .getByRole('button', { name: 'Back to notices', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('radio', { name: 'Dark', exact: true }).check();
-  await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  if (info.project.name === 'mobile')
-    await page.setViewportSize({ width: 320, height: 844 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
-  await page.screenshot({
-    path: info.outputPath('related-posters-dark-large.png'),
-    fullPage: true,
-  });
-  await page.locator('.inbox-filter-panel > summary').click();
-  await page
-    .getByRole('combobox', { name: 'Show', exact: true })
-    .selectOption('check');
-  await expect(mainCards).toHaveCount(1);
-  await expect(
-    page.getByRole('button', { name: 'Retake poster', exact: true }),
-  ).toBeVisible();
+  expect(analyses).toBe(1);
 });

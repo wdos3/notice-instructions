@@ -1,9 +1,26 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { blankProfile } from '../../shared/profile';
 import { overviewFixture } from '../overviewFixture';
 import { demos } from '../../shared/fixtures';
 import { posterFixture } from '../posterFixture';
+
+function posterRegion(page: Page, title: string) {
+  return page
+    .locator('.inbox-poster-region')
+    .and(page.getByRole('button', { name: ': ' + title }));
+}
+
+async function showPoster(page: Page, title: string) {
+  await posterRegion(page, title).first().click();
+  const dialog = page.getByRole('dialog', { name: ': ' + title });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function closeOverview(page: Page) {
+  await page.getByRole('button', { name: 'Close overview' }).click();
+}
 
 test('compact overview cards line up fact rows, distinguish deadlines and show bordered actions', async ({
   page,
@@ -146,20 +163,13 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('3 of 3 overviews ready')).toBeVisible();
   const photoOverview = page.getByRole('region', { name: 'Photo overview' });
-  const safetyRegion = photoOverview.getByRole('button', {
-    name: `Show overview: ${safety.title} (Important)`,
-    exact: true,
-  });
+  const safetyRegion = posterRegion(page, safety.title);
   await expect(photoOverview.getByRole('img')).toHaveCount(1);
   await expect(safetyRegion).toHaveAttribute('data-priority', 'important');
-  await safetyRegion.focus();
   await safetyRegion.press('Enter');
-  const safetyCard = page.getByRole('article', {
-    name: safety.title,
-    exact: true,
-  });
-  await expect(safetyCard).toBeFocused();
-  await expect(safetyCard).toBeInViewport();
+  await expect(
+    page.getByRole('button', { name: 'Close overview' }),
+  ).toBeFocused();
   await expect(page.getByText(/New photo needed/)).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Retake poster', exact: true }),
@@ -167,9 +177,6 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   await expect(page.getByText('Why this level?', { exact: true })).toHaveCount(
     0,
   );
-  await expect(
-    page.getByRole('combobox', { name: 'Show', exact: true }),
-  ).toBeHidden();
   const important = page.getByRole('article', {
     name: safety.title,
     exact: true,
@@ -199,6 +206,8 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   expect(time!.y).toBeLessThan(place!.y);
   await expect(important.getByText(/days? left|Due today/)).toHaveCount(0);
 
+  await closeOverview(page);
+  await showPoster(page, placement.title);
   const application = page.getByRole('article', { name: placement.title });
   const applicationDate = application.getByRole('button', {
     name: 'Apply by Sep 20, 2026 7 days left',
@@ -222,42 +231,28 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   ).toBeVisible();
   await source.click();
   await expect(source).toHaveAttribute('aria-expanded', 'false');
+  await closeOverview(page);
+  await showPoster(page, service.title);
   await expect(optional.locator('.inbox-facts')).toHaveCount(0);
   await expect(
     optional.getByText('Optional participation.', { exact: true }),
   ).toHaveCount(0);
+  await closeOverview(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
-  await page
-    .locator('.inbox-results')
-    .screenshot({ path: info.outputPath('compact-overviews.png') });
-  await page.getByText('Filters', { exact: true }).click();
-  await page
-    .getByRole('combobox', { name: 'Show', exact: true })
-    .selectOption('important');
-  await expect(page.getByRole('article')).toHaveCount(1);
-  await expect(important).toBeVisible();
-  await page
-    .getByRole('combobox', { name: 'Show', exact: true })
-    .selectOption('all');
-  await page.getByText('Filters', { exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 844 });
+  const darkOverview = await showPoster(page, safety.title);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page
-    .locator('.inbox-results')
-    .screenshot({ path: info.outputPath('compact-overviews-dark-large.png') });
+  await darkOverview.screenshot({
+    path: info.outputPath('compact-overview-dark-large.png'),
+  });
   const previewButton = important.getByRole('button', {
     name: `Enlarge photo: ${safety.title}`,
     exact: true,
@@ -354,9 +349,10 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   await expect(
     page.getByRole('button', { name: 'Stop reading' }),
   ).toBeVisible();
-  await expect(page.getByRole('article', { name: overview.title })).toBeVisible(
-    { timeout: 15_000 },
-  );
+  await expect(page.getByText('1 of 1 overviews ready')).toBeVisible({
+    timeout: 15_000,
+  });
+  await showPoster(page, overview.title);
   await expect(page.getByText('Could not read', { exact: true })).toHaveCount(
     0,
   );
@@ -367,7 +363,7 @@ test('a busy server keeps the photo queued and retries detection and overview', 
   expect(reads).toBe(2);
 });
 
-test('overview ranks eligible notices ahead of expired notices and updates at the cutoff', async ({
+test('numbered overviews retain expiry badges and update at the cutoff', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-08T08:59:00Z'));
@@ -460,36 +456,28 @@ test('overview ranks eligible notices ahead of expired notices and updates at th
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
-  const cards = page.getByRole('article');
-  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(
-    [3, 2, 1, 0].map((index) => notices[index].title),
-  );
-  await expect(cards.nth(0)).toHaveAttribute('data-priority', 'important');
-  await expect(cards.nth(1)).toHaveAttribute('data-priority', 'potential');
-  await expect(
-    cards.nth(2).getByText('Expired', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    cards.nth(2).getByText('Apply by Dec 6, 2026', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    cards.nth(3).getByText('Expired', { exact: true }),
-  ).toBeVisible();
-  await expect(cards.nth(1).getByText('Expired', { exact: true })).toBeHidden();
-
-  // Moving into the expired tier still works after interacting with the list.
-  await cards.nth(0).getByRole('button', { name: 'Source & checks' }).click();
+  const numbers = page.getByRole('group', { name: 'Posters in this photo' });
+  await expect(numbers.getByRole('button')).toHaveText(['1', '2', '3', '4']);
+  for (const [index, expired] of [true, true, false, false].entries()) {
+    const title = notices[index].title;
+    const dialog = await showPoster(page, title);
+    const badge = dialog.getByText('Expired', { exact: true });
+    if (expired) await expect(badge).toBeVisible();
+    else await expect(badge).toHaveCount(0);
+    if (index === 1)
+      await expect(
+        dialog.getByText('Apply by Dec 6, 2026', { exact: true }),
+      ).toBeVisible();
+    if (index < 3) await closeOverview(page);
+  }
   await page.clock.setFixedTime(new Date('2026-12-08T09:01:00Z'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(
-    [2, 3, 1, 0].map((index) => notices[index].title),
-  );
   await expect(
-    cards.nth(1).getByText('Expired', { exact: true }),
+    page.getByRole('dialog').getByText('Expired', { exact: true }),
   ).toBeVisible();
 });
 
-test('the sticky return control reopens the photo overview and preserves board navigation', async ({
+test('numbered popups preserve photo navigation and restore focus when closed', async ({
   page,
 }, info) => {
   await page.route('**/api/config', async (route) => {
@@ -542,22 +530,18 @@ test('the sticky return control reopens the photo overview and preserves board n
   const disclosure = page
     .locator('summary')
     .filter({ hasText: /^Photo overview$/ });
-  const backToPhotos = page.getByRole('button', { name: 'Back to photos' });
   await expect(overview).toBeVisible();
-  await expect(backToPhotos).toHaveCount(0);
   await disclosure.click();
   await expect(overview).toBeHidden();
   await page
     .getByRole('button', { name: 'Read 3 notices', exact: true })
     .click();
   await expect(page.getByText('3 of 3 overviews ready')).toBeVisible();
-  await expect(
-    page.getByRole('article', { name: overviews[0].title, exact: true }),
-  ).toBeVisible();
   await expect(overview).toBeHidden();
-  await backToPhotos.press('Enter');
-  await expect(disclosure).toBeFocused();
-  await expect(disclosure).toBeInViewport();
+  await expect(
+    page.getByRole('heading', { name: 'Your notices', exact: true }),
+  ).toHaveCount(0);
+  await disclosure.press('Enter');
   await expect(overview).toBeVisible();
   const rail = overview.locator('.inbox-boards');
   const boards = rail.locator(':scope > .inbox-board');
@@ -565,23 +549,14 @@ test('the sticky return control reopens the photo overview and preserves board n
   const nav = overview.getByRole('group', { name: 'Browse board photos' });
   const openPoster = async (position: number) => {
     const { title } = overviews[position];
-    const overlay = overview.getByRole('button', {
-      name: `Show overview: ${title} (Potentially important)`,
-    });
+    const overlay = posterRegion(page, title);
     if (info.project.name === 'mobile') await overlay.tap();
     else await overlay.click();
-    const card = page.getByRole('article', { name: title, exact: true });
-    await expect(card).toBeFocused();
-    await expect(card).toBeInViewport();
-    return card;
-  };
-  const expectStickyReturn = async (card: Locator) => {
-    await expect(backToPhotos).toBeInViewport({ ratio: 1 });
-    const button = (await backToPhotos.boundingBox())!;
-    expect(button.y).toBeLessThanOrEqual(16);
-    expect((await card.boundingBox())!.y).toBeGreaterThan(
-      button.y + button.height,
-    );
+    await expect(
+      page.getByRole('dialog', { name: 'Poster 1: ' + title }),
+    ).toBeVisible();
+    await closeOverview(page);
+    await expect(overlay).toBeFocused();
   };
   if (info.project.name === 'desktop') {
     await expect(nav).toBeHidden();
@@ -591,11 +566,11 @@ test('the sticky return control reopens the photo overview and preserves board n
         (element) => element.scrollWidth - element.clientWidth,
       ),
     ).toBe(0);
-    await expectStickyReturn(await openPoster(2));
-    await backToPhotos.click();
-    await expect(disclosure).toBeFocused();
-    await expect(disclosure).toBeInViewport();
+    await openPoster(2);
     await openPoster(0);
+    await showPoster(page, overviews[0].title);
+    await page.mouse.click(2, 2);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     return;
   }
 
@@ -634,13 +609,18 @@ test('the sticky return control reopens the photo overview and preserves board n
   await expect(overview).toBeHidden();
   await disclosure.tap();
   await expectPhoto(2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const number = boards
+    .nth(1)
+    .getByRole('group', { name: 'Posters in this photo' })
+    .getByRole('button');
+  await number.tap();
   await expect(
-    page.getByRole('article', { name: overviews[1].title, exact: true }),
-  ).not.toBeFocused();
-  await expectStickyReturn(await openPoster(1));
-  await backToPhotos.tap();
-  await expect(disclosure).toBeFocused();
-  await expect(disclosure).toBeInViewport();
+    page.getByRole('dialog', { name: 'Poster 1: ' + overviews[1].title }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(number).toBeFocused();
   await expectPhoto(2);
   await nav.getByRole('button', { name: 'Next photo' }).tap();
   await expectPhoto(3);
@@ -696,10 +676,9 @@ test('one board produces separate original-resolution crops and a targeted retak
           },
         },
       });
-    const overview = overviewFixture();
-    overview.title = file.name.startsWith('close')
-      ? 'Replacement poster'
-      : 'Left poster';
+    const replacement = file.name.startsWith('close');
+    const overview = overviewFixture(replacement ? 'scholarship' : 'research');
+    overview.title = replacement ? 'Replacement poster' : 'Left poster';
     return route.fulfill({ json: { overview, timing_ms: 10 } });
   });
   await page.goto('/');
@@ -718,7 +697,10 @@ test('one board produces separate original-resolution crops and a targeted retak
     buffer: board,
   });
   await page.getByRole('button', { name: 'Read notice', exact: true }).click();
-  await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
+  await expect(
+    page.getByText('1 of 2 overviews ready · 1 need a new photo'),
+  ).toBeVisible();
+  await showPoster(page, 'Right poster');
   await expect(
     page.getByRole('button', {
       name: 'Upload replacement poster',
@@ -729,6 +711,7 @@ test('one board produces separate original-resolution crops and a targeted retak
   expect(
     uploaded.every((file) => file.width === 300 && file.height === 800),
   ).toBe(true);
+  await closeOverview(page);
   if (info.project.name === 'mobile') {
     await page.setViewportSize({ width: 320, height: 760 });
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -745,6 +728,7 @@ test('one board produces separate original-resolution crops and a targeted retak
     path: info.outputPath('poster-retake-needed.png'),
     fullPage: true,
   });
+  await showPoster(page, 'Right poster');
   await page
     .getByRole('button', { name: 'Enlarge photo: Right poster', exact: true })
     .click();
@@ -765,19 +749,24 @@ test('one board produces separate original-resolution crops and a targeted retak
   await preview.getByRole('button', { name: 'Close photo preview' }).click();
   await expect(preview).toHaveCount(0);
   expect(uploaded).toHaveLength(2);
-  await page
-    .getByRole('button', { name: 'Upload replacement poster', exact: true })
-    .click();
-  await page.getByLabel('Upload replacement photo').setInputFiles({
+  const [replacementChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .getByRole('button', { name: 'Upload replacement poster', exact: true })
+      .click(),
+  ]);
+  await replacementChooser.setFiles({
     name: 'close.jpg',
     mimeType: 'image/jpeg',
     buffer: board,
   });
   await expect(page.getByText('2 of 2 overviews ready')).toBeVisible();
-  await expect(page.locator('article[aria-label="Left poster"]')).toBeVisible();
-  const replacementRegion = page.getByRole('button', {
-    name: /^Show overview: Replacement poster/,
+  const replacement = page.getByRole('dialog', {
+    name: 'Poster 2: Replacement poster',
   });
+  await expect(replacement).toBeVisible();
+  await closeOverview(page);
+  const replacementRegion = posterRegion(page, 'Replacement poster');
   const sourcePhoto = page
     .getByRole('region', { name: 'Photo overview' })
     .getByRole('img');
@@ -790,11 +779,7 @@ test('one board produces separate original-resolution crops and a targeted retak
   expect(replacementBox.width).toBeCloseTo(originalBox.width / 2, 0);
   expect(replacementBox.height).toBeCloseTo(originalBox.height, 0);
   await replacementRegion.click();
-  const replacementCard = page.locator(
-    '.inbox-related article[aria-label="Replacement poster"]',
-  );
-  await expect(replacementCard).toBeFocused();
-  await expect(replacementCard).toBeInViewport();
+  await expect(replacement.getByRole('article')).toBeVisible();
   expect(detections).toBe(1);
   expect(uploaded).toHaveLength(3);
   if (info.project.name === 'mobile')
@@ -810,7 +795,7 @@ test('one board produces separate original-resolution crops and a targeted retak
   });
 });
 
-test('a ranked multi-image inbox shows linked overviews and title-only skipped notices, then reuses full details', async ({
+test('independent photos show linked overviews and title-only skipped notices, then reuse full details', async ({
   page,
 }, info) => {
   const profile = blankProfile();
@@ -919,54 +904,24 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   expect(details).toBe(0);
   await page.getByRole('button', { name: 'Read 3 notices' }).click();
   await expect(page.getByText('4 of 4 overviews ready')).toBeVisible();
-  const bundle = page.locator('.inbox-related > summary');
-  await expect(bundle).toContainText('1 photo needs checking');
-  await bundle.click();
-  const partial = page.getByRole('article', {
-    name: 'Unclear research notice',
-    exact: true,
-  });
-  await expect(
-    partial.getByText(
-      'A clearer photo may help: The eligibility line is unreadable.',
-    ),
-  ).toBeVisible();
-  await expect(
-    partial.getByRole('button', { name: 'View details', exact: true }),
-  ).toBeEnabled();
-  await bundle.click();
-  await expect(page.getByText(/New photo needed/)).toHaveCount(0);
   expect(maximum).toBeLessThanOrEqual(2);
   expect(overviews).toBe(4);
   expect(details).toBe(0);
-  await expect(page.locator('.inbox-list > article').first()).toHaveAttribute(
-    'data-priority',
-    'important',
-  );
-  await expect(
-    page.locator('.inbox-important .inbox-facts button'),
-  ).toHaveCount(1);
-  await expect(page.locator('.inbox-potential .inbox-facts')).toHaveCount(1);
-  await expect(page.locator('.inbox-skippable .inbox-facts')).toHaveCount(0);
-  await expect(page.locator('.inbox-skipped')).not.toHaveAttribute('open');
-  await expect(
-    page.locator('span.inbox-check').filter({ hasText: 'Needs checking' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('radio', { name: 'Dark', exact: true }).check();
-  await page.getByRole('radio', { name: 'Extra large', exact: true }).check();
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  if (info.project.name === 'mobile')
-    await page.setViewportSize({ width: 320, height: 760 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
-  await page.screenshot({
-    path: info.outputPath('ranked-inbox-dark-large.png'),
-    fullPage: true,
-  });
+  const browse = page.getByRole('button', { name: 'Next photo' });
+  if (info.project.name === 'mobile') {
+    const skipped = await showPoster(page, overviewFixture('event').title);
+    await expect(skipped.getByRole('article')).toHaveAttribute(
+      'data-priority',
+      'skippable',
+    );
+    await expect(
+      skipped.getByRole('list', { name: 'Key notice facts' }),
+    ).toHaveCount(0);
+    await closeOverview(page);
+    await browse.tap();
+    await browse.tap();
+  }
+  await showPoster(page, 'Student research recruitment');
   const research = page.locator(
     'article[aria-label="Student research recruitment"]',
   );
@@ -979,13 +934,8 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await page
     .getByRole('button', { name: 'Back to notices', exact: true })
     .click();
-  await page.getByText('Filters', { exact: true }).click();
-  await page
-    .getByRole('combobox', { name: 'Show', exact: true })
-    .selectOption('important');
-  await expect(page.locator('.inbox-list > article')).toHaveCount(1);
-  await page
-    .locator('article[aria-label="Student research recruitment"]')
+  await expect(research).toBeVisible();
+  await research
     .getByRole('button', { name: 'View details', exact: true })
     .click();
   await expect(page.locator('.instruction-result')).toBeVisible();
@@ -993,20 +943,7 @@ test('a ranked multi-image inbox shows linked overviews and title-only skipped n
   await page
     .getByRole('button', { name: 'Back to notices', exact: true })
     .click();
-  await expect(
-    page.getByRole('combobox', { name: 'Show', exact: true }),
-  ).toHaveValue('important');
-  const skippedRegion = page.getByRole('button', {
-    name: /Show overview: .*\(Can be skipped\)/,
-  });
-  await expect(skippedRegion).toHaveAttribute('data-priority', 'skippable');
-  await skippedRegion.click();
-  const skippedCard = page.locator('.inbox-skipped > article');
-  await expect(skippedCard).toBeFocused();
-  await expect(skippedCard).toBeInViewport();
-  await expect(
-    page.getByRole('combobox', { name: 'Show', exact: true }),
-  ).toHaveValue('all');
+  await expect(research).toBeVisible();
   expect(overviews).toBe(4);
   expect(errors).toEqual([]);
 });

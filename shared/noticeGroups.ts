@@ -121,6 +121,9 @@ function ocrFingerprint(text: string | undefined) {
   const lines = printed.split('\n').map(normalized);
   return {
     grams: posterTextGrams(printed),
+    substantialLines: new Set(
+      lines.filter((line) => line.length >= 8 && /\p{L}/u.test(line)),
+    ),
     koreanLines: new Set(
       lines.filter(
         (line) => line.length >= 12 && /\p{Script=Hangul}/u.test(line),
@@ -210,10 +213,28 @@ function compareOcr(a: Fingerprint['ocr'], b: Fingerprint['ocr']) {
     shared >= 0.78 * shorter &&
     shared >= 0.6 * union &&
     sharedStrings(a.koreanLines, b.koreanLines) >= 3;
-  return broadAgreement || corroborated ? 'match' : 'unconfirmed';
+  if (broadAgreement || corroborated) return 'match';
+
+  // A blurred copy can preserve the headline and cohort while garbling much
+  // of the body. Use this evidence only between fallback OCR readings.
+  if (
+    shared >= 65 &&
+    shared >= 0.4 * shorter &&
+    [...a.cohorts].some((cohort) => b.cohorts.has(cohort))
+  ) {
+    const matchingLines = [...a.substantialLines].filter((line) =>
+      b.substantialLines.has(line),
+    );
+    if (
+      matchingLines.length >= 2 &&
+      matchingLines.some((line) => line.length >= 12)
+    )
+      return 'partial-match';
+  }
+  return 'unconfirmed';
 }
 
-function related(left: Fingerprint, right: Fingerprint, sameCapture: boolean) {
+function related(left: Fingerprint, right: Fingerprint) {
   const ocr = compareOcr(left.ocr, right.ocr);
   if (ocr === 'match') return true;
   if (
@@ -241,11 +262,11 @@ function related(left: Fingerprint, right: Fingerprint, sameCapture: boolean) {
       );
     if (
       !scheduleConflict &&
-      (sameCapture ||
-        ((ocr !== 'conflict' || confirmedEdition) && matchesIdentity(a, b)))
+      (ocr !== 'conflict' || confirmedEdition) &&
+      matchesIdentity(a, b)
     )
       return true;
-  } else if (sameCapture) return true;
+  }
   if (
     ocr === 'conflict' ||
     Math.min(left.body.length, right.body.length) < 32 ||
@@ -323,7 +344,6 @@ export function groupSimilarNotices<T>(
   items: readonly T[],
   overview: (item: T) => Overview,
   evidence: {
-    sameCapture?: (first: T, second: T) => boolean;
     ocrText?: (item: T) => string | undefined;
     fallbackOcrText?: (item: T) => string | undefined;
   } = {},
@@ -333,11 +353,7 @@ export function groupSimilarNotices<T>(
     identity: fingerprint(overview(item), evidence.ocrText?.(item)),
   }));
   const firstPass = groupByAgreement(readings, (a, b) =>
-    related(
-      a.identity,
-      b.identity,
-      evidence.sameCapture?.(a.item, b.item) ?? false,
-    ),
+    related(a.identity, b.identity),
   );
   const groups = evidence.fallbackOcrText
     ? groupByAgreement(
@@ -351,7 +367,10 @@ export function groupSimilarNotices<T>(
           a.fallback.length > 0 &&
           b.fallback.length > 0 &&
           a.fallback.every((left) =>
-            b.fallback.every((right) => compareOcr(left, right) === 'match'),
+            b.fallback.every((right) => {
+              const match = compareOcr(left, right);
+              return match === 'match' || match === 'partial-match';
+            }),
           ) &&
           a.members.every((left) =>
             b.members.every(

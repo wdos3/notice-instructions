@@ -6,7 +6,6 @@ import {
   type PhotoPreprocessing,
 } from './photoPreprocess';
 import { renderPagePerspective } from './perspective';
-import { samplePhoto, type PhotoSignature } from './duplicatePhotos';
 
 export const MAX_UPLOAD_BYTES = 4_000_000;
 const MIN_LONG_EDGE = 2400;
@@ -60,12 +59,11 @@ async function resizedJpeg(
   maxEdge: number,
   quality: number,
   signal?: AbortSignal,
-  mode: 'resize' | 'preprocess' | 'source-preview' = 'resize',
+  mode: 'resize' | 'preprocess' = 'resize',
 ): Promise<{
   blob: Blob;
   width: number;
   height: number;
-  photoSignature?: PhotoSignature;
 }> {
   signal?.throwIfAborted();
   const url = URL.createObjectURL(file);
@@ -163,8 +161,6 @@ async function resizedJpeg(
       blob: result,
       width: canvas.width,
       height: canvas.height,
-      photoSignature:
-        mode === 'source-preview' ? samplePhoto(photo) : undefined,
     };
   } finally {
     photo.src = '';
@@ -175,10 +171,6 @@ async function resizedJpeg(
 /** Keep a collection's thumbnails small without replacing its original files. */
 export function createImagePreview(file: File): Promise<Blob> {
   return resizedJpeg(file, 320, 0.8).then((result) => result.blob);
-}
-
-export function createSourcePreview(file: File) {
-  return resizedJpeg(file, 320, 0.8, undefined, 'source-preview');
 }
 
 export async function preparePosterUpload(
