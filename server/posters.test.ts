@@ -108,6 +108,52 @@ describe('poster detection', () => {
       ),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
+  it('fits the box to a slanted paper edge instead of the image edge', async () => {
+    const width = 560;
+    const height = 760;
+    const board = Buffer.from(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+        <rect width="100%" height="100%" fill="#647054"/>
+        <polygon points="80,350 475,365 468,733 83,726" fill="#eee5c8"/>
+        <path d="M140 682h225 M140 691h100" stroke="#392a47" stroke-width="4"/>
+        <polygon points="89,64 466,78 453,393 79,381" fill="#304477"/>
+      </svg>`);
+    const scene = posterFixture().scene;
+    scene.posters = [
+      {
+        ...scene.posters[0],
+        label: 'Upper poster',
+        bounds: { left: 0.14, top: 0.08, right: 0.84, bottom: 0.55 },
+      },
+      {
+        ...scene.posters[0],
+        label: 'Lower poster',
+        bounds: { left: 0.14, top: 0.48, right: 0.85, bottom: 1 },
+      },
+    ];
+    const detected = modelScene(scene);
+    detected.posters[1].paper_overlap = 'edge_only';
+    const parse = vi
+      .fn()
+      .mockResolvedValue({ status: 'completed', output_parsed: detected });
+    const bytes = await sharp(board).jpeg().toBuffer();
+    const image = await validateImage(
+      { buffer: bytes, mimetype: 'image/jpeg' },
+      config,
+    );
+    const { result } = await createPosterDetector(config, { parse })(
+      image,
+      new AbortController().signal,
+    );
+    expect(result.scene.posters.map(({ label }) => label)).toEqual([
+      'Upper poster',
+      'Lower poster',
+    ]);
+    const [upper, lower] = result.scene.posters;
+    expect(Math.abs(upper.bounds.bottom * height - 393)).toBeLessThanOrEqual(4);
+    expect(Math.abs(lower.bounds.bottom * height - 733)).toBeLessThanOrEqual(4);
+    expect(parse).toHaveBeenCalledOnce();
+  });
   it('filters the recorded edge strip in upright pixel proportions before returning posters', async () => {
     const scene = posterFixture().scene;
     scene.posters.push({

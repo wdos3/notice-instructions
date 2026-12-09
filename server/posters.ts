@@ -15,6 +15,7 @@ import type { AnalysisProvider } from './analyzer.js';
 import type { ValidatedImage } from './image.js';
 import { AppError, providerError } from './errors.js';
 import { calculateCost, readUsage } from './cost.js';
+import { refinePosterBounds } from './posterBounds.js';
 
 const detectedSceneSchema = posterSceneSchema.extend({
   posters: z
@@ -177,6 +178,22 @@ export function createPosterDetector(
         502,
         { cause },
       );
+    }
+    if (scene.posters.length) {
+      const { data, info } = await sharp(bytes)
+        .resize({
+          width: 1200,
+          height: 1200,
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .greyscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      signal.throwIfAborted();
+      const preview = { data, width: info.width, height: info.height };
+      for (const poster of scene.posters)
+        poster.bounds = refinePosterBounds(poster.bounds, preview);
     }
     return {
       result: { scene, timing_ms: Math.round(performance.now() - started) },
