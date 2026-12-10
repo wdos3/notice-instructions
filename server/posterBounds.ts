@@ -12,10 +12,18 @@ const SAMPLE_COUNT = 40;
 const EDGE_CONTRAST = 14;
 const EDGE_PROBE = 2;
 
+function intersection(horizontal: EdgeLine, vertical: EdgeLine) {
+  const x =
+    (vertical.intercept + vertical.slope * horizontal.intercept) /
+    (1 - vertical.slope * horizontal.slope);
+  return { x, y: horizontal.slope * x + horizontal.intercept };
+}
+
 function refineSide(
   image: GrayscaleImage,
   bounds: PosterBounds,
   side: keyof PosterBounds,
+  adjacent: FittedSide[] = [],
 ): FittedSide {
   const horizontal = side === 'top' || side === 'bottom';
   const farSide = side === 'right' || side === 'bottom';
@@ -45,6 +53,41 @@ function refineSide(
       offset: fraction - 0.5,
     };
   });
+  const cornerSupport = (line: EdgeLine, guide: EdgeLine) => {
+    const corner = horizontal
+      ? intersection(line, guide)
+      : intersection(guide, line);
+    const cornerPx = (horizontal ? corner.y : corner.x) * limit;
+    const contrast = (offset: number) => {
+      const acrossPx = Math.round(cornerPx + offset);
+      const alongPx = Math.round(
+        (guide.slope * (acrossPx / limit) + guide.intercept) * alongSize,
+      );
+      if (
+        acrossPx < 0 ||
+        acrossPx >= limit ||
+        alongPx < EDGE_PROBE ||
+        alongPx >= alongSize - EDGE_PROBE
+      )
+        return 0;
+      return Math.min(
+        45,
+        Math.abs(
+          sample(alongPx + EDGE_PROBE, acrossPx) -
+            sample(alongPx - EDGE_PROBE, acrossPx),
+        ),
+      );
+    };
+    const direction = farSide ? -1 : 1;
+    // A paper edge should terminate at the adjacent edge. Long board seams
+    // can score highly along a side but lack this corner evidence.
+    const support = [4, 8, 12].reduce(
+      (sum, offset) =>
+        sum + contrast(offset * direction) - contrast(-offset * direction),
+      0,
+    );
+    return Math.max(0, support / 3);
+  };
 
   let best: FittedSide = { bound: bounds[side] };
   let bestScore = 0;
@@ -85,34 +128,39 @@ function refineSide(
           ? (brightening + darkening) * 0.8
           : 0,
       );
+      if (!supported) continue;
+      const slope = (tilt * alongSize) / (span * limit);
+      const line = {
+        slope,
+        intercept: center / limit - slope * ((start + end) / (2 * alongSize)),
+      };
+      const corners = adjacent.reduce(
+        (sum, guide) =>
+          sum + (guide.line ? cornerSupport(line, guide.line) : 0),
+        0,
+      );
       const score =
-        supported / SAMPLE_COUNT - (Math.abs(outer - estimate) / radius) * 4;
+        supported / SAMPLE_COUNT -
+        (Math.abs(outer - estimate) / radius) * 4 +
+        corners * 0.24;
       if (score > bestScore) {
         bestScore = score;
         // One preview pixel of padding keeps antialiased paper edges in the crop.
         const padded = farSide
           ? Math.min(limit, outer + 1)
           : Math.max(0, outer - 1);
-        const slope = (tilt * alongSize) / (span * limit);
-        best = {
-          bound: padded / limit,
-          line: {
-            slope,
-            intercept:
-              center / limit - slope * ((start + end) / (2 * alongSize)),
-          },
-        };
+        best = { bound: padded / limit, line };
       }
     }
   }
   return best;
 }
 
-function intersection(horizontal: FittedSide, vertical: FittedSide) {
-  const h = horizontal.line ?? { slope: 0, intercept: horizontal.bound };
-  const v = vertical.line ?? { slope: 0, intercept: vertical.bound };
-  const x = (v.intercept + v.slope * h.intercept) / (1 - v.slope * h.slope);
-  const y = h.slope * x + h.intercept;
+function boundedCorner(horizontal: FittedSide, vertical: FittedSide) {
+  const { x, y } = intersection(
+    horizontal.line ?? { slope: 0, intercept: horizontal.bound },
+    vertical.line ?? { slope: 0, intercept: vertical.bound },
+  );
   return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
 }
 
@@ -121,10 +169,14 @@ export function refinePosterGeometry(
   bounds: PosterBounds,
   image: GrayscaleImage,
 ): { bounds: PosterBounds; outline?: PosterOutline } {
-  const left = refineSide(image, bounds, 'left');
-  const top = refineSide(image, bounds, 'top');
-  const right = refineSide(image, bounds, 'right');
-  const bottom = refineSide(image, bounds, 'bottom');
+  const horizontal = [
+    refineSide(image, bounds, 'top'),
+    refineSide(image, bounds, 'bottom'),
+  ];
+  const left = refineSide(image, bounds, 'left', horizontal);
+  const right = refineSide(image, bounds, 'right', horizontal);
+  const top = refineSide(image, bounds, 'top', [left, right]);
+  const bottom = refineSide(image, bounds, 'bottom', [left, right]);
   const refined = {
     left: left.bound,
     top: top.bound,
@@ -135,10 +187,10 @@ export function refinePosterGeometry(
     return { bounds: refined };
 
   const outline: PosterOutline = [
-    intersection(top, left),
-    intersection(top, right),
-    intersection(bottom, right),
-    intersection(bottom, left),
+    boundedCorner(top, left),
+    boundedCorner(top, right),
+    boundedCorner(bottom, right),
+    boundedCorner(bottom, left),
   ];
   // Clamping off-image corners can collapse a side. Keep the rectangle in that case.
   const convex = outline.every((point, index) => {

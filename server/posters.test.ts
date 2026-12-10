@@ -108,12 +108,13 @@ describe('poster detection', () => {
       ),
     ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
   });
-  it('returns fitted corners and keeps the crop close to slanted paper edges', async () => {
+  it('fits slanted paper corners even beside a stronger board edge', async () => {
     const width = 560;
     const height = 760;
     const board = Buffer.from(`
       <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
         <rect width="100%" height="100%" fill="#647054"/>
+        <path d="M482 0 L484 760 H560 V0 Z" fill="#edf1e0"/>
         <polygon points="80,350 475,365 468,733 83,726" fill="#eee5c8"/>
         <path d="M140 682h225 M140 691h100" stroke="#392a47" stroke-width="4"/>
         <polygon points="89,64 466,78 453,393 79,381" fill="#304477"/>
@@ -123,7 +124,7 @@ describe('poster detection', () => {
       {
         ...scene.posters[0],
         label: 'Upper poster',
-        bounds: { left: 0.14, top: 0.08, right: 0.84, bottom: 0.55 },
+        bounds: { left: 0.14, top: 0.08, right: 0.86, bottom: 0.55 },
       },
       {
         ...scene.posters[0],
@@ -156,10 +157,11 @@ describe('poster detection', () => {
     expect(Math.abs(lower.bounds.bottom * height - 733)).toBeLessThanOrEqual(4);
     expect(upper.outline).toHaveLength(4);
     expect(lower.outline).toHaveLength(4);
-    const [, upperRight] = upper.outline!;
+    const [, upperRight, upperBottomRight] = upper.outline!;
     const [, , lowerRight, lowerLeft] = lower.outline!;
     expect(Math.abs(upperRight.x * width - 466)).toBeLessThanOrEqual(4);
     expect(Math.abs(upperRight.y * height - 78)).toBeLessThanOrEqual(4);
+    expect(Math.abs(upperBottomRight.x * width - 453)).toBeLessThanOrEqual(4);
     expect(Math.abs(lowerRight.y * height - 733)).toBeLessThanOrEqual(4);
     expect(Math.abs(lowerLeft.y * height - 726)).toBeLessThanOrEqual(4);
     const legacy = await request(app)
