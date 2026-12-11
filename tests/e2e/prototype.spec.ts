@@ -110,7 +110,8 @@ test('landing, three real demo API paths, source transparency, and responsive fl
   await page.goto('/');
   await expect(
     page.getByRole('heading', {
-      name: /Your campus notices\. Your priorities\./,
+      name: 'Find the notices that matter to you',
+      exact: true,
     }),
   ).toBeVisible();
   await expect(

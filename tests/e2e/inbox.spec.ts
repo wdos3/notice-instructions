@@ -66,7 +66,7 @@ test('shows the uploaded photo and Read action immediately, then distinguishes p
   });
   await page.goto('/');
   const heading = page.getByRole('heading', {
-    name: 'Your campus notices. Your priorities.',
+    name: 'Find the notices that matter to you',
   });
   const upload = page.getByRole('button', {
     name: 'Upload Image',

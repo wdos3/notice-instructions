@@ -425,9 +425,9 @@ export default function App() {
             intro={
               <section className="intro">
                 <h1>
-                  Your campus notices.
+                  Find the notices
                   <br />
-                  <em>Your priorities.</em>
+                  <em>that matter to you</em>
                 </h1>
                 <section
                   className="home-priorities"
