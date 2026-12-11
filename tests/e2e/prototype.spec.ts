@@ -109,7 +109,9 @@ test('landing, three real demo API paths, source transparency, and responsive fl
   expect(health.ok()).toBe(true);
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: /Find what matters/ }),
+    page.getByRole('heading', {
+      name: /Your campus notices\. Your priorities\./,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Upload Image', exact: true }),

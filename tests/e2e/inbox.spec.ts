@@ -22,6 +22,99 @@ async function closeOverview(page: Page) {
   await page.getByRole('button', { name: 'Close overview' }).click();
 }
 
+test('shows the uploaded photo and Read action immediately, then distinguishes pending priority', async ({
+  page,
+}, info) => {
+  if (info.project.name === 'mobile')
+    await page.setViewportSize({ width: 320, height: 568 });
+  const profile = blankProfile();
+  profile.categories.events = 'avoid';
+  await page.addInitScript((profile) => {
+    localStorage.setItem(
+      'visnotice-profile-v1',
+      JSON.stringify({ version: 1, profile, feedback: [] }),
+    );
+  }, profile);
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  const scene = posterFixture();
+  scene.scene.posters[0].outline = [
+    { x: 0.06, y: 0.09 },
+    { x: 0.93, y: 0.12 },
+    { x: 0.9, y: 0.93 },
+    { x: 0.08, y: 0.89 },
+  ];
+  let detections = 0;
+  await page.route('**/api/posters', (route) => {
+    detections++;
+    return route.fulfill({ json: scene });
+  });
+  let releaseOverview!: () => void;
+  const finishOverview = new Promise<void>((resolve) => {
+    releaseOverview = resolve;
+  });
+  await page.route('**/api/overview', async (route) => {
+    await finishOverview;
+    await route.fulfill({
+      json: { overview: overviewFixture('event'), timing_ms: 1 },
+    });
+  });
+  await page.goto('/');
+  const heading = page.getByRole('heading', {
+    name: 'Your campus notices. Your priorities.',
+  });
+  const upload = page.getByRole('button', {
+    name: 'Upload Image',
+    exact: true,
+  });
+  await expect(heading).toBeVisible();
+  await expect(upload).toBeEnabled();
+  await upload.scrollIntoViewIfNeeded();
+  const buffer = await sharp({
+    create: { width: 600, height: 800, channels: 3, background: '#e3eee8' },
+  })
+    .png()
+    .toBuffer();
+  await page
+    .getByLabel('Upload notice image')
+    .setInputFiles({ name: 'campus.png', mimeType: 'image/png', buffer });
+  const read = page.getByRole('button', { name: 'Read notice', exact: true });
+  const photo = page.getByRole('img', {
+    name: 'Preview of the selected notice',
+  });
+  await expect(read).toBeEnabled();
+  await expect(read).toBeInViewport({ ratio: 1 });
+  await expect(photo).toBeInViewport({ ratio: 0.25 });
+  await expect(heading).toBeHidden();
+  await expect(page.getByText('1 photo added')).toBeVisible();
+  await expect(upload).toHaveClass('secondary-button');
+  expect(detections).toBe(0);
+
+  await read.click();
+  const region = page.locator('.inbox-poster-region');
+  const legend = page.getByRole('list', { name: 'Poster priorities' });
+  try {
+    await expect(legend.getByText('Not yet rated')).toBeVisible();
+    await expect(region).toHaveAccessibleName(/Not yet rated/);
+    await expect(region.locator('polygon')).toHaveCSS(
+      'stroke-dasharray',
+      '8px, 5px',
+    );
+  } finally {
+    releaseOverview();
+  }
+  await expect(region).toHaveAttribute('data-priority', 'skippable');
+  await expect(region.locator('polygon')).toHaveCSS('stroke-dasharray', 'none');
+  await expect(legend.getByText('Not yet rated')).toBeHidden();
+  await page.getByRole('button', { name: 'Remove campus.png' }).click();
+  await expect(heading).toBeVisible();
+});
+
 test('compact overview cards line up fact rows, distinguish deadlines and show bordered actions', async ({
   page,
 }, info) => {

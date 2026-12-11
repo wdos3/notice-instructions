@@ -421,39 +421,42 @@ export default function App() {
               while this page is available.
             </p>
           )}
-          {!hasResult && !libraryVisible && (
-            <section className="intro">
-              <h1>
-                Find what matters
-                <br />
-                <em>in a notice.</em>
-              </h1>
-              <section className="home-priorities" aria-label="Your priorities">
-                <SlidersHorizontal size={22} aria-hidden="true" />
-                <div>
-                  <h2>
-                    {prioritiesSet
-                      ? 'Your priorities are ready'
-                      : 'What matters to you?'}
-                  </h2>
-                  <p>
-                    {prioritiesSet
-                      ? 'Notice priorities use your interests and goals.'
-                      : 'Choose interests and goals to personalize the priority shown on each poster. You can skip this.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={editProfile}
-                >
-                  {prioritiesSet ? 'Edit priorities' : 'Set up priorities'}
-                  <ArrowRight size={17} aria-hidden="true" />
-                </button>
-              </section>
-            </section>
-          )}
           <NoticeInbox
+            intro={
+              <section className="intro">
+                <h1>
+                  Your campus notices.
+                  <br />
+                  <em>Your priorities.</em>
+                </h1>
+                <section
+                  className="home-priorities"
+                  aria-label="Your priorities"
+                >
+                  <SlidersHorizontal size={22} aria-hidden="true" />
+                  <div>
+                    <h2>
+                      {prioritiesSet
+                        ? 'Your priorities are ready'
+                        : 'What matters to you?'}
+                    </h2>
+                    <p>
+                      {prioritiesSet
+                        ? 'Notice priorities use your interests and goals.'
+                        : 'Choose interests and goals to personalize the priority shown on each poster. You can skip this.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={editProfile}
+                  >
+                    {prioritiesSet ? 'Edit priorities' : 'Set up priorities'}
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </button>
+                </section>
+              </section>
+            }
             config={config}
             offline={offline}
             profile={personal.profile}

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Camera,
@@ -57,6 +57,7 @@ function entryStatus(entry: InboxEntry) {
 }
 
 export function NoticeInbox({
+  intro,
   config,
   offline,
   profile,
@@ -65,6 +66,7 @@ export function NoticeInbox({
   onOpen,
   onComparison,
 }: {
+  intro?: ReactNode;
   config: PublicConfig | null;
   offline: boolean;
   profile: UserProfile;
@@ -93,6 +95,9 @@ export function NoticeInbox({
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const cameraButton = useRef<HTMLButtonElement>(null);
+  const inbox = useRef<HTMLElement>(null);
+  const photoOverview = useRef<HTMLDetailsElement>(null);
+  const previousPhotoCount = useRef(0);
   const [posterSelection, setPosterSelection] = useState<{
     id: string;
     trigger: HTMLButtonElement;
@@ -125,6 +130,19 @@ export function NoticeInbox({
   const ready = entries.filter((entry) => entry.overview);
   const sources = entries.filter((entry) => !entry.sourceId);
   const posters = entries.filter((entry) => entry.sourceId);
+  const photoCount = sources.length;
+  const findingPosters = sources.some(
+    ({ state }) => state === 'queued' || state === 'reading',
+  );
+  useEffect(() => {
+    if (!active) return;
+    if (photoCount > previousPhotoCount.current) {
+      if (photoOverview.current) photoOverview.current.open = true;
+      if (inbox.current && inbox.current.getBoundingClientRect().top < 0)
+        inbox.current.scrollIntoView?.({ block: 'start' });
+    }
+    previousPhotoCount.current = photoCount;
+  }, [active, photoCount]);
   const readings = new Map(
     ready.map((entry) => {
       const reading = entry.overview!;
@@ -332,7 +350,9 @@ export function NoticeInbox({
 
   return (
     <section
+      ref={inbox}
       className="notice-inbox"
+      data-has-photos={photoCount > 0 ? true : undefined}
       aria-label="Notice collection"
       hidden={!active}
     >
@@ -362,58 +382,108 @@ export function NoticeInbox({
           event.target.value = '';
         }}
       />
-      <div
-        className={`drop-zone ${dragging ? 'is-dragging' : ''} ${entries.length ? 'inbox-add-more' : ''}`}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          addFiles(Array.from(event.dataTransfer.files));
-        }}
-      >
-        <h2>
-          {entries.length
-            ? 'Add more notices'
-            : 'Drop one or more notices here'}
-        </h2>
-        <p>
-          Choose up to 3 photos. We separate the posters and give each one its
-          own overview.
-        </p>
-        <div className="upload-actions">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={!config}
-            onClick={() => input.current?.click()}
-          >
-            <Upload size={18} />
-            Upload Image
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            ref={cameraButton}
-            disabled={!config}
-            onClick={() => {
-              setReplacing(null);
-              setCamera(true);
-            }}
-          >
-            <Camera size={18} />
-            Take Photo
-          </button>
+      <div className="inbox-intake">
+        {photoCount === 0 ? (
+          intro
+        ) : (
+          <div className="inbox-toolbar">
+            <p role="status">
+              {posters.length > 0
+                ? `${ready.length} of ${posters.length} overviews ready`
+                : findingPosters
+                  ? 'Finding posters…'
+                  : `${photoCount} ${photoCount === 1 ? 'photo' : 'photos'} added`}
+              {entries.some(
+                (entry) => entry.state === 'reading' && entry.serverBusy,
+              )
+                ? ' · Waiting for the server to free up'
+                : ''}
+              {entries.some((entry) => entry.state === 'retake')
+                ? ` · ${entries.filter((entry) => entry.state === 'retake').length} need a new photo`
+                : ''}
+              {entries.some((entry) => entry.state === 'failed')
+                ? ` · ${entries.filter((entry) => entry.state === 'failed').length} failed`
+                : ''}
+            </p>
+            {selected.length > 0 && (
+              <button
+                className="primary-button inbox-read"
+                type="button"
+                disabled={disabled || Boolean(detailId) || adding}
+                onClick={start}
+              >
+                Read{' '}
+                {selected.length === 1
+                  ? 'notice'
+                  : `${selected.length} notices`}
+                <ArrowRight size={18} aria-hidden="true" />
+              </button>
+            )}
+            {checkingSimilar && (
+              <span role="status">Checking similar posters…</span>
+            )}
+            {(unsettled || checkingSimilar) && (
+              <button type="button" className="text-button" onClick={stop}>
+                Stop reading
+              </button>
+            )}
+          </div>
+        )}
+        <div
+          className={`drop-zone ${dragging ? 'is-dragging' : ''} ${photoCount ? 'inbox-add-more' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            addFiles(Array.from(event.dataTransfer.files));
+          }}
+        >
+          {photoCount === 0 && (
+            <>
+              <h2>Drop one or more notices here</h2>
+              <p>
+                Choose up to 3 photos. We separate the posters and give each one
+                its own overview.
+              </p>
+            </>
+          )}
+          <div className="upload-actions">
+            <button
+              type="button"
+              className={photoCount ? 'secondary-button' : 'primary-button'}
+              disabled={!config}
+              onClick={() => input.current?.click()}
+            >
+              <Upload size={18} aria-hidden="true" />
+              Upload Image
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              ref={cameraButton}
+              disabled={!config}
+              onClick={() => {
+                setReplacing(null);
+                setCamera(true);
+              }}
+            >
+              <Camera size={18} aria-hidden="true" />
+              Take Photo
+            </button>
+          </div>
+          {photoCount === 0 && (
+            <span className="file-format">
+              JPG, PNG or WEBP · up to 3 photos · up to 12 posters per photo
+              {config
+                ? ` · ${Math.round(config.max_image_bytes / 1024 / 1024)} MB each`
+                : ''}
+            </span>
+          )}
         </div>
-        <span className="file-format">
-          JPG, PNG or WEBP · up to 3 photos · up to 12 posters per photo
-          {config
-            ? ` · ${Math.round(config.max_image_bytes / 1024 / 1024)} MB each`
-            : ''}
-        </span>
       </div>
       {error && (
         <div className="error-notice" role="alert">
@@ -435,99 +505,60 @@ export function NoticeInbox({
         </p>
       )}
       {adding && <p role="status">Adding photos…</p>}
-      {entries.length > 0 && (
-        <>
-          <div className="inbox-toolbar">
-            <p role="status">
-              {ready.length} of {posters.length} overviews ready
-              {entries.some(
-                (entry) => entry.state === 'reading' && entry.serverBusy,
-              )
-                ? ' · Waiting for the server to free up'
-                : ''}
-              {entries.some((entry) => entry.state === 'retake')
-                ? ` · ${entries.filter((entry) => entry.state === 'retake').length} need a new photo`
-                : ''}
-              {entries.some((entry) => entry.state === 'failed')
-                ? ` · ${entries.filter((entry) => entry.state === 'failed').length} failed`
-                : ''}
-            </p>
-            {selected.length > 0 && (
-              <button
-                className="primary-button"
-                type="button"
-                disabled={disabled || Boolean(detailId) || adding}
-                onClick={start}
-              >
-                Read{' '}
-                {selected.length === 1
-                  ? 'notice'
-                  : `${selected.length} notices`}
-                <ArrowRight size={18} />
-              </button>
+      {photoCount > 0 && (
+        <details className="inbox-board-overview" ref={photoOverview} open>
+          <summary>Photo overview</summary>
+          <section className="inbox-board-content" aria-label="Photo overview">
+            {posters.length > 0 && (
+              <>
+                <p>Tap a poster or its number to open its overview.</p>
+                <NoticeBoardLegend
+                  showUnclassified={boards.some(({ groups }) =>
+                    groups.some(({ status }) => !status),
+                  )}
+                />
+              </>
             )}
-            {checkingSimilar && (
-              <span role="status">Checking similar posters…</span>
-            )}
-            {(unsettled || checkingSimilar) && (
-              <button type="button" className="text-button" onClick={stop}>
-                Stop reading
-              </button>
-            )}
-          </div>
-          <details className="inbox-board-overview" open>
-            <summary>Photo overview</summary>
-            <section
-              className="inbox-board-content"
-              aria-label="Photo overview"
-            >
-              {posters.length > 0 && (
-                <>
-                  <p>Tap a poster or its number to open its overview.</p>
-                  <NoticeBoardLegend />
-                </>
-              )}
-              <NoticeBoardGallery>
-                {boards.map(({ source, groups }) => (
-                  <Fragment key={source.id}>
-                    <NoticeBoardPhoto
-                      url={source.adjusted?.url ?? source.url}
-                      alt={
-                        sources.length === 1
-                          ? 'Preview of the selected notice'
-                          : `Board photo: ${source.file.name}`
-                      }
-                      posters={groups.flatMap((group) =>
-                        group.copies.flatMap(({ id, bounds, outline }) =>
-                          bounds ? [{ ...group, id, bounds, outline }] : [],
-                        ),
-                      )}
-                      onSelect={openPoster}
-                    />
-                    <PosterNumbers posters={groups} onSelect={openPoster} />
-                    <div className="inbox-board-caption">
-                      <strong>{source.file.name}</strong>
-                      <button
-                        type="button"
-                        className="text-button inbox-board-enlarge"
-                        aria-label={`Enlarge photo: ${source.file.name}`}
-                        aria-haspopup="dialog"
-                        onClick={() => setPreviewing(source.id)}
-                      >
-                        <Expand size={16} aria-hidden="true" /> Enlarge photo
-                      </button>
-                      {source.state !== 'detected' && (
-                        <span>{entryStatus(source)}</span>
-                      )}
-                      {entryActions(source)}
-                      {source.retakeReason && retakeActions(source)}
-                    </div>
-                  </Fragment>
-                ))}
-              </NoticeBoardGallery>
-            </section>
-          </details>
-        </>
+            <NoticeBoardGallery>
+              {boards.map(({ source, groups }) => (
+                <Fragment key={source.id}>
+                  <NoticeBoardPhoto
+                    url={source.adjusted?.url ?? source.url}
+                    alt={
+                      sources.length === 1
+                        ? 'Preview of the selected notice'
+                        : `Board photo: ${source.file.name}`
+                    }
+                    posters={groups.flatMap((group) =>
+                      group.copies.flatMap(({ id, bounds, outline }) =>
+                        bounds ? [{ ...group, id, bounds, outline }] : [],
+                      ),
+                    )}
+                    onSelect={openPoster}
+                  />
+                  <PosterNumbers posters={groups} onSelect={openPoster} />
+                  <div className="inbox-board-caption">
+                    <strong>{source.file.name}</strong>
+                    <button
+                      type="button"
+                      className="text-button inbox-board-enlarge"
+                      aria-label={`Enlarge photo: ${source.file.name}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setPreviewing(source.id)}
+                    >
+                      <Expand size={16} aria-hidden="true" /> Enlarge photo
+                    </button>
+                    {source.state !== 'detected' && (
+                      <span>{entryStatus(source)}</span>
+                    )}
+                    {entryActions(source)}
+                    {source.retakeReason && retakeActions(source)}
+                  </div>
+                </Fragment>
+              ))}
+            </NoticeBoardGallery>
+          </section>
+        </details>
       )}
       {active && posterSelection && selectedBoard && selectedGroup && (
         <PosterOverviewDialog

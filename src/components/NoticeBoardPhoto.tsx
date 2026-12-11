@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type Key, type ReactElement } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import type { PosterBounds, PosterOutline } from '../../shared/posters';
 import { posterStatuses, type PosterStatus } from '../posterStatus';
 
@@ -14,11 +14,13 @@ type BoardPoster = NumberedPoster & {
   outline?: PosterOutline;
 };
 
+const unclassifiedLabel = 'Not yet rated';
+
 function posterLabel(poster: NumberedPoster) {
   const status = poster.status
-    ? ` (${posterStatuses[poster.status].label})`
-    : '';
-  return `Poster ${poster.number}: ${poster.title}${status}`;
+    ? posterStatuses[poster.status].label
+    : unclassifiedLabel;
+  return `Poster ${poster.number}: ${poster.title} (${status})`;
 }
 
 export function PosterNumbers({
@@ -54,9 +56,19 @@ export function PosterNumbers({
   );
 }
 
-export function NoticeBoardLegend() {
+export function NoticeBoardLegend({
+  showUnclassified,
+}: {
+  showUnclassified: boolean;
+}) {
   return (
     <ul className="inbox-board-legend" aria-label="Poster priorities">
+      {showUnclassified && (
+        <li className="inbox-legend-unclassified">
+          <Clock size={16} aria-hidden="true" />
+          {unclassifiedLabel}
+        </li>
+      )}
       {Object.entries(posterStatuses).map(([status, { Icon, label }]) => (
         <li key={status} data-priority={status}>
           <Icon size={16} aria-hidden="true" />
