@@ -93,6 +93,8 @@ test('shows the uploaded photo and Read action immediately, then distinguishes p
   await expect(heading).toBeHidden();
   await expect(page.getByText('1 photo added')).toBeVisible();
   await expect(upload).toHaveClass('secondary-button');
+  if (info.project.name === 'mobile')
+    expect((await upload.boundingBox())!.height).toBeLessThanOrEqual(49);
   expect(detections).toBe(0);
 
   await read.click();

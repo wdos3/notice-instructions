@@ -1854,6 +1854,10 @@ mark[data-numeric-value] {
     font-size: 0.8125rem;
     min-height: 48px;
   }
+  .inbox-add-more .upload-actions > button {
+    gap: 0.4rem;
+    padding-inline: 0.5rem;
+  }
   .drop-zone .upload-actions .primary-button {
     min-width: 0;
   }
