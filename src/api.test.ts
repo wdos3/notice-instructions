@@ -92,7 +92,7 @@ describe('validated question-template responses', () => {
   });
 });
 
-describe('photo request capacity', () => {
+describe('photo request retries', () => {
   const photo = new File(['poster'], 'poster.jpg', { type: 'image/jpeg' });
   const rejection = (code = 'SERVER_BUSY', status = 503) =>
     Response.json(
@@ -148,11 +148,37 @@ describe('photo request capacity', () => {
     expect(send).toHaveBeenCalledTimes(5);
   });
 
+  it('retries a malformed overview once using the same prepared photo', async () => {
+    const overview = overviewFixture();
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(rejection('MALFORMED_RESPONSE', 502))
+      .mockResolvedValueOnce(Response.json({ overview, timing_ms: 12 }));
+    vi.stubGlobal('fetch', send);
+    const onBusy = vi.fn();
+    await expect(
+      readOverview(photo, new AbortController().signal, onBusy),
+    ).resolves.toMatchObject({ overview });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1].body).toBe(send.mock.calls[0][1].body);
+    expect(onBusy).not.toHaveBeenCalled();
+  });
+
+  it('reports a repeated malformed overview after the single retry', async () => {
+    const send = vi.fn(async () => rejection('MALFORMED_RESPONSE', 502));
+    vi.stubGlobal('fetch', send);
+    await expect(
+      readOverview(photo, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE', status: 502 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['RATE_LIMIT', 429],
     ['API_RATE_LIMIT', 429],
     ['DAILY_BUDGET', 429],
     ['API_UNAVAILABLE', 503],
+    ['API_NETWORK', 502],
     ['SERVER_BUSY', 500],
   ])(
     'leaves %s (%s) for the caller and sends just once',

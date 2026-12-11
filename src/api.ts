@@ -183,13 +183,19 @@ export async function readOverview(
 ) {
   const body = new FormData();
   body.append('image', file);
-  const result = await requestPhoto(
-    '/api/overview',
-    overviewResultSchema,
-    body,
-    signal,
-    onBusy,
-  );
+  const submit = () =>
+    requestPhoto('/api/overview', overviewResultSchema, body, signal, onBusy);
+  const result = await submit().catch((error: unknown) => {
+    // A fresh reading can recover from malformed model output. The retry
+    // uses the same endpoint so it goes through normal validation and limits.
+    if (
+      error instanceof RequestError &&
+      error.status === 502 &&
+      error.code === 'MALFORMED_RESPONSE'
+    )
+      return submit();
+    throw error;
+  });
   try {
     return { ...result, overview: normalizeOverview(result.overview) };
   } catch (cause) {
