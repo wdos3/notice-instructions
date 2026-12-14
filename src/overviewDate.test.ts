@@ -1,9 +1,30 @@
 import { expect, it } from 'vitest';
+import { demos } from '../shared/fixtures';
 import { overviewFixture } from '../tests/overviewFixture';
-import { overviewDate, overviewTiming } from './overviewDate';
+import { detailDateStatus, overviewDate, overviewTiming } from './overviewDate';
 
 const uploadedOn = '2026-12-28';
 const now = new Date('2026-12-28T01:00:00Z');
+
+it.each([
+  ['2026-08-23T23:59:00+09:00', 'upcoming'],
+  ['2026-08-24T00:00:00+09:00', 'open'],
+  ['2026-09-20T16:59:00+09:00', 'open'],
+  ['2026-09-20T17:00:00+09:00', 'past'],
+])(
+  'uses the printed application window and Seoul cutoff at %s',
+  (time, state) => {
+    expect(
+      detailDateStatus(demos[0].analysis.deadlines[0], new Date(time)),
+    ).toEqual({ application: true, state });
+  },
+);
+
+it('keeps the deadline status undecided when the end year is missing', () => {
+  const date = structuredClone(demos[0].analysis.deadlines[0]);
+  date.calendar.dates[1].year = null;
+  expect(detailDateStatus(date, now).state).toBeNull();
+});
 
 it.each([
   ['Apply by Jan 4, 2027', undefined, 7],

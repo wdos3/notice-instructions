@@ -283,10 +283,13 @@ describe('compact notice reading and complete supporting information', () => {
       />,
     );
     expect(
-      container.querySelector('.decision-highlights .benefit-card .fact-text'),
+      within(screen.getByRole('region', { name: 'At a glance' })).getByRole(
+        'link',
+        { name: benefit.text },
+      ),
     ).toHaveTextContent(benefit.text);
     expect(
-      container.querySelector('.decision-highlights .quantity-visual'),
+      container.querySelector('.benefit-card .quantity-visual'),
     ).toBeNull();
     expect(
       screen.getByRole('note', { name: 'Notice importance' }),
@@ -320,7 +323,7 @@ describe('compact notice reading and complete supporting information', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Research plan', hidden: true }),
     ).not.toBeVisible();
-    expect(container.querySelector('.next-action')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Steps & contact' })).toBeVisible();
   });
 
   it('omits empty detail controls and never calls an empty notice safe to skip', () => {
@@ -356,8 +359,8 @@ describe('compact notice reading and complete supporting information', () => {
       container.querySelector('.notice-detail-sections'),
     ).toBeEmptyDOMElement();
     expect(
-      container.querySelector('.decision-highlights'),
-    ).toBeEmptyDOMElement();
+      screen.queryByRole('region', { name: 'At a glance' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('note', { name: 'Notice importance' })).toHaveClass(
       'importance-potential',
     );
@@ -406,7 +409,13 @@ describe('compact notice reading and complete supporting information', () => {
     );
   });
 
-  it('opens requirements from a related action link and preserves source evidence and progress', () => {
+  it('opens requirements from a related action link and preserves source evidence and progress', ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00+09:00'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const analysis = structuredClone(demos[0].analysis);
     const item = analysis.documents_required[0];
     analysis.action_links = [
@@ -570,10 +579,10 @@ describe('compact notice reading and complete supporting information', () => {
       />,
     );
     expect(
-      container.querySelector('.decision-highlights .deadline-item'),
+      screen.getByRole('region', { name: 'At a glance' }),
     ).toHaveTextContent(analysis.deadlines[1].display_text);
     expect(
-      container.querySelector('.notice-detail-sections .deadline-item'),
+      container.querySelector('.notice-detail-sections [id$="-normal-date"]'),
     ).toHaveTextContent(analysis.deadlines[0].display_text);
   });
 });
@@ -1103,7 +1112,13 @@ describe('concise visual reading', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('opens the next action without opening unrelated background', () => {
+  it('opens the next action without opening unrelated background', ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00+09:00'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { container } = render(
       <InstructionResult
         result={{ analysis: demos[0].analysis, debug: null, synthetic: false }}

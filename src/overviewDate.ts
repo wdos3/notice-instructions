@@ -1,4 +1,5 @@
 import { seoulCalendarDate } from '../shared/seoulDate';
+import type { Deadline } from '../shared/schema';
 import {
   readableOverviewPoints,
   type OverviewResult,
@@ -70,6 +71,67 @@ function cutoffTime(time: string | undefined) {
 function isoDate(year: number, month: number, day: number) {
   const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   return calendarDate(iso) ? iso : null;
+}
+
+export function detailDateStatus(item: Deadline, now: Date) {
+  const application =
+    /\b(?:application|registration|submission|recruitment) (?:deadline|period|window|closing date)\b|^(?:apply|register|submit) by\b/iu.test(
+      item.label,
+    ) && !/\b(?:discount|early[- ]bird)\b/iu.test(item.label);
+  const { kind, dates, tentative, time_text } = item.calendar;
+  if (
+    item.certainty !== 'confirmed' ||
+    item.reason !== null ||
+    !item.source_quote.trim() ||
+    tentative ||
+    (kind !== 'single' && kind !== 'range') ||
+    dates.length !== (kind === 'range' ? 2 : 1)
+  )
+    return { application, state: null };
+
+  const iso = dates.map(({ year, month, day }) =>
+    year && day ? isoDate(year, month, day) : null,
+  );
+  const start = kind === 'range' ? iso[0] : null;
+  const end = iso[iso.length - 1];
+  if (!end || (start && start > end)) return { application, state: null };
+
+  const today = seoulCalendarDate(now);
+  // A single event time could be its start. Only a closing time establishes
+  // that a deadline has passed on the day itself.
+  const cutoff =
+    application || /deadline|discount/iu.test(item.label)
+      ? cutoffTime(time_text?.replace(/^(?:closes? at|by|until)\s+/iu, ''))
+      : null;
+  if (
+    end < today ||
+    (cutoff && now.getTime() >= Date.parse(`${end}T${cutoff}:00+09:00`))
+  )
+    return { application, state: 'past' as const };
+  if (application && start)
+    return {
+      application,
+      state: start > today ? ('upcoming' as const) : ('open' as const),
+    };
+  return { application, state: null };
+}
+
+export function detailDateLabel(
+  item: Deadline,
+  timing: ReturnType<typeof detailDateStatus>,
+  allApplicationsClosed: boolean,
+) {
+  if (timing.state === 'past') {
+    if (allApplicationsClosed) return 'Applications closed';
+    if (timing.application) return 'Deadline passed';
+    if (discountPrefix.test(item.label)) return 'Discount ended';
+    if (/\bdeadline\b/iu.test(item.label)) return 'Deadline passed';
+    if (/\bevent\b/iu.test(item.label)) return 'Event ended';
+    return 'Date passed';
+  }
+  if (timing.state === 'upcoming') return 'Applications not yet open';
+  if (timing.state === 'open') return 'Applications open';
+  return null;
 }
 
 function printedDateEvidence(source: string, month: number, day: number) {

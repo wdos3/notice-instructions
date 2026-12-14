@@ -65,6 +65,7 @@ import { RelevanceFeedback } from './RelevanceFeedback';
 import { createDisplayPlan } from '../../shared/displayPlan';
 import type { OverviewSection } from '../../shared/overview';
 import { safeContactLink } from '../contact';
+import { detailDateLabel, detailDateStatus } from '../overviewDate';
 import { samePresentationText } from '../visualText';
 import { CalendarVisual, NumericText, StructuredFact } from './VisualFacts';
 
@@ -1693,12 +1694,40 @@ export function InstructionResult({
   const nextAction = analysis.action_flow.find(
     (item) => item.id === plan.nextActionId,
   );
-  const otherDates = analysis.deadlines.filter(
-    (item) => !showHighlights || item !== primaryDate,
-  );
-  const otherBenefits = analysis.benefits.filter(
-    (item) => !showHighlights || item !== primaryBenefit,
-  );
+  const hasEvidence = (item: Fact) =>
+    item.certainty === 'confirmed' &&
+    item.reason === null &&
+    Boolean(item.source_quote.trim());
+  const eligibility = analysis.eligibility.find(hasEvidence);
+  const requirement = analysis.requirements.find(hasEvidence);
+  const now = new Date();
+  const timings = analysis.deadlines.map((item) => ({
+    item,
+    ...detailDateStatus(item, now),
+  }));
+  const primaryTiming = timings.find(({ item }) => item === primaryDate);
+  const applicationDates = timings.filter(({ application }) => application);
+  const showEligibility =
+    analysis.eligibility.length > 0 || applicationDates.length > 0;
+  const applicationsClosed =
+    applicationDates.length > 0 &&
+    applicationDates.every(({ state }) => state === 'past');
+  const applicationsUpcoming =
+    applicationDates.length > 0 &&
+    applicationDates.every(
+      ({ state }) => state === 'upcoming' || state === 'past',
+    ) &&
+    !applicationsClosed;
+  const dateStatus =
+    primaryDate && primaryTiming
+      ? detailDateLabel(
+          primaryDate,
+          primaryTiming,
+          applicationsClosed && primaryTiming.application,
+        )
+      : null;
+  const actionableStep =
+    applicationsClosed || applicationsUpcoming ? undefined : nextAction;
   const isBackground = (item: Fact) =>
     assessment.items[`fact:${item.id}`].level === 'skippable';
   const supporting = [
@@ -1710,6 +1739,13 @@ export function InstructionResult({
   const contact = Object.values(analysis.contact).filter(
     (item) => item !== null,
   );
+  const applicationCount = analysis.action_flow.length + contact.length;
+  const applicationLink = `#${factIdPrefix}-application`;
+  const requirementsLink = `#${factIdPrefix}-requirements`;
+  const requirementsCount =
+    analysis.eligibility.length +
+    analysis.requirements.length +
+    analysis.documents_required.length;
   const review = (items: Array<Fact | Deadline | Location>) => (
     <ReviewFacts
       title="Details to check"
@@ -1869,6 +1905,95 @@ export function InstructionResult({
               image.
             </p>
           )}
+          {showHighlights &&
+            (showEligibility ||
+              requirement ||
+              primaryBenefit ||
+              primaryDate ||
+              actionableStep ||
+              requirementsCount > 0 ||
+              applicationCount > 0) && (
+              <section className="decision-highlights" aria-label="At a glance">
+                <dl className="decision-facts">
+                  {showEligibility && (
+                    <div>
+                      <dt>Who qualifies</dt>
+                      <dd>
+                        {eligibility?.text ?? 'Eligibility needs checking'}
+                      </dd>
+                    </div>
+                  )}
+                  {requirement && (
+                    <div>
+                      <dt>Requirement</dt>
+                      <dd>{requirement.text}</dd>
+                    </div>
+                  )}
+                  {primaryBenefit && (
+                    <div>
+                      <dt>Benefit</dt>
+                      <dd>
+                        <a href={`#${factId(factIdPrefix, primaryBenefit.id)}`}>
+                          {primaryBenefit.text}
+                        </a>
+                      </dd>
+                    </div>
+                  )}
+                  {primaryDate && (
+                    <div>
+                      <dt>
+                        {primaryDate.label}
+                        {dateStatus && (
+                          <span
+                            className="decision-date-status"
+                            data-past={primaryTiming?.state === 'past'}
+                          >
+                            {dateStatus}
+                          </span>
+                        )}
+                      </dt>
+                      <dd>
+                        <a href={`#${factId(factIdPrefix, primaryDate.id)}`}>
+                          {primaryDate.display_text}
+                        </a>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                {actionableStep && (
+                  <a
+                    className="next-action"
+                    href={`#${factIdPrefix}-action-${actionableStep.id}`}
+                  >
+                    <ArrowRight size={18} aria-hidden="true" />
+                    <span>
+                      <small>
+                        Next action
+                        {actionableStep.participation === 'conditional'
+                          ? ' · conditional'
+                          : actionableStep.participation === 'optional'
+                            ? ' · optional'
+                            : ''}
+                      </small>
+                      <strong>{actionableStep.title}</strong>
+                      {actionableStep.condition && (
+                        <span>{actionableStep.condition}</span>
+                      )}
+                    </span>
+                  </a>
+                )}
+                {(requirementsCount > 0 || applicationCount > 0) && (
+                  <div className="decision-links">
+                    {requirementsCount > 0 && (
+                      <a href={requirementsLink}>Requirements & documents</a>
+                    )}
+                    {applicationCount > 0 && (
+                      <a href={applicationLink}>Steps & contact</a>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
           <div
             className={`notice-classification importance-${assessment.level}`}
             role="note"
@@ -1912,44 +2037,6 @@ export function InstructionResult({
               </button>
             </div>
           )}
-          {showHighlights && (
-            <div className="decision-highlights" aria-label="At a glance">
-              {primaryDate && (
-                <DeadlineCard
-                  items={[primaryDate]}
-                  factIdPrefix={factIdPrefix}
-                />
-              )}
-              {primaryBenefit && (
-                <BenefitCard
-                  items={[primaryBenefit]}
-                  factIdPrefix={factIdPrefix}
-                />
-              )}
-              {nextAction && (
-                <a
-                  className="next-action"
-                  href={`#${factIdPrefix}-action-${nextAction.id}`}
-                >
-                  <ArrowRight size={22} aria-hidden="true" />
-                  <span>
-                    <small>
-                      Next action
-                      {nextAction.participation === 'conditional'
-                        ? ' · conditional'
-                        : nextAction.participation === 'optional'
-                          ? ' · optional'
-                          : ''}
-                    </small>
-                    <strong>{nextAction.title}</strong>
-                    {nextAction.condition && (
-                      <span>{nextAction.condition}</span>
-                    )}
-                  </span>
-                </a>
-              )}
-            </div>
-          )}
         </section>
         {summaryPinned && (
           <section
@@ -1970,7 +2057,10 @@ export function InstructionResult({
                   <li>
                     <span className="summary-fact">
                       <CalendarDays size={17} aria-hidden="true" />
-                      <span>{primaryDate.display_text}</span>
+                      <span>
+                        {dateStatus && <strong>{dateStatus} · </strong>}
+                        {primaryDate.display_text}
+                      </span>
                     </span>
                   </li>
                 )}
@@ -1982,14 +2072,21 @@ export function InstructionResult({
                     </span>
                   </li>
                 )}
-                {nextAction && (
+                {actionableStep ? (
                   <li>
-                    <a href={`#${factIdPrefix}-action-${nextAction.id}`}>
+                    <a href={`#${factIdPrefix}-action-${actionableStep.id}`}>
                       <ArrowRight size={17} aria-hidden="true" />
-                      <span>Next: {nextAction.title}</span>
+                      <span>Next: {actionableStep.title}</span>
                     </a>
                   </li>
-                )}
+                ) : applicationCount > 0 ? (
+                  <li>
+                    <a href={applicationLink}>
+                      <ArrowRight size={17} aria-hidden="true" />
+                      <span>Steps & contact</span>
+                    </a>
+                  </li>
+                ) : null}
               </ul>
             )}
           </section>
@@ -2017,11 +2114,7 @@ export function InstructionResult({
           <DetailSection
             title="Check requirements"
             className="requirements-details"
-            count={
-              analysis.eligibility.length +
-              analysis.requirements.length +
-              analysis.documents_required.length
-            }
+            count={requirementsCount}
           >
             <span
               id={`${factIdPrefix}-requirements`}
@@ -2059,12 +2152,10 @@ export function InstructionResult({
                 );
               if (requirements) requirements.open = true;
             }}
-            count={analysis.action_flow.length + contact.length}
+            count={applicationCount}
           >
-            {analysis.eligibility.length +
-              analysis.requirements.length +
-              analysis.documents_required.length >
-              0 && (
+            <span id={applicationLink.slice(1)} className="detail-anchor" />
+            {requirementsCount > 0 && (
               <a
                 className="requirements-reminder"
                 href={`#${factIdPrefix}-requirements`}
@@ -2087,22 +2178,28 @@ export function InstructionResult({
             {review(contact)}
           </DetailSection>
           <DetailSection
-            title="More dates & places"
-            count={otherDates.length + analysis.locations.length}
+            title="Dates & places"
+            count={analysis.deadlines.length + analysis.locations.length}
           >
-            <DeadlineCard items={otherDates} factIdPrefix={factIdPrefix} />
+            <DeadlineCard
+              items={analysis.deadlines}
+              factIdPrefix={factIdPrefix}
+            />
             <LocationCard
               items={analysis.locations}
               factIdPrefix={factIdPrefix}
             />
-            {review([...otherDates, ...analysis.locations])}
+            {review([...analysis.deadlines, ...analysis.locations])}
           </DetailSection>
           <DetailSection
-            title="More benefits & conditions"
-            count={otherBenefits.length}
+            title="Benefits & conditions"
+            count={analysis.benefits.length}
           >
-            <BenefitCard items={otherBenefits} factIdPrefix={factIdPrefix} />
-            {review(otherBenefits)}
+            <BenefitCard
+              items={analysis.benefits}
+              factIdPrefix={factIdPrefix}
+            />
+            {review(analysis.benefits)}
           </DetailSection>
           <DetailSection title="Other details" count={other.length}>
             <Facts

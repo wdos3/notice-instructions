@@ -4,6 +4,7 @@ import { demos, fact } from '../../shared/fixtures';
 test('compact view stays short with expandable requirements in both themes and all font sizes', async ({
   page,
 }, testInfo) => {
+  await page.clock.setFixedTime(new Date('2026-09-01T12:00:00+09:00'));
   if (testInfo.project.name === 'mobile')
     await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/');
@@ -60,6 +61,37 @@ test('compact view stays short with expandable requirements in both themes and a
   await expect(result.locator('.classification-details')).not.toHaveAttribute(
     'open',
   );
+});
+
+test('a closed opportunity shows who qualifies and how to review the application on the first screen', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00+09:00'));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Research recruitment/ }).click();
+  const summary = page.getByRole('region', { name: 'At a glance' });
+  await expect(
+    summary.getByText('Enrolled undergraduate students'),
+  ).toBeInViewport();
+  await expect(summary.getByText('2–5 students per team')).toBeInViewport();
+  await expect(
+    summary.getByText(/KRW 500,000.*per selected team/),
+  ).toBeInViewport();
+  await expect(summary.getByText('Applications closed')).toBeInViewport();
+  await expect(summary.getByText(/September 20, 2026.*17:00/)).toBeInViewport();
+  await expect(summary.getByText('Next action')).toHaveCount(0);
+  const steps = summary.getByRole('link', { name: 'Steps & contact' });
+  await expect(steps).toBeInViewport();
+  await steps.click();
+  const target = (await steps.getAttribute('href'))!.slice(1);
+  await expect(page.locator(`[id="${target}"]`)).toBeFocused();
+  await expect(page.locator('.application-details')).toHaveAttribute(
+    'open',
+    '',
+  );
+  await expect(
+    page.getByText('Submit through S Plus by September 20 at 17:00.').first(),
+  ).toBeVisible();
 });
 
 test('warnings, uncertainty, and background remain accessible without expanding the whole notice', async ({

@@ -55,6 +55,7 @@ test('home makes optional priority setup discoverable and restores saved choices
 test('detail summary stays visible while scrolling and its action link clears the pinned panel', async ({
   page,
 }, info) => {
+  await page.clock.setFixedTime(new Date('2026-09-01T12:00:00+09:00'));
   await page.goto('/');
   await page.getByRole('button', { name: /Research recruitment/ }).click();
   const summary = page.getByRole('region', {
