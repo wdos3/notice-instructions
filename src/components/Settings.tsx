@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Moon, Save, Sun, Type } from 'lucide-react';
-import { fontSizeOptions, type FontSize, type Theme } from '../theme';
+import {
+  accentOptions,
+  fontSizeOptions,
+  type Accent,
+  type FontSize,
+  type Theme,
+} from '../theme';
 import './Settings.css';
 import { ProfileSettings } from './ProfileSettings';
 import { hasPreferences, type UserProfile } from '../../shared/profile';
 
 type SettingsProps = {
   theme: Theme;
+  accent: Accent;
   fontSize: FontSize;
   onThemeChange: (theme: Theme) => void;
+  onAccentChange: (accent: Accent) => void;
   onFontSizeChange: (fontSize: FontSize) => void;
   onBack: () => void;
   onSave: () => boolean;
@@ -22,8 +30,10 @@ type SettingsProps = {
 
 export function Settings({
   theme,
+  accent,
   fontSize,
   onThemeChange,
+  onAccentChange,
   onFontSizeChange,
   onBack,
   onSave,
@@ -40,7 +50,7 @@ export function Settings({
     snapshot: string;
     saved: boolean;
   } | null>(null);
-  const snapshot = JSON.stringify([theme, fontSize, profile]);
+  const snapshot = JSON.stringify([theme, accent, fontSize, profile]);
   const currentSave = saveResult?.snapshot === snapshot ? saveResult : null;
   useEffect(() => {
     heading.current?.focus();
@@ -122,6 +132,28 @@ export function Settings({
         </div>
       </fieldset>
       <fieldset className="settings-section">
+        <legend>Website color</legend>
+        <div className="settings-options settings-color-options">
+          {accentOptions.map(({ value, label }) => (
+            <label className="settings-option" key={value}>
+              <input
+                type="radio"
+                name="website-color"
+                value={value}
+                checked={accent === value}
+                onChange={() => onAccentChange(value)}
+              />
+              <span
+                className="settings-color-swatch"
+                data-color={value}
+                aria-hidden="true"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="settings-section">
         <legend>Font size</legend>
         <div className="settings-options settings-font-options">
           {fontSizeOptions.map((option) => (
@@ -139,9 +171,6 @@ export function Settings({
           ))}
         </div>
       </fieldset>
-      <p className="settings-preview">
-        Your notices will use this theme and text size.
-      </p>
     </section>
   );
 }

@@ -29,7 +29,29 @@ test('appearance settings persist and preserve the current notice and checklist'
     page.getByRole('radio', { name: 'Standard', exact: true }),
   ).toBeChecked();
   await expect(title).not.toBeVisible();
+  const saveSettings = page.getByRole('button', { name: 'Save settings' });
+  await expect(
+    page.getByRole('radio', { name: 'Green', exact: true }),
+  ).toBeChecked();
+  const priorityColor = await page
+    .locator('html')
+    .evaluate((root) =>
+      getComputedStyle(root).getPropertyValue('--important-accent'),
+    );
+  await page.getByRole('radio', { name: 'Blue', exact: true }).check();
+  await expect(saveSettings).toHaveCSS(
+    'background-color',
+    'rgb(164, 201, 255)',
+  );
+  expect(
+    await page
+      .locator('html')
+      .evaluate((root) =>
+        getComputedStyle(root).getPropertyValue('--important-accent'),
+      ),
+  ).toBe(priorityColor);
   await page.getByRole('radio', { name: 'Light', exact: true }).check();
+  await expect(saveSettings).toHaveCSS('background-color', 'rgb(36, 91, 152)');
   for (const [name, size] of [
     ['Large', '18px'],
     ['Extra large', '20px'],
@@ -68,10 +90,14 @@ test('appearance settings persist and preserve the current notice and checklist'
   });
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'blue');
   await expect(page.locator('html')).toHaveCSS('font-size', '20px');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByRole('radio', { name: 'Light', exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole('radio', { name: 'Blue', exact: true }),
   ).toBeChecked();
   await expect(
     page.getByRole('radio', { name: 'Extra large', exact: true }),

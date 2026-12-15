@@ -3,6 +3,15 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 export type Theme = 'light' | 'dark';
 export type FontSize = 'standard' | 'large' | 'extra-large';
 
+export const accentOptions = [
+  { value: 'green', label: 'Green' },
+  { value: 'blue', label: 'Blue' },
+  { value: 'purple', label: 'Purple' },
+  { value: 'slate', label: 'Slate' },
+] as const;
+
+export type Accent = (typeof accentOptions)[number]['value'];
+
 export const fontSizeOptions: Array<{
   value: FontSize;
   label: string;
@@ -13,14 +22,23 @@ export const fontSizeOptions: Array<{
   { value: 'extra-large', label: 'Extra large', pixels: 20 },
 ];
 
-type AppearanceChoice = { theme: Theme | null; fontSize: FontSize };
+const ACCENT_STORAGE_KEY = 'visnotice-accent';
+
+type AppearanceChoice = {
+  theme: Theme | null;
+  accent: Accent;
+  fontSize: FontSize;
+};
 
 function readChoice(): AppearanceChoice {
   try {
     const theme = localStorage.getItem('visnotice-theme');
+    const accent = localStorage.getItem(ACCENT_STORAGE_KEY);
     const fontSize = localStorage.getItem('visnotice-font-size');
     return {
       theme: theme === 'light' || theme === 'dark' ? theme : null,
+      accent:
+        accentOptions.find(({ value }) => value === accent)?.value ?? 'green',
       fontSize:
         fontSize === 'large' || fontSize === 'extra-large'
           ? fontSize
@@ -28,7 +46,7 @@ function readChoice(): AppearanceChoice {
     };
   } catch {
     // Blocked preference storage must not prevent changing this session.
-    return { theme: null, fontSize: 'standard' };
+    return { theme: null, accent: 'green', fontSize: 'standard' };
   }
 }
 
@@ -54,7 +72,8 @@ export function useAppearance() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.dataset.accent = choice.accent;
+  }, [theme, choice.accent]);
 
   useEffect(() => {
     const option = fontSizeOptions.find(
@@ -72,6 +91,15 @@ export function useAppearance() {
     }
   };
 
+  const setAccent = (accent: Accent) => {
+    setChoice((previous) => ({ ...previous, accent }));
+    try {
+      localStorage.setItem(ACCENT_STORAGE_KEY, accent);
+    } catch {
+      // The selected color still applies when local storage is unavailable.
+    }
+  };
+
   const setFontSize = (fontSize: FontSize) => {
     setChoice((previous) => ({ ...previous, fontSize }));
     try {
@@ -85,6 +113,7 @@ export function useAppearance() {
     try {
       if (choice.theme === null) localStorage.removeItem('visnotice-theme');
       else localStorage.setItem('visnotice-theme', choice.theme);
+      localStorage.setItem(ACCENT_STORAGE_KEY, choice.accent);
       localStorage.setItem('visnotice-font-size', choice.fontSize);
       return true;
     } catch {
@@ -92,5 +121,13 @@ export function useAppearance() {
     }
   };
 
-  return { theme, setTheme, fontSize: choice.fontSize, setFontSize, save };
+  return {
+    theme,
+    setTheme,
+    accent: choice.accent,
+    setAccent,
+    fontSize: choice.fontSize,
+    setFontSize,
+    save,
+  };
 }

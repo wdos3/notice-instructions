@@ -735,8 +735,10 @@ export default function App() {
             interpretAvailable={Boolean(config?.live_available) && !offline}
             openProfile={openProfile}
             theme={appearance.theme}
+            accent={appearance.accent}
             fontSize={appearance.fontSize}
             onThemeChange={appearance.setTheme}
+            onAccentChange={appearance.setAccent}
             onFontSizeChange={appearance.setFontSize}
             onBack={() => {
               restoreSettingsFocus.current = true;

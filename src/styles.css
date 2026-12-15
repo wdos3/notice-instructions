@@ -1,3 +1,27 @@
+:root,
+.settings-color-swatch[data-color='green'] {
+  --palette-light: #24655a;
+  --palette-dark: #8dd3b3;
+}
+
+:root[data-accent='blue'],
+.settings-color-swatch[data-color='blue'] {
+  --palette-light: #245b98;
+  --palette-dark: #a4c9ff;
+}
+
+:root[data-accent='purple'],
+.settings-color-swatch[data-color='purple'] {
+  --palette-light: #6544a0;
+  --palette-dark: #ceb7ff;
+}
+
+:root[data-accent='slate'],
+.settings-color-swatch[data-color='slate'] {
+  --palette-light: #45576b;
+  --palette-dark: #bdcddd;
+}
+
 :root {
   font-family: 'Segoe UI', Arial, sans-serif;
   color: var(--ink);
@@ -10,7 +34,12 @@
   line-height: 1.55;
   --ink: #1d3a3f;
   --muted: #667575;
-  --teal: #24655a;
+  --accent: var(--palette-light);
+  --accent-emphasis: #417969;
+  --accent-hover: #184d45;
+  --accent-border: #b7cfc5;
+  --accent-tint: #e4f1e9;
+  --on-accent: #fff;
   --border: #dce4df;
   --page: #f7f8f6;
   --surface: #fff;
@@ -59,7 +88,7 @@
   text-align: left;
 }
 .home-priorities > svg {
-  color: var(--teal);
+  color: var(--accent);
   margin-top: 0.2rem;
 }
 .home-priorities > div {
@@ -143,7 +172,7 @@
 }
 .drop-zone.inbox-add-more.is-dragging {
   background: var(--soft-surface);
-  outline: 1px dashed var(--teal);
+  outline: 1px dashed var(--accent);
 }
 .inbox-add-more .upload-actions {
   margin: 0;
@@ -277,7 +306,7 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface);
-    color: var(--teal);
+    color: var(--accent);
   }
   .inbox-board-nav-button:hover:not(:disabled) {
     background: var(--soft-surface);
@@ -600,7 +629,7 @@
 }
 .inbox-facts button:hover,
 .inbox-facts button:focus-visible {
-  color: var(--teal);
+  color: var(--accent);
   text-decoration: underline;
 }
 .inbox-facts svg {
@@ -642,7 +671,7 @@
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
-  color: var(--teal);
+  color: var(--accent);
   font-size: 0.82rem;
   font-weight: 650;
   line-height: 1.3;
@@ -742,7 +771,12 @@
 :root[data-theme='dark'] {
   --ink: #e4eee8;
   --muted: #b2c4bb;
-  --teal: #8dd3b3;
+  --accent: var(--palette-dark);
+  --accent-emphasis: var(--accent);
+  --accent-hover: #aae2c7;
+  --accent-border: #587363;
+  --accent-tint: #294335;
+  --on-accent: #172b21;
   --border: #354840;
   --page: #151e1b;
   --surface: #1e2b25;
@@ -761,6 +795,32 @@
   --skippable-bg: #20352b;
   --skippable-border: #659779;
   color-scheme: dark;
+}
+
+:root[data-accent]:not([data-accent='green']) {
+  --ink: color-mix(in srgb, #17202b 82%, var(--accent));
+  --muted: #556169;
+  --page: color-mix(in srgb, #fafafa 96%, var(--accent));
+  --border: color-mix(in srgb, #e5e7eb 94%, var(--accent));
+  --soft-surface: color-mix(in srgb, #fff 92%, var(--accent));
+  --image-backdrop: var(--soft-surface);
+  --accent-emphasis: var(--accent);
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, #000);
+  --accent-border: color-mix(in srgb, #fff 70%, var(--accent));
+  --accent-tint: color-mix(in srgb, #fff 87%, var(--accent));
+}
+
+:root[data-theme='dark'][data-accent]:not([data-accent='green']) {
+  --ink: #e7edf5;
+  --muted: #b4bfcc;
+  --page: color-mix(in srgb, #101216 96%, var(--accent));
+  --surface: color-mix(in srgb, #171a20 92%, var(--accent));
+  --border: color-mix(in srgb, #171a20 78%, var(--accent));
+  --soft-surface: color-mix(in srgb, #171a20 86%, var(--accent));
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+  --accent-border: color-mix(in srgb, #171a20 57%, var(--accent));
+  --accent-tint: color-mix(in srgb, #171a20 81%, var(--accent));
+  --on-accent: #151a25;
 }
 
 * {
@@ -799,7 +859,7 @@ summary {
   outline: 3px solid #4e8bde;
 }
 a {
-  color: var(--teal);
+  color: var(--accent);
   text-underline-offset: 3px;
 }
 svg {
@@ -960,7 +1020,7 @@ blockquote {
   letter-spacing: -0.9px;
 }
 .wordmark > span:last-child {
-  color: var(--teal);
+  color: var(--accent);
 }
 .brand-mark {
   margin-right: 10px;
@@ -985,11 +1045,11 @@ blockquote {
 }
 .intro h1 em {
   font-style: normal;
-  color: #417969;
+  color: var(--accent-emphasis);
 }
 
 .drop-zone {
-  border: 1.5px dashed #becfc7;
+  border: 1.5px dashed var(--accent-border);
   background: var(--surface);
   border-radius: 16px;
   padding: 29px 28px 25px;
@@ -1003,8 +1063,8 @@ blockquote {
   box-shadow: 0 8px 28px #173d3610;
 }
 .drop-zone.is-dragging {
-  background: #e4f1e9;
-  border-color: var(--teal);
+  background: var(--accent-tint);
+  border-color: var(--accent);
 }
 
 .drop-zone h2 {
@@ -1032,19 +1092,19 @@ blockquote {
   min-height: 45px;
 }
 .primary-button {
-  color: white;
-  background: var(--teal);
+  color: var(--on-accent);
+  background: var(--accent);
 }
 .primary-button:hover:not(:disabled) {
-  background: #184d45;
+  background: var(--accent-hover);
 }
 .secondary-button {
   background: var(--surface);
-  color: var(--teal);
-  border: 1px solid #b7cfc5;
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
 }
 .secondary-button:hover:not(:disabled) {
-  background: #edf4ef;
+  background: var(--soft-surface);
 }
 .drop-zone .primary-button {
   margin-top: 20px;
@@ -1165,7 +1225,7 @@ blockquote {
   align-items: center;
   font-size: 0.6875rem;
   font-weight: 650;
-  color: var(--teal);
+  color: var(--accent);
   margin-top: 17px;
 }
 .site-footer {
@@ -1193,7 +1253,7 @@ blockquote {
   border: 0;
   background: transparent;
   padding: 6px 0;
-  color: var(--teal);
+  color: var(--accent);
   font-size: 0.75rem;
   font-weight: 600;
   display: inline-flex;
@@ -1267,7 +1327,7 @@ blockquote {
 }
 .spin {
   animation: spin 1.5s linear infinite;
-  color: var(--teal);
+  color: var(--accent);
 }
 @keyframes spin {
   to {
@@ -1403,6 +1463,10 @@ blockquote {
   height: 32px;
   flex-shrink: 0;
 }
+:root[data-accent]:not([data-accent='green']) .card-icon {
+  background: var(--soft-surface);
+  color: var(--accent);
+}
 .fact-list {
   list-style: none;
   padding: 0;
@@ -1427,7 +1491,7 @@ blockquote {
 .fact-tile > svg {
   flex-shrink: 0;
   margin-top: 2px;
-  color: var(--priority-accent, var(--teal));
+  color: var(--priority-accent, var(--accent));
 }
 .fact-tile > span {
   min-width: 0;
@@ -1492,7 +1556,7 @@ mark[data-numeric-value] {
   min-width: 15px;
   width: 15px;
   height: 15px;
-  accent-color: #31694f;
+  accent-color: var(--accent);
 }
 .document-checklist label {
   cursor: pointer;
@@ -1700,11 +1764,6 @@ mark[data-numeric-value] {
   color: #36684c;
   margin-bottom: 22px;
 }
-:root[data-theme='dark'] .intro h1 em,
-:root[data-theme='dark'] .card-icon {
-  color: var(--teal);
-}
-
 :root[data-theme='dark'] .wordmark {
   color: var(--ink);
 }
@@ -1712,30 +1771,16 @@ mark[data-numeric-value] {
   color: #17241c;
   background: #b0d2bd;
 }
-:root[data-theme='dark'] .primary-button {
-  background: #8dd3b3;
-  color: #172b21;
-}
-:root[data-theme='dark'] .primary-button:hover:not(:disabled) {
-  background: #aae2c7;
-}
-:root[data-theme='dark'] .secondary-button {
-  border-color: #587363;
-}
-:root[data-theme='dark'] .secondary-button:hover:not(:disabled) {
-  background: var(--soft-surface);
+:root[data-accent]:not([data-accent='green']) .brand-mark {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 :root[data-theme='dark'] .drop-zone {
-  border-color: #587363;
   box-shadow: none;
-}
-:root[data-theme='dark'] .drop-zone.is-dragging {
-  background: #294335;
-  border-color: #8dd3b3;
 }
 :root[data-theme='dark'] .card-icon {
   background: var(--soft-surface);
-  color: var(--teal);
+  color: var(--accent);
 }
 
 :root[data-theme='dark'] .demo-thumbnail {
@@ -2120,7 +2165,7 @@ mark[data-numeric-value] {
 .participation-label {
   border-color: var(--group-border, var(--border));
   background: var(--group-bg, var(--soft-surface));
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
 }
 .step-branch {
   border-style: dashed;
@@ -2145,7 +2190,7 @@ mark[data-numeric-value] {
   cursor: pointer;
   font-size: 0.8125rem;
   font-weight: 650;
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
 }
 .stage-description > summary::after {
   content: '+';
@@ -2162,7 +2207,7 @@ mark[data-numeric-value] {
 }
 .attachment-label {
   font-size: 0.75rem;
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
   font-weight: 650;
 }
 .attached-actions > ul {
@@ -2272,7 +2317,7 @@ mark[data-numeric-value] {
   justify-content: center;
   padding: 8px;
   font-size: 0.75rem;
-  color: var(--priority-accent, var(--teal));
+  color: var(--priority-accent, var(--accent));
   background: transparent;
   border: 0;
   text-decoration: underline;
@@ -2618,7 +2663,7 @@ mark[data-numeric-value] {
   text-align: center;
 }
 .saved-empty > svg {
-  color: var(--teal);
+  color: var(--accent);
   margin-bottom: 18px;
 }
 .saved-empty h2 {
@@ -2843,7 +2888,7 @@ mark[data-numeric-value] {
   gap: 9px;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--teal);
+  color: var(--accent);
   overflow-wrap: anywhere;
 }
 .location-list dd {
@@ -2970,7 +3015,7 @@ mark[data-numeric-value] {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
 }
 .step-number {
   font-size: 0.75rem;
@@ -2981,7 +3026,7 @@ mark[data-numeric-value] {
   place-items: center;
   border: 1px solid var(--group-border, var(--border));
   background: var(--group-bg, var(--soft-surface));
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
   border-radius: 6px;
 }
 .instruction-step h4 {
@@ -3110,7 +3155,7 @@ mark[data-numeric-value] {
   padding: 7px 9px;
   border: 1px solid var(--group-border, var(--border));
   border-radius: 7px;
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
   background: var(--group-bg, var(--soft-surface));
   font-size: 0.8125rem;
   font-weight: 600;
@@ -3123,14 +3168,14 @@ mark[data-numeric-value] {
   flex-shrink: 0;
 }
 .action-context a:focus-visible {
-  outline: 2px solid var(--group-accent, var(--teal));
+  outline: 2px solid var(--group-accent, var(--accent));
   outline-offset: 3px;
 }
 .fact-tile:target,
 .deadline-item:target,
 .location-tile:target,
 .document-checklist > li:target {
-  outline: 2px solid var(--priority-accent, var(--teal));
+  outline: 2px solid var(--priority-accent, var(--accent));
   outline-offset: 3px;
 }
 
@@ -3196,7 +3241,7 @@ mark[data-numeric-value] {
   gap: 8px;
   align-items: flex-start;
   margin: 0 0 12px;
-  color: var(--group-accent, var(--teal));
+  color: var(--group-accent, var(--accent));
   font-size: 1rem;
   line-height: 1.5;
 }

@@ -30,8 +30,10 @@ function AppearanceSettings() {
         return profileSaved && appearanceSaved;
       }}
       theme={appearance.theme}
+      accent={appearance.accent}
       fontSize={appearance.fontSize}
       onThemeChange={appearance.setTheme}
+      onAccentChange={appearance.setAccent}
       onFontSizeChange={appearance.setFontSize}
       onBack={() => undefined}
     />
@@ -48,6 +50,7 @@ function changeSystemTheme(value: boolean) {
 beforeEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.accent;
   document.documentElement.style.removeProperty('font-size');
   dark = false;
   listeners.clear();
@@ -68,6 +71,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.accent;
   document.documentElement.style.removeProperty('font-size');
 });
 
@@ -79,6 +83,7 @@ describe('appearance settings', () => {
       target: { value: 'interested' },
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Blue' }));
     fireEvent.click(screen.getByRole('radio', { name: /^Large$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -89,12 +94,17 @@ describe('appearance settings', () => {
         .sports,
     ).toBe('interested');
     expect(localStorage.getItem('visnotice-theme')).toBe('dark');
+    expect(localStorage.getItem('visnotice-accent')).toBe('blue');
     expect(localStorage.getItem('visnotice-font-size')).toBe('large');
+    fireEvent.click(screen.getByRole('radio', { name: 'Purple' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Extra large' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     view.unmount();
     render(<AppearanceSettings />);
+    expect(screen.getByRole('radio', { name: 'Purple' })).toBeChecked();
+    expect(document.documentElement).toHaveAttribute('data-accent', 'purple');
     expect(screen.getByRole('radio', { name: 'Extra large' })).toBeChecked();
     expect(screen.getByLabelText('Sports')).toHaveValue('interested');
   });
@@ -194,10 +204,12 @@ describe('appearance settings', () => {
 
   it('ignores invalid saved values and retains a valid older theme preference', () => {
     localStorage.setItem('visnotice-theme', 'invalid');
+    localStorage.setItem('visnotice-accent', 'invalid');
     localStorage.setItem('visnotice-font-size', '50000');
     dark = true;
     const first = render(<AppearanceSettings />);
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(screen.getByRole('radio', { name: 'Green' })).toBeChecked();
     expect(document.documentElement.style.fontSize).toBe('16px');
     first.unmount();
     localStorage.setItem('visnotice-theme', 'light');
@@ -205,7 +217,7 @@ describe('appearance settings', () => {
     expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
   });
 
-  it('allows both appearance changes when preference storage is blocked', () => {
+  it('allows appearance changes when preference storage is blocked', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('Storage blocked', 'SecurityError');
     });
@@ -214,8 +226,10 @@ describe('appearance settings', () => {
     });
     render(<AppearanceSettings />);
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Slate' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Large' }));
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).toHaveAttribute('data-accent', 'slate');
     expect(document.documentElement.style.fontSize).toBe('18px');
   });
 });
