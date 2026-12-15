@@ -1,28 +1,28 @@
 {
-  "output_directory": ".evaluation/luna-benchmark-2026-10-13",
+  "output_directory": ".evaluation/luna-benchmark-example",
   "retain_results": false,
   "repetitions": 2,
   "concurrency": 1,
   "images": [
     {
       "id": "research",
-      "path": "../Korean Images/KakaoTalk_20260916_180230755_01.jpg"
+      "path": "./board-photos/research.jpg"
     },
     {
       "id": "team-research",
-      "path": "../Korean Images/KakaoTalk_20260916_180230755_02.jpg"
+      "path": "./board-photos/team-research.jpg"
     },
     {
       "id": "promotion",
-      "path": "../Korean Images/KakaoTalk_20260916_180230755_03.jpg"
+      "path": "./board-photos/promotion.jpg"
     },
     {
       "id": "video-contest",
-      "path": "../Korean Images/KakaoTalk_20260916_180230755_04.jpg"
+      "path": "./board-photos/video-contest.jpg"
     },
     {
       "id": "job-recruitment",
-      "path": "../Korean Images/KakaoTalk_20260916_180230755_06.jpg"
+      "path": "./board-photos/job-recruitment.jpg"
     }
   ],
   "configurations": [
