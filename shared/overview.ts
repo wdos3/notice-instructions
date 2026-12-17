@@ -10,6 +10,7 @@ import {
   type RelevanceFeedback,
 } from './profile.js';
 import { quotationIssue } from './evidence.js';
+import { reconcileOverviewSchedule } from './overviewSchedule.js';
 import { isFundingBenefit } from './relevance.js';
 import type { PriorityDecision } from './priority.js';
 
@@ -31,6 +32,7 @@ export const compactOverviewFactSchema = z.strictObject({
 });
 const compactOverviewFactsSchema = z.array(compactOverviewFactSchema).max(3);
 const compactFactOrder = { date: 0, time: 1, location: 2 };
+const maxScheduleItems = 12;
 const overviewScheduleSchema = z
   .array(
     z.strictObject({
@@ -47,7 +49,7 @@ const overviewScheduleSchema = z
       source_quote: z.string().trim().min(1).max(400),
     }),
   )
-  .max(12);
+  .max(maxScheduleItems);
 export type OverviewScheduleItem = z.infer<
   typeof overviewScheduleSchema
 >[number];
@@ -264,27 +266,30 @@ export function normalizeOverview(input: unknown): Overview {
       })
       .sort((a, b) => compactFactOrder[a.kind] - compactFactOrder[b.kind]);
   }
-  if (value.schedule) {
+  const schedule = reconcileOverviewSchedule(value, value.schedule ?? []);
+  if (value.schedule || schedule.length) {
     const seen = new Set<string>();
-    value.schedule = value.schedule.filter((item) => {
-      if (
-        quotationIssue({ text: item.date, source_quote: item.source_quote })
-      ) {
-        metadataIssues.push(
-          'A schedule date could not be matched to its quoted evidence and was withheld. Check the complete source.',
-        );
-        return false;
-      }
-      const key = JSON.stringify([
-        item.kind,
-        item.label,
-        item.date,
-        item.time,
-      ]).toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    value.schedule = schedule
+      .filter((item) => {
+        if (
+          quotationIssue({ text: item.date, source_quote: item.source_quote })
+        ) {
+          metadataIssues.push(
+            'A schedule date could not be matched to its quoted evidence and was withheld. Check the complete source.',
+          );
+          return false;
+        }
+        const key = JSON.stringify([
+          item.kind,
+          item.label,
+          item.date,
+          item.time,
+        ]).toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, maxScheduleItems);
   }
   value.uncertainties = [
     ...new Set([...value.uncertainties, ...metadataIssues, ...issues]),

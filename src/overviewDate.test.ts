@@ -1,10 +1,86 @@
 import { expect, it } from 'vitest';
 import { demos } from '../shared/fixtures';
+import {
+  normalizeOverview,
+  type OverviewScheduleItem,
+} from '../shared/overview';
 import { overviewFixture } from '../tests/overviewFixture';
 import { detailDateStatus, overviewDate, overviewTiming } from './overviewDate';
 
 const uploadedOn = '2026-12-28';
 const now = new Date('2026-12-28T01:00:00Z');
+
+it.each([
+  'merged rounds',
+  'training labeled as a deadline',
+  'schedule omitted',
+] as const)(
+  'gets the separate rounds and training period from the source after %s',
+  (failure) => {
+    const input = overviewFixture();
+    const application =
+      '1차 모집: 2026. 11. 2 (월) ~ 11. 29(일) 23:59 까지\n2차 모집: 2026. 11. 30 (월) ~ 12. 6(일) 23:59 까지';
+    const trainingDates = '2026. 12. 21.(월)~2027. 3. 26.(금) / 총 455시간';
+    input.grouping_identity = {
+      headline: null,
+      organizer: null,
+      edition: null,
+      role: null,
+      location: null,
+      application_window: application,
+      event_schedule: `${trainingDates}\n월/화/수/목/금 : 오프라인, 09:30~17:30`,
+    };
+    const merged: OverviewScheduleItem = {
+      kind: 'application',
+      label: 'Application period',
+      date: 'Nov 2–Dec 6, 2026',
+      time: null,
+      source_quote: '모집기간 2026. 11. 2 ~ 12. 6 23:59 까지',
+    };
+    input.schedule =
+      failure === 'schedule omitted'
+        ? undefined
+        : failure === 'merged rounds'
+          ? [merged]
+          : [
+              {
+                kind: 'deadline',
+                label: 'Application deadline',
+                date: 'Dec 21, 2026–Mar 26, 2027',
+                time: null,
+                source_quote: trainingDates,
+              },
+            ];
+
+    const overview = normalizeOverview(input);
+    expect(normalizeOverview(overview)).toEqual(overview);
+    expect(
+      overview.schedule?.map(({ label, date, time }) => [label, date, time]),
+    ).toEqual([
+      ['Round 1 applications', 'Nov 2–29, 2026', '23:59'],
+      ['Round 2 applications', 'Nov 30–Dec 6, 2026', '23:59'],
+      ['Training period', 'Dec 21, 2026–Mar 26, 2027', '09:30–17:30'],
+    ]);
+    const reading = { overview, timing_ms: 1 };
+    const beforeCutoff = new Date('2026-12-06T23:58:00+09:00');
+    const afterCutoff = new Date('2026-12-06T23:59:00+09:00');
+    expect(overviewTiming(reading, '2026-12-06', beforeCutoff).expired).toBe(
+      false,
+    );
+    const timing = overviewTiming(reading, '2026-12-06', afterCutoff);
+    expect(timing.expired).toBe(true);
+    expect(
+      timing.schedule.map(({ date, pastDateLabel }) => [
+        date.deadline,
+        pastDateLabel,
+      ]),
+    ).toEqual([
+      [true, 'Expired'],
+      [true, 'Expired'],
+      [false, null],
+    ]);
+  },
+);
 
 it.each([
   ['2026-08-23T23:59:00+09:00', 'upcoming'],

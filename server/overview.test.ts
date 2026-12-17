@@ -248,7 +248,7 @@ describe('small independent overview reader', () => {
     expect(sent.store).toBe(false);
     expect(sent.input[1].content).toHaveLength(2);
     expect(sent.input[0].content).toContain(
-      'Check the whole sheet for multiple application rounds',
+      'Create one entry per numbered round',
     );
     expect(JSON.stringify(sent.text.format.schema)).toContain(
       'grouping_identity',
