@@ -503,8 +503,19 @@
   border-left-color: var(--expired-accent);
 }
 .inbox-skippable {
+  --skippable-accent: var(--region-label);
+  --skippable-bg: var(--region-icon-bg);
+  --skippable-border: var(--region-stroke);
+  border-color: color-mix(
+    in srgb,
+    var(--skippable-border) 38%,
+    var(--skippable-bg)
+  );
   border-left-color: var(--skippable-border);
-  background: var(--soft-surface);
+  background: var(--skippable-bg);
+}
+.inbox-skippable .inbox-thumbnail img {
+  filter: grayscale(1);
 }
 .inbox-thumbnail {
   width: 64px;
@@ -804,6 +815,11 @@
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #000);
   --accent-border: color-mix(in srgb, #fff 70%, var(--accent));
   --accent-tint: color-mix(in srgb, #fff 87%, var(--accent));
+}
+
+:root[data-theme='dark'] .inbox-skippable {
+  --skippable-accent: #d2dae2;
+  --skippable-bg: #292e33;
 }
 
 :root[data-theme='dark'][data-accent]:not([data-accent='green']) {

@@ -4,6 +4,7 @@ import { blankProfile } from '../../shared/profile';
 import { overviewFixture } from '../overviewFixture';
 import { demos } from '../../shared/fixtures';
 import { posterFixture } from '../posterFixture';
+import { chooseTheme } from './appearance-helpers';
 
 function posterRegion(page: Page, title: string) {
   return page
@@ -113,6 +114,32 @@ test('shows the uploaded photo and Read action immediately, then distinguishes p
   await expect(region).toHaveAttribute('data-priority', 'skippable');
   await expect(region.locator('polygon')).toHaveCSS('stroke-dasharray', 'none');
   await expect(legend.getByText('Not yet rated')).toBeHidden();
+  const marker = await region.locator('span').evaluate((number) => {
+    const style = getComputedStyle(number);
+    return {
+      background: style.backgroundColor,
+      ink: style.color,
+      border: style.borderLeftColor,
+    };
+  });
+  const title = overviewFixture('event').title;
+  const card = (await showPoster(page, title)).getByRole('article');
+  await expect(card).toHaveCSS('background-color', marker.background);
+  await expect(card).toHaveCSS('border-left-color', marker.border);
+  await expect(card.locator('.inbox-badge')).toHaveCSS('color', marker.ink);
+  await expect(card.locator('.inbox-thumbnail img')).toHaveCSS(
+    'filter',
+    'grayscale(1)',
+  );
+  await closeOverview(page);
+  await chooseTheme(page, 'Dark');
+  const darkCard = (await showPoster(page, title)).getByRole('article');
+  await expect(darkCard).toHaveCSS('background-color', 'rgb(41, 46, 51)');
+  await expect(darkCard.locator('.inbox-badge')).toHaveCSS(
+    'color',
+    'rgb(210, 218, 226)',
+  );
+  await closeOverview(page);
   await page.getByRole('button', { name: 'Remove campus.png' }).click();
   await expect(heading).toBeVisible();
 });
@@ -631,7 +658,9 @@ test('expired posters share one appearance and skipped posters stay skipped at t
       );
     if (index === 1)
       await expect(
-        dialog.getByText('Apply by Dec 6, 2026', { exact: true }),
+        dialog.getByText('Round 2 applications: Nov 30–Dec 6, 2026', {
+          exact: true,
+        }),
       ).toBeVisible();
     await closeOverview(page);
   }
