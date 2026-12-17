@@ -3,6 +3,7 @@ import type { Deadline } from '../shared/schema';
 import {
   readableOverviewPoints,
   type OverviewResult,
+  type OverviewScheduleItem,
 } from '../shared/overview';
 import { calendarDate } from './visualText';
 
@@ -208,6 +209,36 @@ export function overviewDate(
   source = '',
 ) {
   const deadline = deadlinePrefix.test(text);
+  return readOverviewDate({
+    text,
+    uploadedOn,
+    now,
+    inferredYear,
+    time,
+    source,
+    deadline,
+  });
+}
+
+function readOverviewDate({
+  text,
+  uploadedOn,
+  now,
+  inferredYear,
+  time,
+  source,
+  deadline,
+  kind,
+}: {
+  text: string;
+  uploadedOn: string;
+  now: Date;
+  inferredYear?: number;
+  time?: string;
+  source: string;
+  deadline: boolean;
+  kind?: OverviewScheduleItem['kind'];
+}) {
   const undecided = {
     text,
     deadline,
@@ -217,8 +248,11 @@ export function overviewDate(
     assumedYear: false,
   };
   const cleaned = text.replace(weekdayName, '');
-  const schedule = cleaned
-    .replace(deadline ? deadlinePrefix : eventPrefix, '')
+  const schedule = (
+    kind
+      ? cleaned
+      : cleaned.replace(deadline ? deadlinePrefix : eventPrefix, '')
+  )
     .replace(/\.$/u, '')
     .replace(/\s+\((?:first|second|third|final|round \d+)(?: round)?\)$/iu, '');
   const [dateText, inlineTime] = schedule.split(
@@ -232,7 +266,7 @@ export function overviewDate(
     range.length === 2 ? range : (shortRange?.slice(1) ?? []);
   const start = !single && first ? dateParts(first) : null;
   const end = single ?? (start && last ? dateParts(last, start.month) : null);
-  if (!end || (single && openingPrefix.test(text))) return undecided;
+  if (!end || (!kind && single && openingPrefix.test(text))) return undecided;
 
   const abbreviatedYear = 'abbreviatedYear' in end ? end.abbreviatedYear : null;
   const usableInferredYear =
@@ -274,7 +308,7 @@ export function overviewDate(
   const hours = (time ?? inlineTime)?.split(/\s*(?:[–—~-]|\bto\b)\s*/iu);
   const cutoff = deadline
     ? cutoffTime(time ?? inlineTime)
-    : hours?.length === 2
+    : (!kind || kind === 'event') && hours?.length === 2
       ? cutoffTime(hours[1])
       : null;
   const expired =
@@ -297,6 +331,54 @@ export function overviewTiming(
   now: Date,
 ) {
   const { overview, inferences } = reading;
+  if (overview.schedule?.length) {
+    const schedule = overview.schedule.map((item) => ({
+      item,
+      date: readOverviewDate({
+        text: item.date,
+        uploadedOn,
+        now,
+        time: item.time ?? undefined,
+        source: item.source_quote,
+        deadline:
+          item.kind === 'application' ||
+          item.kind === 'deadline' ||
+          item.kind === 'discount',
+        kind: item.kind,
+      }),
+    }));
+    const applicationDates = schedule.filter(
+      ({ item }) => item.kind === 'application' || item.kind === 'deadline',
+    );
+    const eventDates = schedule.filter(({ item }) => item.kind === 'event');
+    const expired = [applicationDates, eventDates].some(
+      (dates) => dates.length > 0 && dates.every(({ date }) => date.expired),
+    );
+    const pastLabels = {
+      application: 'Deadline passed',
+      deadline: 'Deadline passed',
+      event: 'Event ended',
+      discount: 'Discount ended',
+      milestone: 'Date passed',
+    };
+    return {
+      schedule: schedule.map(({ item, date }) => ({
+        item,
+        date,
+        pastDateLabel: !date.expired
+          ? null
+          : item.kind === 'discount' || item.kind === 'milestone' || !expired
+            ? pastLabels[item.kind]
+            : 'Expired',
+      })),
+      date: null,
+      pastDateLabel: null,
+      expired,
+      hasEndDate: [...applicationDates, ...eventDates].some(
+        ({ date }) => date.endDate !== null,
+      ),
+    };
+  }
   const facts = overview.compact_facts ?? [];
   const compact = facts.find((fact) => fact.kind === 'date');
   const dates = readableOverviewPoints(overview).filter(
@@ -352,5 +434,11 @@ export function overviewTiming(
           ? 'Deadline passed'
           : 'Event ended'
     : null;
-  return { date, expired, pastDateLabel, hasEndDate: knownDates.length > 0 };
+  return {
+    schedule: [],
+    date,
+    expired,
+    pastDateLabel,
+    hasEndDate: knownDates.length > 0,
+  };
 }

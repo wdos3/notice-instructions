@@ -66,7 +66,7 @@ export function NoticeOverviewCard({
     ...(fallback && fallback.index !== summary?.index ? [fallback] : []),
     ...(location ? [location] : []),
   ];
-  const facts = overview.compact_facts?.length
+  const compactFacts = overview.compact_facts?.length
     ? overview.compact_facts.map((fact) => ({
         ...fact,
         target:
@@ -84,6 +84,41 @@ export function NoticeOverviewCard({
         text: `${point.text}${/[.!?]$/.test(point.text) ? '' : '.'}`,
         target: point.section,
       }));
+  const facts = [
+    ...timing.schedule.flatMap(({ item, date, pastDateLabel }) => [
+      {
+        kind: 'date',
+        text: `${item.label}: ${date.text}`,
+        target: 'deadlines' as const,
+        date,
+        pastDateLabel,
+      },
+      ...(item.time
+        ? [
+            {
+              kind: 'time',
+              text: item.time,
+              target: 'deadlines' as const,
+              date: null,
+              pastDateLabel: null,
+            },
+          ]
+        : []),
+    ]),
+    ...compactFacts.flatMap((fact) => {
+      const isDate = fact.kind === 'date' || fact.kind === 'schedule';
+      if (timing.schedule.length && (isDate || fact.kind === 'time')) return [];
+      const date = isDate ? timing.date : null;
+      return [
+        {
+          ...fact,
+          text: date?.text ?? fact.text,
+          date,
+          pastDateLabel: isDate ? timing.pastDateLabel : null,
+        },
+      ];
+    }),
+  ];
   const showSummary =
     summary &&
     summary.text.toLocaleLowerCase() !== overview.title.toLocaleLowerCase() &&
@@ -164,9 +199,9 @@ export function NoticeOverviewCard({
       </div>
       {status !== 'skippable' && facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
-          {facts.map((fact) => {
+          {facts.map((fact, index) => {
             const isDate = fact.kind === 'date' || fact.kind === 'schedule';
-            const date = isDate ? timing.date : null;
+            const { date, pastDateLabel } = fact;
             const daysLeft = date?.daysLeft ?? null;
             const Icon = date?.deadline
               ? CalendarClock
@@ -178,7 +213,7 @@ export function NoticeOverviewCard({
                     ? MapPin
                     : Info;
             return (
-              <li key={fact.kind}>
+              <li key={`${fact.kind}:${index}`}>
                 <button
                   type="button"
                   disabled={disabled}
@@ -186,15 +221,13 @@ export function NoticeOverviewCard({
                 >
                   <Icon size={16} aria-hidden="true" />
                   <span className="inbox-fact-value">
-                    <span>{date?.text ?? fact.text}</span>{' '}
+                    <span>{fact.text}</span>{' '}
                     {(date?.expired || daysLeft !== null) && (
                       <span
                         className="inbox-deadline-badge"
-                        data-expired={
-                          timing.pastDateLabel === 'Expired' || undefined
-                        }
+                        data-expired={pastDateLabel === 'Expired' || undefined}
                       >
-                        {timing.pastDateLabel ??
+                        {pastDateLabel ??
                           (daysLeft === 0
                             ? 'Due today'
                             : daysLeft === 1
@@ -210,26 +243,20 @@ export function NoticeOverviewCard({
         </ul>
       )}
       {status !== 'skippable' && supplemental.length > 0 && (
-        <div className="inbox-supplemental">
-          <h4>From copies in this photo</h4>
-          <ul
-            className="inbox-facts"
-            aria-label="Details from copies in this photo"
-          >
-            {supplemental.map(({ item, point }) => (
-              <li key={`${item.id}:${point.index}`}>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onOpen(point.section, item)}
-                >
-                  <Info size={16} aria-hidden="true" />
-                  <span>{point.text}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="inbox-facts" aria-label="Additional notice facts">
+          {supplemental.map(({ item, point }) => (
+            <li key={`${item.id}:${point.index}`}>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onOpen(point.section, item)}
+              >
+                <Info size={16} aria-hidden="true" />
+                <span>{point.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
       {entry.retakeReason && retakeControls}
       <div className="inbox-card-footer">
@@ -285,10 +312,12 @@ export function NoticeOverviewCard({
             </small>
           </p>
         ))}
-        {timing.date?.assumedYear && (
+        {(timing.date?.assumedYear ||
+          timing.schedule.some(({ date }) => date.assumedYear)) && (
           <p className="inbox-check">
-            The date uses the year nearest to your upload under the
-            recent-notice assumption. Check the original if the notice is older.
+            For a date without a printed year, UniVis uses the year nearest to
+            your upload when the date appears to be recent. Check the original
+            if the notice is older.
           </p>
         )}
         {inferences.length > 0 && (
@@ -328,6 +357,22 @@ export function NoticeOverviewCard({
             </small>
           </blockquote>
         ))}
+        {timing.schedule
+          .filter(
+            ({ item }) =>
+              !overview.points.some(
+                (point) => point.source_quote === item.source_quote,
+              ),
+          )
+          .map(({ item, date }, index) => (
+            <blockquote key={`${item.label}:${index}`}>
+              {item.label}: {date.text}
+              {item.time && ` · ${item.time}`}
+              <small lang={overview.language ?? undefined}>
+                {item.source_quote}
+              </small>
+            </blockquote>
+          ))}
         <button
           type="button"
           className="text-button"

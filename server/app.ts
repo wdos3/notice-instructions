@@ -467,12 +467,10 @@ export function createApp({
         },
         'overview',
       );
-      response.json(
-        overviewResultSchema.parse({
-          ...result,
-          overview: normalizeOverview(result.overview),
-        }),
-      );
+      const overview = normalizeOverview(result.overview);
+      // Cached clients validate the original response shape strictly.
+      if (request.body?.include_schedule !== 'true') delete overview.schedule;
+      response.json(overviewResultSchema.parse({ ...result, overview }));
     }),
   );
   app.post(

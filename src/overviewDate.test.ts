@@ -193,3 +193,78 @@ it('finds a past application deadline alongside a future event', () => {
     pastDateLabel: 'Deadline passed',
   });
 });
+
+it('tracks an application cutoff, independent trip dates and an expired discount on separate rows', () => {
+  const overview = overviewFixture();
+  overview.schedule = [
+    {
+      kind: 'discount',
+      label: 'First discount',
+      date: 'Dec 15',
+      time: null,
+      source_quote: '12월15일까지 349만원',
+    },
+    {
+      kind: 'application',
+      label: 'Round 1 applications',
+      date: 'Dec 20–27, 2026',
+      time: '23:59',
+      source_quote: '1차 모집 2026.12.20~12.27 23:59',
+    },
+    {
+      kind: 'application',
+      label: 'Round 2 applications',
+      date: 'Dec 28, 2026–Jan 2, 2027',
+      time: '18:00',
+      source_quote: '2차 모집 2026.12.28~2027.1.2 18:00',
+    },
+    {
+      kind: 'event',
+      label: 'Team A',
+      date: 'Jul 13–30, 2027',
+      time: null,
+      source_quote: 'A팀 2027.7.13~7.30',
+    },
+    {
+      kind: 'event',
+      label: 'Team B',
+      date: 'Aug 3–20, 2027',
+      time: null,
+      source_quote: 'B팀 2027.8.3~8.20',
+    },
+  ];
+  const reading = { overview, timing_ms: 1 };
+  const timing = overviewTiming(reading, uploadedOn, now);
+  expect(timing.expired).toBe(false);
+  expect(
+    timing.schedule.map(({ date, pastDateLabel }) => [
+      date.endDate,
+      date.daysLeft,
+      pastDateLabel,
+    ]),
+  ).toEqual([
+    ['2026-12-15', null, 'Discount ended'],
+    ['2026-12-27', null, 'Deadline passed'],
+    ['2027-01-02', 5, null],
+    ['2027-07-30', null, null],
+    ['2027-08-20', null, null],
+  ]);
+  expect(
+    overviewTiming(reading, uploadedOn, new Date('2027-01-02T08:59Z')).expired,
+  ).toBe(false);
+  expect(
+    overviewTiming(reading, uploadedOn, new Date('2027-01-02T09:00Z')).expired,
+  ).toBe(true);
+  overview.schedule = overview.schedule.filter(
+    ({ kind }) => kind !== 'application',
+  );
+  const betweenTrips = overviewTiming(
+    reading,
+    uploadedOn,
+    new Date('2027-08-01T00:00Z'),
+  );
+  expect(betweenTrips.expired).toBe(false);
+  expect(
+    betweenTrips.schedule.map(({ pastDateLabel }) => pastDateLabel),
+  ).toEqual(['Discount ended', 'Event ended', null]);
+});

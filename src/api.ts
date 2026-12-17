@@ -183,6 +183,7 @@ export async function readOverview(
 ) {
   const body = new FormData();
   body.append('image', file);
+  body.append('include_schedule', 'true');
   const submit = () =>
     requestPhoto('/api/overview', overviewResultSchema, body, signal, onBusy);
   const result = await submit().catch((error: unknown) => {

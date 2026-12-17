@@ -549,6 +549,25 @@ test('expired posters share one appearance and skipped posters stay skipped at t
     overview.compact_facts = [{ kind: 'date', text: date, point: 1 }];
     if (time)
       overview.compact_facts.push({ kind: 'time', text: time, point: 1 });
+    if (title === notices[3].title) {
+      expect(form.get('include_schedule')).toBe('true');
+      overview.schedule = [
+        {
+          kind: 'application',
+          label: 'First round',
+          date: 'Dec 7, 2026',
+          time: '12:00',
+          source_quote: 'First round closes Dec 7, 2026 at 12:00',
+        },
+        {
+          kind: 'application',
+          label: 'Second round',
+          date: 'Dec 8, 2026',
+          time: '18:00',
+          source_quote: 'Second round closes Dec 8, 2026 at 18:00',
+        },
+      ];
+    }
     await route.fulfill({ json: { overview, timing_ms: 1 } });
   });
   await page.goto('/');
@@ -625,6 +644,22 @@ test('expired posters share one appearance and skipped posters stay skipped at t
   expect(new Set([strokes[0], ...strokes.slice(2)]).size).toBe(4);
 
   const lastOpen = await showPoster(page, notices[3].title);
+  const facts = lastOpen.getByRole('list', { name: 'Key notice facts' });
+  await expect(facts.getByText('First round: Dec 7, 2026')).toBeVisible();
+  await expect(facts.getByText('Second round: Dec 8, 2026')).toBeVisible();
+  await expect(facts.getByText('Deadline passed')).toBeVisible();
+  const dueBadge = facts
+    .locator('.inbox-deadline-badge')
+    .filter({ hasText: 'Due today' });
+  await expect(dueBadge).toBeVisible();
+  expect(
+    await dueBadge.evaluate((badge) => {
+      const row = badge.closest('button')!;
+      return Math.abs(
+        row.getBoundingClientRect().right - badge.getBoundingClientRect().right,
+      );
+    }),
+  ).toBeLessThan(1);
   await page.clock.setFixedTime(new Date('2026-12-08T09:01:00Z'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(lastOpen.locator('.inbox-badge')).toHaveText('Expired');

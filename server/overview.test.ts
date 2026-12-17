@@ -34,6 +34,7 @@ const response = () => ({
     ...overviewFixture(),
     grouping_identity: null as Overview['grouping_identity'],
     compact_facts: [],
+    schedule: [],
     inferences: [],
     retake_reason: null,
   },
@@ -93,6 +94,7 @@ describe('small independent overview reader', () => {
             ...overview,
             grouping_identity: null,
             compact_facts: [],
+            schedule: [],
             inferences: [
               {
                 text: `Likely year: ${year}`,
@@ -245,7 +247,9 @@ describe('small independent overview reader', () => {
     expect(sent.max_output_tokens).toBe(config.overview.maxOutputTokens);
     expect(sent.store).toBe(false);
     expect(sent.input[1].content).toHaveLength(2);
-    expect(sent.input[0].content.length).toBeLessThan(10000);
+    expect(sent.input[0].content).toContain(
+      'Check the whole sheet for multiple application rounds',
+    );
     expect(JSON.stringify(sent.text.format.schema)).toContain(
       'grouping_identity',
     );
@@ -262,7 +266,45 @@ describe('small independent overview reader', () => {
       ...overviewFixture(),
       compact_facts: [],
       grouping_identity: null,
+      schedule: [],
     });
+  });
+  it('returns the schedule to clients that can read it', async () => {
+    const overview = overviewFixture();
+    overview.schedule = [
+      {
+        kind: 'event',
+        label: 'Team A',
+        date: 'Jul 13–30, 2027',
+        time: null,
+        source_quote: 'A팀 2027.7.13~7.30',
+      },
+      {
+        kind: 'event',
+        label: 'Team B',
+        date: 'Aug 3–20, 2027',
+        time: null,
+        source_quote: 'B팀 2027.8.3~8.20',
+      },
+    ];
+    const overviewReader = vi.fn().mockResolvedValue({
+      result: { overview, timing_ms: 1 },
+      cost: null,
+      usage: {},
+    });
+    const app = createApp({ config, overviewReader });
+    const source = await image();
+    const current = await request(app)
+      .post('/api/overview')
+      .field('include_schedule', 'true')
+      .attach('image', source.bytes, 'trip.jpg')
+      .expect(200);
+    expect(current.body.overview.schedule).toEqual(overview.schedule);
+    const cached = await request(app)
+      .post('/api/overview')
+      .attach('image', source.bytes, 'trip.jpg')
+      .expect(200);
+    expect(cached.body.overview).not.toHaveProperty('schedule');
   });
   it.each(['malformed', 'incomplete', 'unsupported', 'unreadable'])(
     'rejects %s responses without full-analysis fallback',

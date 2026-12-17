@@ -8,6 +8,32 @@ import { blankProfile } from './profile';
 import { overviewFixture } from '../tests/overviewFixture';
 
 describe('compact overview contracts', () => {
+  it('keeps distinct schedule options and withholds unquoted years', () => {
+    const input = overviewFixture();
+    const first = {
+      kind: 'event' as const,
+      label: 'Team A',
+      date: 'Jul 13–30, 2027',
+      time: null,
+      source_quote: 'A팀 2027.7.13~7.30',
+    };
+    const second = {
+      ...first,
+      label: 'Team B',
+      date: 'Aug 3–20, 2027',
+      source_quote: 'B팀 2027.8.3~8.20',
+    };
+    input.schedule = [
+      first,
+      first,
+      second,
+      { ...first, date: 'Jul 13–30, 2028' },
+    ];
+    const normalized = normalizeOverview(input);
+    expect(normalized.schedule).toEqual([first, second]);
+    expect(normalized.uncertainties.join(' ')).toContain('schedule date');
+    expect(normalizeOverview(normalized)).toEqual(normalized);
+  });
   it('keeps short date/time/location values linked to quoted facts without changing topic evidence', () => {
     const input = overviewFixture();
     input.points[1] = {

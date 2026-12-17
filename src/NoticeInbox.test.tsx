@@ -213,8 +213,11 @@ describe('multiple-notice inbox', () => {
       name: 'Student research recruitment',
     });
     const supplemental = within(representative).getByRole('list', {
-      name: 'Details from copies in this photo',
+      name: 'Additional notice facts',
     });
+    expect(
+      within(representative).queryByText('From copies in this photo'),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       within(supplemental).getByRole('button', {
         name: 'Orientation at the student hall.',

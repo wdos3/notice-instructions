@@ -540,11 +540,6 @@
 .inbox-card-body {
   min-width: 0;
 }
-.inbox-supplemental h4 {
-  margin: 0 0 0.3rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
 .inbox-card h3 {
   font-size: 1rem;
   line-height: 1.35;
@@ -618,7 +613,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-content: center;
   gap: 0.45rem;
-  max-width: 100%;
+  width: 100%;
   text-align: left;
   border: 0;
   padding: 0.2rem 0;
@@ -636,13 +631,14 @@
   margin-top: 0.1rem;
 }
 .inbox-fact-value {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.18rem 0.55rem;
+  gap: 0.55rem;
   overflow-wrap: anywhere;
 }
 .inbox-deadline-badge {
+  white-space: nowrap;
   padding: 0.06em 0.42em;
   border: 1px solid var(--important-border);
   border-radius: 5px;

@@ -31,6 +31,26 @@ export const compactOverviewFactSchema = z.strictObject({
 });
 const compactOverviewFactsSchema = z.array(compactOverviewFactSchema).max(3);
 const compactFactOrder = { date: 0, time: 1, location: 2 };
+const overviewScheduleSchema = z
+  .array(
+    z.strictObject({
+      kind: z.enum([
+        'application',
+        'deadline',
+        'event',
+        'discount',
+        'milestone',
+      ]),
+      label: z.string().trim().min(1).max(60),
+      date: z.string().trim().min(1).max(80),
+      time: z.string().trim().min(1).max(60).nullable(),
+      source_quote: z.string().trim().min(1).max(400),
+    }),
+  )
+  .max(12);
+export type OverviewScheduleItem = z.infer<
+  typeof overviewScheduleSchema
+>[number];
 const groupingQuote = z.string().trim().min(1).max(160).nullable();
 const groupingIdentitySchema = z.strictObject({
   headline: groupingQuote,
@@ -105,6 +125,7 @@ export const overviewSchema = z.strictObject({
   ]),
   uncertainties: z.array(z.string().trim().min(1).max(240)).max(12),
   compact_facts: compactOverviewFactsSchema.optional(),
+  schedule: overviewScheduleSchema.optional(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 const inferredDateYearSchema = z.strictObject({
@@ -121,6 +142,7 @@ export const inferredReadingSchema = z.strictObject({
 export const overviewReadingSchema = overviewSchema.extend({
   grouping_identity: groupingIdentitySchema.nullable(),
   compact_facts: compactOverviewFactsSchema,
+  schedule: overviewScheduleSchema,
   inferences: z
     .array(
       inferredReadingSchema.extend({
@@ -241,6 +263,28 @@ export function normalizeOverview(input: unknown): Overview {
         return true;
       })
       .sort((a, b) => compactFactOrder[a.kind] - compactFactOrder[b.kind]);
+  }
+  if (value.schedule) {
+    const seen = new Set<string>();
+    value.schedule = value.schedule.filter((item) => {
+      if (
+        quotationIssue({ text: item.date, source_quote: item.source_quote })
+      ) {
+        metadataIssues.push(
+          'A schedule date could not be matched to its quoted evidence and was withheld. Check the complete source.',
+        );
+        return false;
+      }
+      const key = JSON.stringify([
+        item.kind,
+        item.label,
+        item.date,
+        item.time,
+      ]).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
   value.uncertainties = [
     ...new Set([...value.uncertainties, ...metadataIssues, ...issues]),
