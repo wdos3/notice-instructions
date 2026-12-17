@@ -29,30 +29,14 @@ export function assessPosterGroup(
       const detailed =
         entry.result &&
         classifyNotice(entry.result.analysis, profile, feedback);
-      const hasRequirement =
-        detailed &&
-        Object.values(detailed.items).some(
-          ({ rule }) =>
-            rule === 'stated-obligation' || rule === 'stated-change',
-        );
-      // The same poster uses one relevance decision. A newly verified requirement can raise it.
-      const priority = hasRequirement
-        ? {
-            ...decision,
-            level: 'important' as const,
-            explanation:
-              'The detailed reading found a stated requirement or consequential change. Check whether it applies to you.',
-            rule: 'poster-stated-requirement',
-          }
-        : decision;
       return [
         {
           entry,
           timing: overviewTiming(reading, entry.uploadedOn, now),
           decision: {
-            ...priority,
+            ...decision,
             needsCheck:
-              priority.needsCheck ||
+              decision.needsCheck ||
               Boolean(
                 entry.retakeReason ||
                 reading.overview.uncertainties.length ||

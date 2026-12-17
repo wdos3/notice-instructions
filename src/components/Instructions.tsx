@@ -1533,18 +1533,8 @@ function DetailSection({
   );
 }
 
-function ClassificationDetails({
-  analysis,
-  assessment,
-  prefix,
-  onSelect,
-}: {
-  analysis: Analysis;
-  assessment: NoticePriority;
-  prefix: string;
-  onSelect: (id: string) => void;
-}) {
-  const entries = [
+function classificationEntries(analysis: Analysis, prefix: string) {
+  return [
     ...analysis.action_flow.map((item) => ({
       key: `action:${item.id}`,
       label: item.title,
@@ -1571,6 +1561,17 @@ function ClassificationDetails({
       target: factId(prefix, item.id),
     })),
   ];
+}
+
+function ClassificationDetails({
+  entries,
+  assessment,
+  onSelect,
+}: {
+  entries: ReturnType<typeof classificationEntries>;
+  assessment: NoticePriority;
+  onSelect: (id: string) => void;
+}) {
   const groups = new Map<string, typeof entries>();
   for (const entry of entries) {
     const decision = assessment.items[entry.key];
@@ -1694,6 +1695,14 @@ export function InstructionResult({
       }
     : detailedAssessment;
   const noticeStatus = posterPriority?.status ?? assessment.level;
+  const entries = classificationEntries(analysis, factIdPrefix);
+  const sourceHighlights = posterPriority
+    ? entries.filter(({ key }) =>
+        ['stated-obligation', 'stated-change'].includes(
+          assessment.items[key].rule,
+        ),
+      )
+    : [];
   const showHighlights =
     !assessment.personalized || assessment.level !== 'skippable';
   const plan = createDisplayPlan(analysis);
@@ -1711,7 +1720,11 @@ export function InstructionResult({
     item.reason === null &&
     Boolean(item.source_quote.trim());
   const eligibility = analysis.eligibility.find(hasEvidence);
-  const requirement = analysis.requirements.find(hasEvidence);
+  const requirement = analysis.requirements.find(
+    (item) =>
+      hasEvidence(item) &&
+      !sourceHighlights.some(({ key }) => key === `fact:${item.id}`),
+  );
   const now = new Date();
   const timings = analysis.deadlines.map((item) => ({
     item,
@@ -2035,6 +2048,27 @@ export function InstructionResult({
               </details>
             )}
           </div>
+          {sourceHighlights.length > 0 && (
+            <section
+              className="decision-highlights"
+              aria-label="Requirements and changes from the poster"
+            >
+              <dl className="decision-facts">
+                {sourceHighlights.map(({ key, label, target }) => (
+                  <div key={key}>
+                    <dt>
+                      {assessment.items[key].rule === 'stated-obligation'
+                        ? 'Stated requirement'
+                        : 'Change to check'}
+                    </dt>
+                    <dd>
+                      <a href={`#${target}`}>{label}</a>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
           {onEditProfile && (
             <div className="profile-result-status">
               <span>
@@ -2238,9 +2272,8 @@ export function InstructionResult({
           </DetailSection>
         </div>
         <ClassificationDetails
-          analysis={analysis}
+          entries={entries}
           assessment={assessment}
-          prefix={factIdPrefix}
           onSelect={openTarget}
         />
         <ExtractedInformation analysis={analysis} factIdPrefix={factIdPrefix} />

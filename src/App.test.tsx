@@ -13,7 +13,7 @@ import App from './App';
 import { installBrowserFileAPIs } from '../tests/browserFiles';
 import { overviewFixture } from '../tests/overviewFixture';
 import { posterFixture } from '../tests/posterFixture';
-import { demos } from '../shared/fixtures';
+import { demos, fact } from '../shared/fixtures';
 import { classifyNotice } from '../shared/priority';
 import type { PublicConfig } from '../shared/schema';
 import { blankProfile } from '../shared/profile';
@@ -276,6 +276,77 @@ describe('notice upload and processing', () => {
     expect(
       await screen.findByRole('button', { name: /^Show overview: Poster 1:/ }),
     ).toHaveAttribute('data-priority', 'potential');
+  });
+  it('shows a newly read requirement and change while keeping a skipped poster badge', async () => {
+    const profile = blankProfile();
+    profile.categories.research = 'avoid';
+    localStorage.setItem(
+      'visnotice-profile-v1',
+      JSON.stringify({ version: 1, profile, feedback: [] }),
+    );
+    const analysis = structuredClone(demos[0].analysis);
+    const requirement = fact('Bring your student ID.', '학생증을 지참하세요.');
+    const change = fact(
+      'The meeting moved to Room 204.',
+      '회의 장소는 204호로 변경되었습니다.',
+    );
+    analysis.requirements.push(requirement);
+    analysis.warnings.push(change);
+    analysis.priority_signals.push(
+      {
+        kind: 'obligation',
+        fact_ids: [requirement.id],
+        action_ids: [],
+        source_quote: requirement.source_quote,
+        certainty: 'confirmed',
+        reason: null,
+      },
+      {
+        kind: 'consequential_change',
+        fact_ids: [change.id],
+        action_ids: [],
+        source_quote: change.source_quote,
+        certainty: 'confirmed',
+        reason: null,
+      },
+    );
+    setupFetch(async () => json({ analysis, debug: null, synthetic: false }));
+    render(<App />);
+    await upload();
+    await openUploadedDetails();
+    const overview = screen.getByRole('article');
+    expect(overview).toHaveAttribute('data-priority', 'skippable');
+    fireEvent.click(
+      within(overview).getByRole('button', { name: overviewFixture().title }),
+    );
+
+    const importance = await screen.findByRole('note', {
+      name: 'Notice importance',
+    });
+    expect(
+      within(importance).getByText('Can be skipped', { exact: true }),
+    ).toBeVisible();
+    const highlights = within(
+      screen.getByRole('region', {
+        name: 'Requirements and changes from the poster',
+      }),
+    );
+    const requirementLink = highlights.getByRole('link', {
+      name: requirement.text,
+    });
+    expect(requirementLink).toBeVisible();
+    expect(highlights.getByRole('link', { name: change.text })).toBeVisible();
+    fireEvent.click(requirementLink);
+    expect(
+      screen
+        .getAllByRole('button', { name: `Check source: ${requirement.text}` })
+        .some((button) => button.closest('details')?.open),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to notices' }));
+    expect(
+      await screen.findByRole('button', { name: /^Show overview: Poster 1:/ }),
+    ).toHaveAttribute('data-priority', 'skippable');
   });
   it('shows configuration failure without waiting for a stalled example request', async () => {
     fetchMock.mockImplementation((url) =>
