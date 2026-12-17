@@ -119,22 +119,28 @@ describe('photo request retries', () => {
     await expect(result).resolves.toMatchObject({ overview });
   });
 
-  it('stops sending requests when the user cancels during a busy wait', async () => {
-    vi.useFakeTimers();
-    const send = vi.fn().mockResolvedValueOnce(rejection());
-    vi.stubGlobal('fetch', send);
-    const controller = new AbortController();
-    const onBusy = vi.fn();
-    const assertion = expect(
-      readOverview(photo, controller.signal, onBusy),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onBusy).toHaveBeenCalledOnce();
-    controller.abort();
-    await vi.runAllTimersAsync();
-    await assertion;
-    expect(send).toHaveBeenCalledOnce();
-  });
+  it.each([
+    ['SERVER_BUSY', 503, 1],
+    ['API_SERVER_ERROR', 502, 0],
+  ])(
+    'cancels an overview while waiting to retry %s',
+    async (code, status, busyCalls) => {
+      vi.useFakeTimers();
+      const send = vi.fn().mockResolvedValueOnce(rejection(code, status));
+      vi.stubGlobal('fetch', send);
+      const controller = new AbortController();
+      const onBusy = vi.fn();
+      const assertion = expect(
+        readOverview(photo, controller.signal, onBusy),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onBusy).toHaveBeenCalledTimes(busyCalls);
+      controller.abort();
+      await vi.runAllTimersAsync();
+      await assertion;
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
 
   it('returns the busy error after the retry limit', async () => {
     vi.useFakeTimers();
@@ -148,30 +154,44 @@ describe('photo request retries', () => {
     expect(send).toHaveBeenCalledTimes(5);
   });
 
-  it('retries a malformed overview once using the same prepared photo', async () => {
-    const overview = overviewFixture();
-    const send = vi
-      .fn()
-      .mockResolvedValueOnce(rejection('MALFORMED_RESPONSE', 502))
-      .mockResolvedValueOnce(Response.json({ overview, timing_ms: 12 }));
-    vi.stubGlobal('fetch', send);
-    const onBusy = vi.fn();
-    await expect(
-      readOverview(photo, new AbortController().signal, onBusy),
-    ).resolves.toMatchObject({ overview });
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][1].body).toBe(send.mock.calls[0][1].body);
-    expect(onBusy).not.toHaveBeenCalled();
-  });
+  it.each(['MALFORMED_RESPONSE', 'API_SERVER_ERROR'])(
+    'retries %s once using the same prepared photo',
+    async (code) => {
+      vi.useFakeTimers();
+      const overview = overviewFixture();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(rejection(code, 502))
+        .mockResolvedValueOnce(Response.json({ overview, timing_ms: 12 }));
+      vi.stubGlobal('fetch', send);
+      const onBusy = vi.fn();
+      const result = readOverview(photo, new AbortController().signal, onBusy);
+      if (code === 'API_SERVER_ERROR') {
+        await vi.advanceTimersByTimeAsync(1_499);
+        expect(send).toHaveBeenCalledOnce();
+      }
+      await vi.runAllTimersAsync();
+      await expect(result).resolves.toMatchObject({ overview });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][1].body).toBe(send.mock.calls[0][1].body);
+      expect(onBusy).not.toHaveBeenCalled();
+    },
+  );
 
-  it('reports a repeated malformed overview after the single retry', async () => {
-    const send = vi.fn(async () => rejection('MALFORMED_RESPONSE', 502));
-    vi.stubGlobal('fetch', send);
-    await expect(
-      readOverview(photo, new AbortController().signal),
-    ).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE', status: 502 });
-    expect(send).toHaveBeenCalledTimes(2);
-  });
+  it.each(['MALFORMED_RESPONSE', 'API_SERVER_ERROR'])(
+    'reports repeated %s after the single retry',
+    async (code) => {
+      vi.useFakeTimers();
+      const send = vi.fn(async () => rejection(code, 502));
+      vi.stubGlobal('fetch', send);
+      const assertion = expect(
+        readOverview(photo, new AbortController().signal),
+      ).rejects.toMatchObject({ code, status: 502 });
+      await vi.runAllTimersAsync();
+      await assertion;
+      expect(send).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each([
     ['RATE_LIMIT', 429],
@@ -179,6 +199,7 @@ describe('photo request retries', () => {
     ['DAILY_BUDGET', 429],
     ['API_UNAVAILABLE', 503],
     ['API_NETWORK', 502],
+    ['OUTPUT_LIMIT', 502],
     ['SERVER_BUSY', 500],
   ])(
     'leaves %s (%s) for the caller and sends just once',

@@ -81,7 +81,7 @@ async function request<T>(
   return parsed.data;
 }
 
-function waitForCapacity(delay: number, signal: AbortSignal): Promise<void> {
+function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const timer = setTimeout(() => {
@@ -117,7 +117,7 @@ async function requestPhoto<T>(
       )
         throw error;
       if (attempt === 0) onBusy?.();
-      await waitForCapacity(delay + Math.random() * 500, signal);
+      await waitForRetry(delay + Math.random() * 500, signal);
     }
   }
   return submit();
@@ -186,16 +186,15 @@ export async function readOverview(
   body.append('include_schedule', 'true');
   const submit = () =>
     requestPhoto('/api/overview', overviewResultSchema, body, signal, onBusy);
-  const result = await submit().catch((error: unknown) => {
-    // A fresh reading can recover from malformed model output. The retry
-    // uses the same endpoint so it goes through normal validation and limits.
-    if (
-      error instanceof RequestError &&
-      error.status === 502 &&
-      error.code === 'MALFORMED_RESPONSE'
-    )
-      return submit();
-    throw error;
+  const result = await submit().catch(async (error: unknown) => {
+    if (!(error instanceof RequestError) || error.status !== 502) throw error;
+    // Retry the reading once through the same validation and usage limits.
+    if (error.code === 'API_SERVER_ERROR') {
+      await waitForRetry(1_500 + Math.random() * 500, signal);
+    } else if (error.code !== 'MALFORMED_RESPONSE') {
+      throw error;
+    }
+    return submit();
   });
   try {
     return { ...result, overview: normalizeOverview(result.overview) };
