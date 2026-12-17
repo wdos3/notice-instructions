@@ -45,6 +45,33 @@ export type PosterSceneResult = z.infer<typeof posterSceneResultSchema>;
 
 export type PosterImageSize = { width: number; height: number };
 
+export function sortPostersByPosition<T extends { bounds: PosterBounds }>(
+  posters: readonly T[],
+) {
+  const centerY = ({ bounds }: T) => (bounds.top + bounds.bottom) / 2;
+  const leftToRight = (a: T, b: T) =>
+    a.bounds.left - b.bounds.left ||
+    centerY(a) - centerY(b) ||
+    a.bounds.top - b.bounds.top ||
+    a.bounds.right - b.bounds.right;
+  const topToBottom = [...posters].sort(
+    (a, b) => centerY(a) - centerY(b) || leftToRight(a, b),
+  );
+  const rows: T[][] = [];
+  for (const poster of topToBottom) {
+    // Posters on the same row can sit at different heights. Use a fixed row anchor
+    // so an overlapping poster cannot pull two separate rows together.
+    const row = rows.find(
+      ([anchor]) =>
+        centerY(poster) <= anchor.bounds.bottom &&
+        centerY(anchor) >= poster.bounds.top,
+    );
+    if (row) row.push(poster);
+    else rows.push([poster]);
+  }
+  return rows.flatMap((row) => row.sort(leftToRight));
+}
+
 /** Reject photo-edge slivers, not ordinary clipped posters or narrow interior flyers. */
 function isEdgeFragment(bounds: PosterBounds, image: PosterImageSize) {
   const width = bounds.right - bounds.left;

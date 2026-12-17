@@ -3377,6 +3377,11 @@ mark[data-numeric-value] {
   --priority-bg: var(--skippable-bg);
   --priority-border: var(--skippable-border);
 }
+.importance-expired {
+  --priority-accent: var(--expired-accent);
+  --priority-bg: var(--expired-bg);
+  --priority-border: var(--expired-border);
+}
 .notice-classification {
   margin-block: 18px;
   padding: 16px;

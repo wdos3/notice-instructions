@@ -24,6 +24,8 @@ import { useAppearance } from './theme';
 import { useUserProfile } from './profile';
 import type { Category } from '../shared/profile';
 import { NoticeInbox } from './components/NoticeInbox';
+import type { OpenInboxNotice } from './useNoticeInbox';
+import { assessPosterGroup } from './posterPriority';
 import type { OverviewSection } from '../shared/overview';
 import { SavedInstructions } from './components/SavedInstructions';
 import {
@@ -111,7 +113,19 @@ export default function App() {
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [activeInboxId, setActiveInboxId] = useState<string | null>(null);
+  const [activeInbox, setActiveInbox] = useState<Pick<
+    OpenInboxNotice,
+    'id' | 'posterCopies'
+  > | null>(null);
+  const activeInboxId = activeInbox?.id;
+  const posterPriority =
+    activeInbox &&
+    assessPosterGroup(
+      activeInbox.posterCopies,
+      personal.profile,
+      personal.feedback,
+      new Date(),
+    );
   const [initialSection, setInitialSection] = useState<
     OverviewSection | undefined
   >();
@@ -233,7 +247,7 @@ export default function App() {
       setOriginalUrl(demo.image_url);
       setResult(nextResult);
       setComparison(null);
-      setActiveInboxId(null);
+      setActiveInbox(null);
       setInitialSection(undefined);
       setRestoredImage(null);
       setSavedInstructionId(null);
@@ -249,19 +263,14 @@ export default function App() {
     }
   };
 
-  const openInboxResult = (notice: {
-    id: string;
-    file: File;
-    result: AnalysisResult;
-    target?: OverviewSection;
-  }) => {
+  const openInboxResult = (notice: OpenInboxNotice) => {
     cancel();
     const url = URL.createObjectURL(notice.file);
     setSelection({ file: notice.file, url });
     setOriginalUrl(url);
     setResult(notice.result);
     setComparison(null);
-    setActiveInboxId(notice.id);
+    setActiveInbox({ id: notice.id, posterCopies: notice.posterCopies });
     setInitialSection(notice.target);
     setCheckedDocumentIds(inboxProgress[notice.id] ?? []);
     setSavedInstructionId(inboxSavedIds[notice.id] ?? null);
@@ -281,7 +290,7 @@ export default function App() {
     setSavedInstructionId(null);
     setRestoredImage(null);
     setCheckedDocumentIds([]);
-    setActiveInboxId(null);
+    setActiveInbox(null);
     setInitialSection(undefined);
   };
 
@@ -343,7 +352,7 @@ export default function App() {
     setSaveError(null);
     setError(null);
     setLibraryVisible(false);
-    setActiveInboxId(null);
+    setActiveInbox(null);
     setInitialSection(undefined);
   };
 
@@ -470,7 +479,7 @@ export default function App() {
               setOriginalUrl(url);
               setResult(null);
               setComparison(next);
-              setActiveInboxId(null);
+              setActiveInbox(null);
               setInitialSection(undefined);
               setError(null);
             }}
@@ -630,6 +639,7 @@ export default function App() {
                     <InstructionResult
                       result={result}
                       initialSection={initialSection}
+                      posterPriority={posterPriority ?? undefined}
                       profile={personal.profile}
                       profileError={personal.error}
                       feedbackEntries={personal.feedback}

@@ -20,6 +20,7 @@ import {
 import type { createPosterOcr } from './posterOcr';
 import {
   MAX_PHOTOS,
+  sortPostersByPosition,
   type PosterBounds,
   type PosterOutline,
 } from '../shared/posters';
@@ -103,6 +104,7 @@ export type OpenInboxNotice = {
   file: File;
   result: AnalysisResult;
   target?: OverviewSection;
+  posterCopies: readonly InboxEntry[];
 };
 const message = (error: unknown) =>
   error instanceof Error
@@ -251,7 +253,9 @@ export function useNoticeInbox({
         );
         const children: InboxEntry[] = [];
         try {
-          for (const [index, poster] of result.scene.posters.entries()) {
+          for (const [index, poster] of sortPostersByPosition(
+            result.scene.posters,
+          ).entries()) {
             const file = await cropPoster(
               entry.adjusted?.file ?? entry.file,
               poster.bounds,
@@ -584,8 +588,20 @@ export function useNoticeInbox({
     if (!entry.sourceId) return;
     if (detail.current) return;
     listScroll.current = window.scrollY;
+    const showDetails = (result: AnalysisResult) => {
+      const group = groupInboxPosters(current.current)
+        .flat()
+        .find(({ members }) => members.some(({ id }) => id === entry.id));
+      onOpen({
+        id: entry.id,
+        file: entry.file,
+        result,
+        target,
+        posterCopies: group?.members ?? [],
+      });
+    };
     if (entry.result && kind === 'instructions') {
-      onOpen({ id: entry.id, file: entry.file, result: entry.result, target });
+      showDetails(entry.result);
       return;
     }
     const controller = new AbortController();
@@ -629,8 +645,7 @@ export function useNoticeInbox({
           }
           if (controller.signal.aborted || !mounted.current) return;
           patch(entry.id, { result, feedbackKey });
-          if (activeRef.current)
-            onOpen({ id: entry.id, file: entry.file, result, target });
+          if (activeRef.current) showDetails(result);
         }
       }
     } catch (cause) {

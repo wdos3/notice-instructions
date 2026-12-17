@@ -8,17 +8,14 @@ import {
   X,
 } from 'lucide-react';
 import type { ComparisonResult, PublicConfig } from '../../shared/schema';
-import { classifyOverview } from '../../shared/overview';
 import type { ProfileStore, UserProfile } from '../../shared/profile';
-import { classifyNotice, type PriorityLevel } from '../../shared/priority';
 import {
   useNoticeInbox,
   type InboxEntry,
   type OpenInboxNotice,
 } from '../useNoticeInbox';
 import { MAX_UPLOAD_BYTES } from '../imageUpload';
-import { overviewTiming } from '../overviewDate';
-import type { PosterStatus } from '../posterStatus';
+import { assessPosterGroup } from '../posterPriority';
 import { CameraCapture } from './CameraCapture';
 import { PhotoEditor } from './PhotoEditor';
 import { NoticeOverviewCard } from './NoticeOverviewCard';
@@ -31,11 +28,6 @@ import {
 } from './NoticeBoardPhoto';
 import { PosterOverviewDialog } from './PosterOverviewDialog';
 
-const weights: Record<PriorityLevel, number> = {
-  important: 0,
-  potential: 1,
-  skippable: 2,
-};
 function entryStatus(entry: InboxEntry) {
   if (entry.result && !entry.overview) return 'Full reading ready';
   if (entry.state === 'reading') {
@@ -143,34 +135,6 @@ export function NoticeInbox({
     }
     previousPhotoCount.current = photoCount;
   }, [active, photoCount]);
-  const readings = new Map(
-    ready.map((entry) => {
-      const reading = entry.overview!;
-      const feedback = feedbackEntries.find(
-        (item) => item.key === entry.feedbackKey,
-      )?.value;
-      let decision = classifyOverview(reading.overview, profile, feedback);
-      if (entry.result) {
-        const full = classifyNotice(entry.result.analysis, profile, feedback);
-        if (full.personalized && full.rule !== 'profile-metadata-unavailable')
-          decision = full;
-        else if (
-          Object.values(full.items).some((item) =>
-            ['stated-obligation', 'stated-change'].includes(item.rule),
-          )
-        )
-          decision = { ...full, level: 'important' };
-      }
-      const needsCheck =
-        decision.needsCheck ||
-        Boolean(entry.retakeReason) ||
-        reading.overview.uncertainties.length > 0 ||
-        Boolean(reading.inferences?.some((item) => !item.date_year)) ||
-        Boolean(entry.result?.analysis.uncertainties.length);
-      const timing = overviewTiming(reading, entry.uploadedOn, now);
-      return [entry.id, { entry, decision, needsCheck, timing }] as const;
-    }),
-  );
   const grouped = posterGroups.flat();
   const groupsByFirstPoster = new Map(
     grouped.map((group) => [group.members[0].id, group] as const),
@@ -187,37 +151,21 @@ export function NoticeInbox({
       .map((poster, index) => {
         const group = groupsByFirstPoster.get(poster.id);
         const copies = group?.members ?? [poster];
-        const preferred = copies
-          .flatMap(({ id }) => readings.get(id) ?? [])
-          .sort(
-            (a, b) =>
-              weights[a.decision.level] - weights[b.decision.level] ||
-              Number(Boolean(a.entry.retakeReason)) -
-                Number(Boolean(b.entry.retakeReason)) ||
-              Number(a.needsCheck) - Number(b.needsCheck) ||
-              b.entry.overview!.overview.points.length -
-                a.entry.overview!.overview.points.length,
-          );
-        const best =
-          preferred.find(
-            (reading) => reading.timing.hasEndDate && !reading.timing.expired,
-          ) ??
-          preferred.find((reading) => reading.timing.expired) ??
-          preferred[0];
-        const entry = best?.entry ?? poster;
-        const priority = preferred[0]?.decision.level;
-        const status: PosterStatus | undefined =
-          priority && priority !== 'skippable' && best?.timing.expired
-            ? 'expired'
-            : priority;
+        const reading = assessPosterGroup(
+          copies,
+          profile,
+          feedbackEntries,
+          now,
+        );
+        const entry = reading?.entry ?? poster;
         return {
           id: poster.id,
           number: index + 1,
           title:
             entry.overview?.overview.title ?? entry.label ?? entry.file.name,
-          status,
+          status: reading?.status,
           entry,
-          reading: best,
+          reading,
           copies,
           readingsDiffer: group?.readingsDiffer ?? false,
         };
@@ -580,7 +528,8 @@ export function NoticeInbox({
               entry={selectedGroup.entry}
               status={selectedGroup.status}
               needsCheck={
-                selectedGroup.readingsDiffer || selectedGroup.reading.needsCheck
+                selectedGroup.readingsDiffer ||
+                selectedGroup.reading.decision.needsCheck
               }
               source={selectedBoard.source}
               disabled={

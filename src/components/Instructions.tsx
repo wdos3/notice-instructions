@@ -49,6 +49,7 @@ import {
 } from '../../shared/schema';
 import {
   classifyNotice,
+  priorityLabels,
   type PriorityLevel,
   type NoticePriority,
 } from '../../shared/priority';
@@ -66,6 +67,8 @@ import { createDisplayPlan } from '../../shared/displayPlan';
 import type { OverviewSection } from '../../shared/overview';
 import { safeContactLink } from '../contact';
 import { detailDateLabel, detailDateStatus } from '../overviewDate';
+import type { PosterPriority } from '../posterPriority';
+import { posterStatuses, type PosterStatus } from '../posterStatus';
 import { samePresentationText } from '../visualText';
 import { CalendarVisual, NumericText, StructuredFact } from './VisualFacts';
 
@@ -84,23 +87,21 @@ const sectionLabels: Record<FactSection, { label: string; icon: LucideIcon }> =
     contact: { label: 'Contact', icon: Mail },
   };
 
-const priorityLabels: Record<PriorityLevel, string> = {
-  important: 'Important',
-  potential: 'Potentially important',
-  skippable: 'Can be skipped',
-};
 const priorityIcons: Record<PriorityLevel, LucideIcon> = {
   important: CircleAlert,
   potential: Info,
   skippable: Check,
 };
 const priorityLevels: PriorityLevel[] = ['important', 'potential', 'skippable'];
-function ImportanceBadge({ level }: { level: PriorityLevel }) {
-  const Icon = priorityIcons[level];
+function ImportanceBadge({ level }: { level: PosterStatus }) {
+  const Icon =
+    level === 'expired' ? posterStatuses.expired.Icon : priorityIcons[level];
   return (
     <span className={`importance-badge importance-${level}`}>
       <Icon size={16} aria-hidden="true" />
-      {priorityLabels[level]}
+      {level === 'expired'
+        ? posterStatuses.expired.label
+        : priorityLabels[level]}
     </span>
   );
 }
@@ -1639,6 +1640,7 @@ function ClassificationDetails({
 export function InstructionResult({
   result,
   initialSection,
+  posterPriority,
   debugEnabled,
   originalUrl,
   checkedDocumentIds,
@@ -1653,6 +1655,7 @@ export function InstructionResult({
 }: {
   result: AnalysisResult;
   initialSection?: OverviewSection;
+  posterPriority?: PosterPriority;
   debugEnabled: boolean;
   originalUrl?: string;
   checkedDocumentIds?: string[];
@@ -1681,7 +1684,16 @@ export function InstructionResult({
   const feedback = identity.key
     ? feedbackEntries.find((entry) => entry.key === identity.key)?.value
     : undefined;
-  const assessment = classifyNotice(analysis, profile, feedback);
+  const detailedAssessment = classifyNotice(analysis, profile, feedback);
+  const assessment = posterPriority
+    ? {
+        ...detailedAssessment,
+        ...posterPriority.decision,
+        needsCheck:
+          detailedAssessment.needsCheck || posterPriority.decision.needsCheck,
+      }
+    : detailedAssessment;
+  const noticeStatus = posterPriority?.status ?? assessment.level;
   const showHighlights =
     !assessment.personalized || assessment.level !== 'skippable';
   const plan = createDisplayPlan(analysis);
@@ -1995,16 +2007,20 @@ export function InstructionResult({
               </section>
             )}
           <div
-            className={`notice-classification importance-${assessment.level}`}
+            className={`notice-classification importance-${noticeStatus}`}
             role="note"
             aria-label="Notice importance"
           >
-            <ImportanceBadge level={assessment.level} />
+            <ImportanceBadge level={noticeStatus} />
             {assessment.needsCheck && (
               <span className="uncertain-tag">Needs check</span>
             )}
             <p className="classification-reason">
-              {assessment.personalized ? assessment.explanation : compactReason}
+              {noticeStatus === 'expired'
+                ? 'The application period or event has ended.'
+                : posterPriority || assessment.personalized
+                  ? assessment.explanation
+                  : compactReason}
             </p>
             {Boolean(assessment.checks?.length) && (
               <details className="classification-checks">
@@ -2041,13 +2057,13 @@ export function InstructionResult({
         {summaryPinned && (
           <section
             ref={pinnedSummary}
-            className={`pinned-notice-summary importance-${assessment.level}`}
+            className={`pinned-notice-summary importance-${noticeStatus}`}
             aria-label="Pinned notice summary"
           >
             <p className="pinned-summary-title">
               {analysis.document.title_english}
             </p>
-            <ImportanceBadge level={assessment.level} />
+            <ImportanceBadge level={noticeStatus} />
             {assessment.needsCheck && (
               <span className="uncertain-tag">Needs check</span>
             )}

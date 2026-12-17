@@ -1,6 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePosterScene, type PosterBounds } from './posters';
+import {
+  normalizePosterScene,
+  sortPostersByPosition,
+  type PosterBounds,
+} from './posters';
 import { posterFixture } from '../tests/posterFixture';
+
+describe('poster numbering order', () => {
+  it('reads across staggered posters before a lower row in either detection order', () => {
+    const left = {
+      bounds: { left: 0.015, top: 0.39, right: 0.37, bottom: 0.77 },
+    };
+    const middle = {
+      bounds: { left: 0.38, top: 0.39, right: 0.63, bottom: 0.67 },
+    };
+    const right = {
+      bounds: { left: 0.64, top: 0.32, right: 0.98, bottom: 0.72 },
+    };
+    const below = {
+      bounds: { left: 0.05, top: 0.78, right: 0.38, bottom: 0.96 },
+    };
+    const shiftedMiddle = {
+      bounds: { ...middle.bounds, top: 0.37, bottom: 0.66 },
+    };
+
+    expect(sortPostersByPosition([below, right, left, middle])).toEqual([
+      left,
+      middle,
+      right,
+      below,
+    ]);
+    expect(sortPostersByPosition([shiftedMiddle, left, below, right])).toEqual([
+      left,
+      shiftedMiddle,
+      right,
+      below,
+    ]);
+  });
+});
 
 function scene(bounds: PosterBounds) {
   const value = posterFixture().scene;

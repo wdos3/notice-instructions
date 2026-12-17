@@ -14,6 +14,7 @@ import { installBrowserFileAPIs } from '../tests/browserFiles';
 import { overviewFixture } from '../tests/overviewFixture';
 import { posterFixture } from '../tests/posterFixture';
 import { demos } from '../shared/fixtures';
+import { classifyNotice } from '../shared/priority';
 import type { PublicConfig } from '../shared/schema';
 import { blankProfile } from '../shared/profile';
 import {
@@ -231,6 +232,50 @@ describe('notice upload and processing', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === '/api/analyze'),
     ).toHaveLength(1);
+  });
+  it('keeps the poster priority when the full reading finds different topics', async () => {
+    const profile = blankProfile();
+    profile.categories.support = 'interested';
+    profile.categories.research = 'avoid';
+    profile.categories.funding = 'avoid';
+    localStorage.setItem(
+      'visnotice-profile-v1',
+      JSON.stringify({ version: 1, profile, feedback: [] }),
+    );
+    const analysis = demos[0].analysis;
+    expect(classifyNotice(analysis, profile).level).toBe('skippable');
+    setupFetch(async () => json({ analysis, debug: null, synthetic: false }));
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      if (url !== '/api/overview') return respond(url, init);
+      const overview = overviewFixture();
+      overview.topics = [{ category: 'support', point: 0 }];
+      overview.points = overview.points.filter(
+        ({ section }) => section !== 'deadlines',
+      );
+      overview.audience!.point = 1;
+      return Promise.resolve(json({ overview, timing_ms: 150 }));
+    });
+    render(<App />);
+    await upload();
+    await openUploadedDetails();
+    expect(screen.getByRole('article')).toHaveAttribute(
+      'data-priority',
+      'potential',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    const importance = await screen.findByRole('note', {
+      name: 'Notice importance',
+    });
+    expect(
+      within(importance).getByText('Potentially important', { exact: true }),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to notices' }));
+    expect(
+      await screen.findByRole('button', { name: /^Show overview: Poster 1:/ }),
+    ).toHaveAttribute('data-priority', 'potential');
   });
   it('shows configuration failure without waiting for a stalled example request', async () => {
     fetchMock.mockImplementation((url) =>
