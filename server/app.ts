@@ -38,6 +38,7 @@ import type { AppConfig } from './config.js';
 import { AppError, providerError } from './errors.js';
 import { validateImage } from './image.js';
 import type { ValidatedImage } from './image.js';
+import { createReadingCache, type ReadingCache } from './readingCache.js';
 import {
   createAnalysisGuard,
   loadOperationsConfig,
@@ -58,6 +59,7 @@ export interface AppOptions {
   trustedProxyHops?: number;
   operations?: OperationsConfig;
   guard?: AnalysisGuard;
+  readingCache?: ReadingCache;
   telemetry?: TelemetrySink;
 }
 
@@ -91,6 +93,7 @@ export function createApp({
   trustedProxyHops = 0,
   operations = loadOperationsConfig(),
   guard = createAnalysisGuard(config, operations),
+  readingCache = createReadingCache(config, operations),
   telemetry = operations.telemetryEnabled ? writeOperationEvent : undefined,
 }: AppOptions) {
   const app = express();
@@ -433,10 +436,16 @@ export function createApp({
           400,
         );
       const image = await validateImage(request.file, config);
-      const result = await limitedWork(
-        request,
-        (signal) => posterDetector(image, signal),
-        'overview',
+      const result = await readingCache.read(
+        'posters',
+        image.bytes,
+        posterSceneResultSchema,
+        () =>
+          limitedWork(
+            request,
+            (signal) => posterDetector(image, signal),
+            'overview',
+          ),
       );
       const scene = normalizePosterScene(result.scene);
       // Cached clients validate the original response shape strictly.
@@ -459,13 +468,19 @@ export function createApp({
           400,
         );
       const image = await validateImage(request.file, config);
-      const result = await limitedWork(
-        request,
-        async (signal) => {
-          const read = await overviewReader(image, signal);
-          return { result: read.result, cost: read.cost };
-        },
+      const result = await readingCache.read(
         'overview',
+        image.bytes,
+        overviewResultSchema,
+        () =>
+          limitedWork(
+            request,
+            async (signal) => {
+              const read = await overviewReader(image, signal);
+              return { result: read.result, cost: read.cost };
+            },
+            'overview',
+          ),
       );
       const overview = normalizeOverview(result.overview);
       // Cached clients validate the original response shape strictly.

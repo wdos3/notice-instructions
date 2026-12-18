@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   overviewPoints,
+  primaryOverviewCategory,
   readableOverviewPoints,
   type OverviewSection,
 } from '../../shared/overview';
@@ -177,7 +178,7 @@ export function NoticeOverviewCard({
   ).filter(
     ({ point }) => point.section !== 'eligibility' && status !== 'skippable',
   );
-  const category = overview.topics[0]?.category;
+  const category = primaryOverviewCategory(overview);
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
   const { Icon: StatusIcon, label: statusLabel } = posterStatuses[status];
   return (

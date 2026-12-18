@@ -138,15 +138,13 @@ export function ProfileSettings({
       <details className="profile-help">
         <summary>How your choices affect ranking</summary>
         <p>
-          Not set stays neutral. Interested marks a possible match. Current
-          priority marks a relevant topic Important. Eligibility is checked
-          separately.
+          The category shown on each overview uses your setting for that
+          category. Current priority makes it Important, Interested makes it
+          Potentially important, and Usually irrelevant makes it Can be skipped.
         </p>
         <p>
-          Usually irrelevant can become Can be skipped when all identified
-          topics are excluded and their coverage is clear. Reading warnings
-          remain visible. Optional future steps do not imply you already joined;
-          existing duties still require a check.
+          Not set leaves room for your more specific preferences. Reading
+          warnings and expiry are shown separately.
         </p>
       </details>
       {error && (

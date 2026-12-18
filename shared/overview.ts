@@ -413,6 +413,10 @@ export function overviewPoints(
   return primary ? [primary] : [];
 }
 
+export function primaryOverviewCategory(overview: Overview) {
+  return overview.topics[0]?.category;
+}
+
 /** A first pass is deliberately conservative: absence in a short overview is not evidence of absence. */
 export function classifyOverview(
   overview: Overview,
@@ -423,7 +427,8 @@ export function classifyOverview(
     overview.status !== 'readable' ||
     overview.coverage !== 'clear' ||
     overview.uncertainties.length > 0;
-  const topicSet = new Set(overview.topics.map((topic) => topic.category));
+  const category = primaryOverviewCategory(overview);
+  const topicSet = new Set(category ? [category] : []);
   const label = (category: string) =>
     categories.find((item) => item.id === category)!.label;
   const sourcePurpose =
@@ -454,6 +459,31 @@ export function classifyOverview(
     rule,
     needsCheck,
   });
+  const preference = category && profile.categories[category];
+  if (category && preference && preference !== 'unset') {
+    const level = {
+      priority: 'important',
+      interested: 'potential',
+      avoid: 'skippable',
+    } as const;
+    const explanation = {
+      priority: 'You marked this category as a current priority.',
+      interested: 'You marked this category as interesting.',
+      avoid: 'You marked this category as usually irrelevant.',
+    };
+    return decision(
+      level[preference],
+      `${label(category)}. ${explanation[preference]}`,
+      'overview-category-preference',
+      uncertain ||
+        conditionalFollowup ||
+        (preference === 'avoid' && obligation) ||
+        feedback === 'unsure' ||
+        profile.unresolved.length > 0 ||
+        !overview.audience ||
+        overview.audience.other_conditions,
+    );
+  }
   if (feedback === 'more')
     return decision(
       'important',

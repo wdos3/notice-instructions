@@ -28,6 +28,7 @@ For photo analysis, copy [`.env.example`](.env.example) to `.env` and set `OPENA
 ## Data and privacy
 
 - Live analysis sends prepared images to OpenAI. API requests use `store: false`. Provider retention follows the account's [API data controls](https://developers.openai.com/api/docs/guides/your-data).
+- When shared storage is configured, UniVis reuses poster boxes and overview readings for identical prepared images for up to seven days. The shared cache stores coordinates and extracted readings. It does not store photos or profiles.
 - The browser groups likely copies using local OCR and source text. OCR text stays in the browser. Different photos are read independently.
 - Current uploads are kept for the session. Explicitly saved notices and their images stay in IndexedDB. Preferences stay in local storage. Backup exports include the saved notice data and images.
 - **Interpret text** sends the profile note to OpenAI when explicitly requested. Image requests do not include the user's preferences.

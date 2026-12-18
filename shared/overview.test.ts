@@ -328,32 +328,33 @@ describe('first-pass personal ranking', () => {
     'unresolved-profile',
     'partial-avoidance',
     'funding-goal',
-  ])('does not hide %s as safe to skip', (condition) => {
-    const input = overviewFixture();
-    const profile = blankProfile();
-    profile.categories.research = 'avoid';
-    if (condition === 'limited') input.coverage = 'limited';
-    if (condition === 'uncertain')
-      input.uncertainties = ['Eligibility is blurry'];
-    if (condition === 'conditional') input.follow_up = 'present';
-    if (condition === 'unknown-followup') input.follow_up = 'unknown';
-    if (condition === 'unresolved-profile')
-      profile.unresolved = ['Only in Seoul'];
-    if (condition === 'partial-avoidance')
-      input.topics.push({ category: 'funding', point: 0 });
-    if (condition === 'funding-goal')
-      profile.goals.push({
-        label: 'Paid work',
-        category: 'careers',
-        keywords: [],
-        preference: 'priority',
-        requires_funding: true,
-      });
-    expect(classifyOverview(input, profile).level).toBe(
-      condition === 'uncertain' ? 'skippable' : 'potential',
-    );
-  });
-  it('requires complete explicit avoidance; Less relevant preserves a justified green', () => {
+  ])(
+    'keeps the displayed category preference when the reading has %s',
+    (condition) => {
+      const input = overviewFixture();
+      const profile = blankProfile();
+      profile.categories.research = 'avoid';
+      if (condition === 'limited') input.coverage = 'limited';
+      if (condition === 'uncertain')
+        input.uncertainties = ['Eligibility is blurry'];
+      if (condition === 'conditional') input.follow_up = 'present';
+      if (condition === 'unknown-followup') input.follow_up = 'unknown';
+      if (condition === 'unresolved-profile')
+        profile.unresolved = ['Only in Seoul'];
+      if (condition === 'partial-avoidance')
+        input.topics.push({ category: 'funding', point: 0 });
+      if (condition === 'funding-goal')
+        profile.goals.push({
+          label: 'Paid work',
+          category: 'careers',
+          keywords: [],
+          preference: 'priority',
+          requires_funding: true,
+        });
+      expect(classifyOverview(input, profile).level).toBe('skippable');
+    },
+  );
+  it('keeps a configured category preference when per-notice feedback is given', () => {
     const profile = blankProfile();
     profile.categories.research = 'avoid';
     expect(classifyOverview(overviewFixture(), profile).level).toBe(
@@ -367,14 +368,17 @@ describe('first-pass personal ranking', () => {
     ).toBe('potential');
     expect(
       classifyOverview(overviewFixture(), profile, 'unsure'),
-    ).toMatchObject({ level: 'potential', needsCheck: true });
+    ).toMatchObject({ level: 'skippable', needsCheck: true });
   });
-  it('keeps obligations important and does not let avoidance or negative feedback hide them', () => {
+  it('retains a check for obligations in a category marked usually irrelevant', () => {
     const input = overviewFixture();
     input.purpose = 'obligation';
     const profile = blankProfile();
     profile.categories.research = 'avoid';
-    expect(classifyOverview(input, profile, 'less').level).toBe('important');
+    expect(classifyOverview(input, profile, 'less')).toMatchObject({
+      level: 'skippable',
+      needsCheck: true,
+    });
   });
   it('separates optional steps, existing duties and legacy ambiguous readings', () => {
     const input = overviewFixture();
@@ -387,9 +391,15 @@ describe('first-pass personal ranking', () => {
       needsCheck: true,
     });
     input.follow_up = 'existing_duty';
-    expect(classifyOverview(input, profile).level).toBe('potential');
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'skippable',
+      needsCheck: true,
+    });
     input.follow_up = 'present';
-    expect(classifyOverview(input, profile).level).toBe('potential');
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'skippable',
+      needsCheck: true,
+    });
     profile.categories.research = 'priority';
     input.audience = null;
     expect(classifyOverview(input, profile)).toMatchObject({
@@ -397,6 +407,22 @@ describe('first-pass personal ranking', () => {
       needsCheck: true,
     });
   });
+  it.each([
+    ['avoid', 'skippable'],
+    ['interested', 'potential'],
+    ['priority', 'important'],
+    ['unset', 'potential'],
+  ] as const)(
+    'uses %s for the displayed topic even when a secondary topic is a priority',
+    (preference, level) => {
+      const input = overviewFixture('event');
+      input.topics.push({ category: 'academic', point: 0 });
+      const profile = blankProfile();
+      profile.categories.events = preference;
+      profile.categories.academic = 'priority';
+      expect(classifyOverview(input, profile).level).toBe(level);
+    },
+  );
   it('does not mistake room-use guidance for a universal duty, while retaining actual lab duties', () => {
     const input = overviewFixture();
     input.purpose = 'obligation';

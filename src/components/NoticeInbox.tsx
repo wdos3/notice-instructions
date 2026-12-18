@@ -612,8 +612,8 @@ export function NoticeInbox({
           </details>
         )}
       <p className="privacy-note">
-        Photos are sent for reading. Save full instructions to keep a copy on
-        this device.
+        Photos are sent for reading. UniVis can reuse overview readings for up
+        to seven days. Save full instructions to keep a copy on this device.
       </p>
       {camera && (
         <CameraCapture

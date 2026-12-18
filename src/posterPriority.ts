@@ -44,6 +44,11 @@ export function assessPosterGroup(
                 detailed?.needsCheck,
               ),
           },
+          qualityNeedsCheck: Boolean(
+            entry.retakeReason ||
+            reading.overview.uncertainties.length ||
+            reading.overview.coverage !== 'clear',
+          ),
           pointCount: reading.overview.points.length,
         },
       ];
@@ -53,20 +58,16 @@ export function assessPosterGroup(
         priorityOrder[a.decision.level] - priorityOrder[b.decision.level] ||
         Number(Boolean(a.entry.retakeReason)) -
           Number(Boolean(b.entry.retakeReason)) ||
-        Number(a.decision.needsCheck) - Number(b.decision.needsCheck) ||
+        Number(a.qualityNeedsCheck) - Number(b.qualityNeedsCheck) ||
         b.pointCount - a.pointCount,
     );
 
-  const highest = readings[0];
-  if (!highest) return undefined;
+  if (!readings.length) return undefined;
   const primary =
     readings.find(({ timing }) => timing.hasEndDate && !timing.expired) ??
     readings.find(({ timing }) => timing.expired) ??
-    highest;
-  const decision = {
-    ...highest.decision,
-    needsCheck: highest.decision.needsCheck || primary.decision.needsCheck,
-  };
+    readings[0];
+  const { decision } = primary;
   const status: PosterStatus =
     decision.level !== 'skippable' && primary.timing.expired
       ? 'expired'

@@ -756,7 +756,7 @@ describe('multiple-notice inbox', () => {
     await waitFor(() => expect(p.onOpen).toHaveBeenCalledTimes(2));
     expect(analyzeImage).toHaveBeenCalledTimes(1);
   });
-  it('keeps uncertainty visible and unskippable even when every topic is avoided', async () => {
+  it('keeps a source warning visible when the category is marked usually irrelevant', async () => {
     const p = props();
     p.profile.categories.research = 'avoid';
     const overview = overviewFixture();
@@ -766,17 +766,16 @@ describe('multiple-notice inbox', () => {
     ];
     overview.coverage = 'limited';
     vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 10 });
-    const view = render(<NoticeInbox {...p} />);
+    render(<NoticeInbox {...p} />);
     await add(['research.png']);
     fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
     await screen.findByText('1 of 1 overviews ready');
     openPoster();
     await screen.findByText('Needs checking', { selector: 'span' });
-    expect(
-      view.container.querySelector(
-        'article[data-priority="skippable"], .inbox-poster-region[data-priority="skippable"]',
-      ),
-    ).toBeNull();
+    expect(screen.getByRole('article')).toHaveAttribute(
+      'data-priority',
+      'skippable',
+    );
     fireEvent.click(screen.getByText('Source & checks (1)'));
     expect(screen.getByText('The venue is unreadable')).toBeVisible();
     expect(

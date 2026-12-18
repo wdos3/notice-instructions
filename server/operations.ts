@@ -87,6 +87,28 @@ export interface AnalysisGuard {
   ): Promise<AnalysisLease>;
 }
 
+export async function redisCommand(
+  url: string,
+  token: string,
+  command: Array<string | number>,
+  send = fetch,
+): Promise<unknown> {
+  const response = await send(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Redis request failed.');
+  const data: unknown = await response.json();
+  if (!data || typeof data !== 'object' || !('result' in data))
+    throw new Error('Redis returned an invalid response.');
+  return data.result;
+}
+
 function denied(code: number): never {
   const errors: Record<number, [string, string, number]> = {
     1: [
@@ -160,26 +182,15 @@ export function createAnalysisGuard(
     args: Array<string | number>,
   ): Promise<number> {
     try {
-      const response = await send(config.redisUrl!, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.redisToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(['EVAL', script, keys.length, ...keys, ...args]),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) return denied(4);
-      const data: unknown = await response.json();
-      if (
-        !data ||
-        typeof data !== 'object' ||
-        !('result' in data) ||
-        typeof data.result !== 'number' ||
-        !Number.isInteger(data.result)
-      )
+      const result = await redisCommand(
+        config.redisUrl!,
+        config.redisToken!,
+        ['EVAL', script, keys.length, ...keys, ...args],
+        send,
+      );
+      if (typeof result !== 'number' || !Number.isInteger(result))
         return denied(4);
-      return data.result;
+      return result;
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError(
