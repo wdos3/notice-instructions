@@ -170,6 +170,36 @@ export type OverviewResult = z.infer<typeof overviewResultSchema>;
 function pointIssue(point: Overview['points'][number]): string | null {
   const issue = quotationIssue(point);
   if (issue) return issue;
+  // An exclusion quoted with a time limit can wrongly disqualify the entire group
+  // if the translation leaves out that limit.
+  if (
+    point.section === 'eligibility' &&
+    /제외|(?:신청|지원|접수)\s*(?:불가|할 수 없)/u.test(point.source_quote) &&
+    /\b(?:exclud\w*|ineligible|not eligible|cannot apply|can't apply|may not apply)\b/iu.test(
+      point.text,
+    )
+  ) {
+    const years = /최근\s*(\d+)\s*년\s*이내/u.exec(point.source_quote)?.[1];
+    const numberWords = [
+      'zero',
+      'one',
+      'two',
+      'three',
+      'four',
+      'five',
+      'six',
+      'seven',
+      'eight',
+      'nine',
+      'ten',
+    ];
+    if (years) {
+      const word = numberWords[Number(years)];
+      const count = word ? `(?:${years}|${word})` : years;
+      if (!new RegExp(`\\b${count}[- ]+years?\\b`, 'iu').test(point.text))
+        return 'A time limit in the source is missing from the translated exclusion. Check the original eligibility conditions.';
+    }
+  }
   if (
     /휴학생.*(?:참여|참가).*가능/u.test(point.source_quote) &&
     !/\bleave\b/i.test(point.text) &&

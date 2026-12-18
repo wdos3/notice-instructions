@@ -3,6 +3,7 @@ import {
   normalizeOverview,
   classifyOverview,
   overviewPoints,
+  readableOverviewPoints,
 } from './overview';
 import { blankProfile } from './profile';
 import { overviewFixture } from '../tests/overviewFixture';
@@ -128,6 +129,27 @@ describe('compact overview contracts', () => {
     expect(result.audience).toBeNull();
     expect(result.uncertainties.join(' ')).toContain('withheld');
     expect(normalizeOverview(result)).toEqual(result);
+  });
+  it('withholds an eligibility exclusion that drops a printed lookback period', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Previous participants are excluded.',
+      source_quote: '최근 3년 이내 참여자는 신청 불가',
+    };
+    const incomplete = normalizeOverview(input);
+    expect(
+      readableOverviewPoints(incomplete).some(({ index }) => index === 2),
+    ).toBe(false);
+    expect(incomplete.uncertainties.join(' ')).toContain('A time limit');
+
+    input.points[2].text =
+      'Participants from the last three years are excluded.';
+    const complete = normalizeOverview(input);
+    expect(readableOverviewPoints(complete)).toContainEqual({
+      ...input.points[2],
+      index: 2,
+    });
   });
   it('preserves quoted Korean content without inventing dates and is idempotent', () => {
     const input = overviewFixture();

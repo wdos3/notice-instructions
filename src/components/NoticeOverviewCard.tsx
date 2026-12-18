@@ -116,6 +116,11 @@ export function NoticeOverviewCard({
   const restrictions = candidates.filter((point) =>
     isRestriction(point, overview.audience),
   );
+  const needsEligibilityCheck = overview.points.some(
+    (point, index) =>
+      isRestriction({ ...point, index }, overview.audience) &&
+      !restrictions.some((restriction) => restriction.index === index),
+  );
   const facts = [
     ...timing.schedule.map(({ item, date, pastDateLabel }) => ({
       kind: 'date',
@@ -146,6 +151,18 @@ export function NoticeOverviewCard({
       date: null,
       pastDateLabel: null,
     })),
+    ...(needsEligibilityCheck
+      ? [
+          {
+            kind: 'restriction',
+            text: 'Check the original poster for complete eligibility conditions.',
+            time: undefined,
+            target: 'eligibility' as const,
+            date: null,
+            pastDateLabel: null,
+          },
+        ]
+      : []),
   ].filter(({ kind }) => status !== 'skippable' || kind === 'restriction');
   const showSummary =
     summary &&
