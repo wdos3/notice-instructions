@@ -14,27 +14,12 @@ import {
 import {
   overviewPoints,
   readableOverviewPoints,
-  type Overview,
   type OverviewSection,
 } from '../../shared/overview';
 import { supplementalOverviewPoints } from '../../shared/noticeGroups';
 import type { InboxEntry } from '../useNoticeInbox';
 import type { overviewTiming } from '../overviewDate';
 import { posterStatuses, type PosterStatus } from '../posterStatus';
-
-function isRestriction(
-  point: { section: OverviewSection; index: number },
-  audience: Overview['audience'],
-) {
-  return (
-    point.section === 'eligibility' &&
-    !(
-      audience?.point === point.index &&
-      audience.restriction === 'open_to_everyone' &&
-      !audience.other_conditions
-    )
-  );
-}
 
 export function NoticeOverviewCard({
   entry,
@@ -113,14 +98,16 @@ export function NoticeOverviewCard({
         time: undefined,
         target: point.section,
       }));
-  const restrictions = candidates.filter((point) =>
-    isRestriction(point, overview.audience),
-  );
-  const needsEligibilityCheck = overview.points.some(
-    (point, index) =>
-      isRestriction({ ...point, index }, overview.audience) &&
-      !restrictions.some((restriction) => restriction.index === index),
-  );
+  const eligibility = overview.eligibility_summary;
+  const eligibilityText = [
+    eligibility?.age && `Age ${eligibility.age.text}`,
+    eligibility?.citizenship?.text,
+    eligibility?.foreigners &&
+      `Foreigners: ${eligibility.foreigners.allowed ? 'Yes' : 'No'}`,
+    eligibility?.education_employment?.text,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const facts = [
     ...timing.schedule.map(({ item, date, pastDateLabel }) => ({
       kind: 'date',
@@ -143,19 +130,11 @@ export function NoticeOverviewCard({
         },
       ];
     }),
-    ...restrictions.map(({ text }) => ({
-      kind: 'restriction',
-      text,
-      time: undefined,
-      target: 'eligibility' as const,
-      date: null,
-      pastDateLabel: null,
-    })),
-    ...(needsEligibilityCheck
+    ...(eligibilityText
       ? [
           {
             kind: 'restriction',
-            text: 'Check the original poster for complete eligibility conditions.',
+            text: eligibilityText,
             time: undefined,
             target: 'eligibility' as const,
             date: null,
@@ -176,9 +155,15 @@ export function NoticeOverviewCard({
       ...(readingsDiffer
         ? ['Readings of the copies differ. Check the original photo.']
         : []),
-      ...overview.uncertainties,
-      ...(entry.result?.analysis.uncertainties.map((item) => item.reason) ??
-        []),
+      ...overview.uncertainties.filter(
+        (issue) => !/\beligibility\b/iu.test(issue),
+      ),
+      ...(entry.result?.analysis.uncertainties
+        .filter(
+          ({ field, reason }) =>
+            !/\beligibility\b/iu.test(`${field} ${reason}`),
+        )
+        .map(({ reason }) => reason) ?? []),
     ]),
   ];
   const inferences = entry.overview!.inferences ?? [];
@@ -189,10 +174,8 @@ export function NoticeOverviewCard({
     entry,
     relatedEntries,
     (item) => item.overview!.overview,
-  ).filter(({ item, point }) =>
-    point.section === 'eligibility'
-      ? isRestriction(point, item.overview!.overview.audience)
-      : status !== 'skippable',
+  ).filter(
+    ({ point }) => point.section !== 'eligibility' && status !== 'skippable',
   );
   const category = overview.topics[0]?.category;
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
@@ -307,11 +290,7 @@ export function NoticeOverviewCard({
                 disabled={disabled}
                 onClick={() => onOpen(point.section, item)}
               >
-                {point.section === 'eligibility' ? (
-                  <Users size={16} aria-hidden="true" />
-                ) : (
-                  <Info size={16} aria-hidden="true" />
-                )}
+                <Info size={16} aria-hidden="true" />
                 <span>{point.text}</span>
               </button>
             </li>
@@ -358,11 +337,6 @@ export function NoticeOverviewCard({
             {issue}
           </p>
         ))}
-        {overview.audience || restrictions.length > 0 ? (
-          <p>Eligibility: check the stated conditions.</p>
-        ) : (
-          <p>Eligibility was not established in this overview.</p>
-        )}
         {inferences.map((item, index) => (
           <p className="inbox-check" key={index}>
             Inferred reading: {item.text}
@@ -409,14 +383,16 @@ export function NoticeOverviewCard({
             />
           </details>
         )}
-        {overview.points.map((point, index) => (
-          <blockquote key={index}>
-            {point.text}
-            <small lang={overview.language ?? undefined}>
-              {point.source_quote}
-            </small>
-          </blockquote>
-        ))}
+        {overview.points
+          .filter(({ section }) => section !== 'eligibility')
+          .map((point, index) => (
+            <blockquote key={index}>
+              {point.text}
+              <small lang={overview.language ?? undefined}>
+                {point.source_quote}
+              </small>
+            </blockquote>
+          ))}
         {timing.schedule
           .filter(
             ({ item }) =>

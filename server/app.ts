@@ -469,7 +469,11 @@ export function createApp({
       );
       const overview = normalizeOverview(result.overview);
       // Cached clients validate the original response shape strictly.
-      if (request.body?.include_schedule !== 'true') delete overview.schedule;
+      const includeEligibility =
+        request.body?.overview_format === 'schedule_and_eligibility';
+      if (!includeEligibility && request.body?.include_schedule !== 'true')
+        delete overview.schedule;
+      if (!includeEligibility) delete overview.eligibility_summary;
       response.json(overviewResultSchema.parse({ ...result, overview }));
     }),
   );

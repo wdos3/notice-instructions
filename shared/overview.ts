@@ -32,6 +32,21 @@ export const compactOverviewFactSchema = z.strictObject({
 });
 const compactOverviewFactsSchema = z.array(compactOverviewFactSchema).max(3);
 const compactFactOrder = { date: 0, time: 1, location: 2 };
+const eligibilityValueSchema = z.strictObject({
+  text: z.string().trim().min(1).max(80),
+  point: z.number().int().min(0).max(5),
+});
+const eligibilitySummarySchema = z.strictObject({
+  age: eligibilityValueSchema.nullable(),
+  citizenship: eligibilityValueSchema.nullable(),
+  foreigners: z
+    .strictObject({
+      allowed: z.boolean(),
+      point: z.number().int().min(0).max(5),
+    })
+    .nullable(),
+  education_employment: eligibilityValueSchema.nullable(),
+});
 const maxScheduleItems = 12;
 const overviewScheduleSchema = z
   .array(
@@ -128,6 +143,7 @@ export const overviewSchema = z.strictObject({
   uncertainties: z.array(z.string().trim().min(1).max(240)).max(12),
   compact_facts: compactOverviewFactsSchema.optional(),
   schedule: overviewScheduleSchema.optional(),
+  eligibility_summary: eligibilitySummarySchema.nullable().optional(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 const inferredDateYearSchema = z.strictObject({
@@ -145,6 +161,7 @@ export const overviewReadingSchema = overviewSchema.extend({
   grouping_identity: groupingIdentitySchema.nullable(),
   compact_facts: compactOverviewFactsSchema,
   schedule: overviewScheduleSchema,
+  eligibility_summary: eligibilitySummarySchema.nullable(),
   inferences: z
     .array(
       inferredReadingSchema.extend({
@@ -223,6 +240,7 @@ export function normalizeOverview(input: unknown): Overview {
       topics.findIndex((other) => other.category === topic.category) === index,
   );
   const metadataIssues: string[] = [];
+  const rejectedEligibility = new Set<number>();
   for (const [index, point] of value.points.entries()) {
     if (
       point.section === 'eligibility' &&
@@ -235,6 +253,7 @@ export function normalizeOverview(input: unknown): Overview {
       point.text =
         'The stated eligibility includes exclusions. Check the full conditions before applying.';
       if (value.audience?.point === index) value.audience = null;
+      rejectedEligibility.add(index);
       metadataIssues.push(
         'An eligibility quotation contains an exclusion missing from its English reading. The unverified eligibility claim was withheld.',
       );
@@ -268,6 +287,22 @@ export function normalizeOverview(input: unknown): Overview {
     const issue = pointIssue(point);
     return issue ? [`${point.section}: ${issue}`] : [];
   });
+  if (value.eligibility_summary) {
+    for (const key of Object.keys(eligibilitySummarySchema.shape) as Array<
+      keyof typeof eligibilitySummarySchema.shape
+    >) {
+      const field = value.eligibility_summary[key];
+      if (!field) continue;
+      const point = value.points[field.point];
+      if (
+        !point ||
+        point.section !== 'eligibility' ||
+        rejectedEligibility.has(field.point) ||
+        pointIssue(point)
+      )
+        value.eligibility_summary[key] = null;
+    }
+  }
   if (value.compact_facts) {
     const kinds = new Set<string>();
     const date = value.compact_facts.find((fact) => fact.kind === 'date');

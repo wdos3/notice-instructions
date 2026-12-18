@@ -35,6 +35,7 @@ const response = () => ({
     grouping_identity: null as Overview['grouping_identity'],
     compact_facts: [],
     schedule: [],
+    eligibility_summary: null,
     inferences: [],
     retake_reason: null,
   },
@@ -95,6 +96,7 @@ describe('small independent overview reader', () => {
             grouping_identity: null,
             compact_facts: [],
             schedule: [],
+            eligibility_summary: null,
             inferences: [
               {
                 text: `Likely year: ${year}`,
@@ -267,10 +269,22 @@ describe('small independent overview reader', () => {
       compact_facts: [],
       grouping_identity: null,
       schedule: [],
+      eligibility_summary: null,
     });
   });
-  it('returns the schedule to clients that can read it', async () => {
+  it('returns display fields only to clients that can read them', async () => {
     const overview = overviewFixture();
+    overview.points[2] = {
+      section: 'eligibility',
+      text: 'Applicants must be at least 18.',
+      source_quote: '만 18세 이상 지원 가능',
+    };
+    overview.eligibility_summary = {
+      age: { text: '18+', point: 2 },
+      citizenship: null,
+      foreigners: null,
+      education_employment: null,
+    };
     overview.schedule = [
       {
         kind: 'event',
@@ -296,15 +310,28 @@ describe('small independent overview reader', () => {
     const source = await image();
     const current = await request(app)
       .post('/api/overview')
-      .field('include_schedule', 'true')
+      .field('overview_format', 'schedule_and_eligibility')
       .attach('image', source.bytes, 'trip.jpg')
       .expect(200);
     expect(current.body.overview.schedule).toEqual(overview.schedule);
+    expect(current.body.overview.eligibility_summary).toEqual(
+      overview.eligibility_summary,
+    );
+    const scheduleOnly = await request(app)
+      .post('/api/overview')
+      .field('include_schedule', 'true')
+      .attach('image', source.bytes, 'trip.jpg')
+      .expect(200);
+    expect(scheduleOnly.body.overview.schedule).toEqual(overview.schedule);
+    expect(scheduleOnly.body.overview).not.toHaveProperty(
+      'eligibility_summary',
+    );
     const cached = await request(app)
       .post('/api/overview')
       .attach('image', source.bytes, 'trip.jpg')
       .expect(200);
     expect(cached.body.overview).not.toHaveProperty('schedule');
+    expect(cached.body.overview).not.toHaveProperty('eligibility_summary');
   });
   it.each(['malformed', 'incomplete', 'unsupported', 'unreadable'])(
     'rejects %s responses without full-analysis fallback',

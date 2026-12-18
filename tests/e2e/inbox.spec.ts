@@ -580,13 +580,20 @@ test('expired posters share one appearance and skipped posters stay skipped at t
     if (priority === 'skippable') {
       overview.points[2] = {
         section: 'eligibility',
-        text: 'Only film-club members can register.',
-        source_quote: 'Only film-club members can register.',
+        text: 'Foreign applicants aged 18 or older may register with a film-club membership.',
+        source_quote:
+          'Foreign applicants aged 18 or older may register with a film-club membership.',
       };
       overview.audience = null;
+      overview.eligibility_summary = {
+        age: { text: '18+', point: 2 },
+        citizenship: null,
+        foreigners: { allowed: true, point: 2 },
+        education_employment: null,
+      };
     }
     if (title === notices[3].title) {
-      expect(form.get('include_schedule')).toBe('true');
+      expect(form.get('overview_format')).toBe('schedule_and_eligibility');
       overview.schedule = [
         {
           kind: 'application',
@@ -674,9 +681,10 @@ test('expired posters share one appearance and skipped posters stay skipped at t
       );
       await expect(
         article.getByRole('button', {
-          name: 'Only film-club members can register.',
+          name: 'Age 18+ · Foreigners: Yes',
         }),
       ).toBeVisible();
+      await expect(article.getByText(/film-club membership/)).toHaveCount(0);
     }
     if (index === 1)
       await expect(

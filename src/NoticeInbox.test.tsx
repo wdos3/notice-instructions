@@ -241,8 +241,9 @@ describe('multiple-notice inbox', () => {
     };
     overview.points[2] = {
       section: 'eligibility',
-      text: 'Applicants must be enrolled undergraduate students.',
-      source_quote: '재학 중인 학부생만 지원 가능',
+      text: 'Applicants must be at least 18, be Korean citizens and be enrolled undergraduates. Foreigners cannot apply.',
+      source_quote:
+        '만 18세 이상 대한민국 국적 학부 재학생. 외국인은 신청 불가.',
     };
     overview.audience = {
       levels: ['undergraduate'],
@@ -267,6 +268,12 @@ describe('multiple-notice inbox', () => {
       { kind: 'time', text: '18:00', point: 1 },
       { kind: 'location', text: 'Student hall', point: 4 },
     ];
+    overview.eligibility_summary = {
+      age: { text: '18+', point: 2 },
+      citizenship: { text: 'Korean citizens only', point: 2 },
+      foreigners: { allowed: false, point: 2 },
+      education_employment: { text: 'Current undergraduates', point: 2 },
+    };
     vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 1 });
     const p = props();
     p.profile.categories.research = 'priority';
@@ -299,11 +306,11 @@ describe('multiple-notice inbox', () => {
     }
     expect(within(facts).queryByRole('button', { name: '18:00' })).toBeNull();
     expect(
-      within(facts).getByRole('button', { name: overview.points[2].text }),
+      within(facts).getByRole('button', {
+        name: 'Age 18+ · Korean citizens only · Foreigners: No · Current undergraduates',
+      }),
     ).toBeVisible();
-    expect(
-      within(facts).getByRole('button', { name: overview.points[5].text }),
-    ).toBeVisible();
+    expect(within(card).queryByText(overview.points[5].text)).toBeNull();
     expect(analyzeImage).not.toHaveBeenCalled();
     const source = within(card).getByRole('button', {
       name: 'Source & checks',
@@ -312,8 +319,11 @@ describe('multiple-notice inbox', () => {
     fireEvent.click(source);
     expect(source).toHaveAttribute('aria-expanded', 'true');
     expect(
-      within(card).getByText('Eligibility: check the stated conditions.'),
-    ).toBeVisible();
+      within(card).queryByText(
+        /check the stated conditions|check the original poster for complete eligibility conditions/i,
+      ),
+    ).toBeNull();
+    expect(within(card).queryByText(overview.points[5].text)).toBeNull();
     expect(within(card).getByText('신청 9월 20일 18:00까지')).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
     fireEvent.click(date);
@@ -750,7 +760,10 @@ describe('multiple-notice inbox', () => {
     const p = props();
     p.profile.categories.research = 'avoid';
     const overview = overviewFixture();
-    overview.uncertainties = ['The last eligibility line is unreadable'];
+    overview.uncertainties = [
+      'The last eligibility line is unreadable',
+      'The venue is unreadable',
+    ];
     overview.coverage = 'limited';
     vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 10 });
     const view = render(<NoticeInbox {...p} />);
@@ -765,9 +778,10 @@ describe('multiple-notice inbox', () => {
       ),
     ).toBeNull();
     fireEvent.click(screen.getByText('Source & checks (1)'));
+    expect(screen.getByText('The venue is unreadable')).toBeVisible();
     expect(
-      screen.getByText('The last eligibility line is unreadable'),
-    ).toBeVisible();
+      screen.queryByText('The last eligibility line is unreadable'),
+    ).toBeNull();
   });
   it('cancels outstanding work, ignores late responses and releases image URLs on removal', async () => {
     let settle!: (value: OverviewResult) => void;

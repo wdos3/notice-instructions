@@ -9,6 +9,31 @@ import { blankProfile } from './profile';
 import { overviewFixture } from '../tests/overviewFixture';
 
 describe('compact overview contracts', () => {
+  it('keeps only compact eligibility values linked to readable eligibility evidence', () => {
+    const overview = overviewFixture();
+    overview.points[2] = {
+      section: 'eligibility',
+      text: 'Applicants must be at least 18.',
+      source_quote: '만 18세 이상 지원 가능',
+    };
+    overview.points.push({
+      section: 'eligibility',
+      text: 'Foreigners may apply.',
+      source_quote: '외국인 ... 신청 가능',
+    });
+    overview.eligibility_summary = {
+      age: { text: '18+', point: 2 },
+      citizenship: { text: 'Korean nationals', point: 0 },
+      foreigners: { allowed: true, point: 4 },
+      education_employment: { text: 'Current students', point: 5 },
+    };
+    expect(normalizeOverview(overview).eligibility_summary).toEqual({
+      age: overview.eligibility_summary.age,
+      citizenship: null,
+      foreigners: null,
+      education_employment: null,
+    });
+  });
   it('keeps distinct schedule options and withholds unquoted years', () => {
     const input = overviewFixture();
     const first = {
