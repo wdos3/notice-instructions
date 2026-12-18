@@ -261,7 +261,13 @@ export function normalizeOverview(input: unknown): Overview {
   for (const [index, point] of value.points.entries()) {
     if (
       point.section === 'eligibility' &&
-      /제외/u.test(point.source_quote) &&
+      // Time removed from a calculation does not exclude an applicant.
+      /제외/u.test(
+        point.source_quote.replace(
+          /(?:학기|기간|일수)\s*(?:을|를)\s*제외(?:한|하고)/gu,
+          '',
+        ),
+      ) &&
       !pointIssue(point) &&
       !/\b(?:exclud\w*|exclus\w*|except\w*|ineligible|not|cannot|can't|unless)\b/i.test(
         point.text,
@@ -466,7 +472,6 @@ export function classifyOverview(
   const audiencePoint = audience && overview.points[audience.point];
   const hasStudyRestriction =
     overview.status === 'readable' &&
-    overview.coverage === 'clear' &&
     audience?.restriction === 'only_listed_levels' &&
     audiencePoint?.section === 'eligibility' &&
     !pointIssue(audiencePoint) &&
@@ -480,7 +485,9 @@ export function classifyOverview(
       audience.levels,
     ) &&
     !overview.uncertainties.some((issue) =>
-      /\beligibil\w*\b|\baudience\b|\bstudy[ -]level\b/iu.test(issue),
+      /\b(?:audience|study[ -]levels?|enrollment status|non[- ]students?|who (?:can|may|is eligible)|alternative (?:routes?|eligibility))\b/iu.test(
+        issue,
+      ),
     );
   const matchesStudyLevel =
     hasStudyRestriction && profile.study_level

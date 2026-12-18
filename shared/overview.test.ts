@@ -173,6 +173,25 @@ describe('compact overview contracts', () => {
     expect(result.uncertainties.join(' ')).toContain('withheld');
     expect(normalizeOverview(result)).toEqual(result);
   });
+  it('retains stated enrollment when a semester is excluded from a calculation', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Applicants must be currently enrolled undergraduates with two regular semesters remaining, calculated without the fall semester.',
+      source_quote:
+        '학부 재학생 (가을 학기를 제외한 정규 잔여학기가 2학기 남은 경우)',
+    };
+    input.audience = {
+      levels: ['undergraduate'],
+      restriction: 'only_listed_levels',
+      other_conditions: true,
+      point: 2,
+    };
+    const result = normalizeOverview(input);
+    expect(result.audience).toEqual(input.audience);
+    expect(result.points[2]).toEqual(input.points[2]);
+    expect(result.uncertainties).toEqual([]);
+  });
   it('withholds an eligibility exclusion that drops a printed lookback period', () => {
     const input = overviewFixture();
     input.points[2] = {
@@ -369,6 +388,10 @@ describe('first-pass personal ranking', () => {
       other_conditions: true,
       point: 2,
     };
+    input.coverage = 'limited';
+    input.uncertainties = [
+      'Eligibility: it is unclear which fourth-year undergraduates the exclusion applies to.',
+    ];
     const profile = blankProfile();
     profile.categories.research = 'priority';
     profile.study_level = 'not_student';
