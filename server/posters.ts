@@ -8,6 +8,7 @@ import {
   posterSceneSchema,
   MAX_POSTERS_PER_PHOTO,
   normalizePosterScene,
+  type PosterImageSize,
   type PosterSceneResult,
 } from '../shared/posters.js';
 import type { AppConfig } from './config.js';
@@ -63,6 +64,22 @@ export async function loadPosterInstructions() {
   }
 }
 
+function coordinateGrid({ width, height }: PosterImageSize) {
+  // The clean photo remains the source for reading, cropping and edge fitting.
+  // The second view anchors the model's coordinates to the same image frame.
+  const marks = Array.from({ length: 9 }, (_, index) => {
+    const fraction = (index + 1) / 10;
+    const x = fraction * width;
+    const y = fraction * height;
+    return `<path d="M${x} 0V${height} M0 ${y}H${width}" stroke="#fff" opacity=".45" stroke-dasharray="9 9"/>
+      <path d="M${x - 1} 0V${height} M0 ${y - 1}H${width}" stroke="#111" opacity=".45" stroke-dasharray="9 9"/>
+      <text x="${x}" y="40">${fraction}</text><text x="3" y="${y}">${fraction}</text>`;
+  }).join('');
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif" font-weight="bold" font-size="34" fill="#fff" stroke="#111" stroke-width="2">${marks}</svg>`,
+  );
+}
+
 export function createPosterDetector(
   config: AppConfig,
   injected?: AnalysisProvider,
@@ -106,6 +123,10 @@ export function createPosterDetector(
       .jpeg({ quality: 90 })
       .toBuffer({ resolveWithObject: true });
     const bytes = prepared.data;
+    const gridded = await sharp(bytes)
+      .composite([{ input: coordinateGrid(prepared.info) }])
+      .jpeg({ quality: 90 })
+      .toBuffer();
     signal.throwIfAborted();
     let response;
     try {
@@ -119,11 +140,16 @@ export function createPosterDetector(
               content: [
                 {
                   type: 'input_text',
-                  text: 'Locate the notices and check what covers each sheet. Keep independently readable notices with edge-only overlap. Coordinates refer to this upright image.',
+                  text: 'Locate the notices and check what covers each sheet. Keep independently readable notices with edge-only overlap. Coordinates refer to this upright image. The second image is the same photo with a normalized coordinate grid drawn over it in 0.1 steps. Use the first image to identify paper and the second image to measure each visible paper edge. Before returning the numbers, check each candidate box against the grid labels.',
                 },
                 {
                   type: 'input_image',
                   image_url: `data:image/jpeg;base64,${bytes.toString('base64')}`,
+                  detail: config.imageDetail,
+                },
+                {
+                  type: 'input_image',
+                  image_url: `data:image/jpeg;base64,${gridded.toString('base64')}`,
                   detail: config.imageDetail,
                 },
               ],

@@ -88,6 +88,15 @@ describe('poster detection', () => {
     ).metadata();
     expect(meta).toMatchObject({ width: 1800, height: 2400 });
     expect(meta.orientation).toBeUndefined();
+    const grid = Buffer.from(
+      sent.input[1].content[2].image_url.split(',')[1],
+      'base64',
+    );
+    expect(await sharp(grid).metadata()).toMatchObject({
+      width: meta.width,
+      height: meta.height,
+    });
+    expect((await sharp(grid).stats()).channels[0].stdev).toBeGreaterThan(0);
     expect(sent.store).toBe(false);
     expect(sent.max_output_tokens).toBe(config.overview.maxOutputTokens);
     expect(result.result.scene).toEqual(posterFixture().scene);
