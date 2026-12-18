@@ -26,6 +26,7 @@ export function NoticeOverviewCard({
   entry,
   status,
   needsCheck,
+  priorityNote,
   source,
   disabled,
   loading,
@@ -41,6 +42,7 @@ export function NoticeOverviewCard({
   entry: InboxEntry;
   status: PosterStatus;
   needsCheck: boolean;
+  priorityNote?: string;
   source?: InboxEntry;
   disabled: boolean;
   loading: boolean;
@@ -228,6 +230,9 @@ export function NoticeOverviewCard({
           {status !== 'skippable' && showSummary && (
             <p className="inbox-summary">{summary.text}</p>
           )}
+          {priorityNote && (
+            <p className="inbox-summary muted">{priorityNote}</p>
+          )}
         </div>
       </div>
       {facts.length > 0 && (
@@ -316,7 +321,7 @@ export function NoticeOverviewCard({
             Source &amp; checks{warnings.length ? ` (${warnings.length})` : ''}
           </span>
         </button>
-        {status !== 'skippable' && (
+        {(status !== 'skippable' || priorityNote) && (
           <button
             className="inbox-card-action"
             type="button"

@@ -531,6 +531,12 @@ export function NoticeInbox({
                 selectedGroup.readingsDiffer ||
                 selectedGroup.reading.decision.needsCheck
               }
+              priorityNote={
+                selectedGroup.reading.decision.rule ===
+                'overview-study-level-mismatch'
+                  ? selectedGroup.reading.decision.explanation
+                  : undefined
+              }
               source={selectedBoard.source}
               disabled={
                 Boolean(detailId) || (!selectedGroup.entry.result && disabled)

@@ -320,6 +320,75 @@ describe('first-pass personal ranking', () => {
       needsCheck: true,
     });
   });
+  it('uses a stated graduate-only requirement before the category setting', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Only currently enrolled graduate students may apply.',
+      source_quote: '대학원 재학생만 지원 가능',
+    };
+    input.audience = {
+      levels: ['masters', 'doctoral'],
+      restriction: 'only_listed_levels',
+      other_conditions: false,
+      point: 2,
+    };
+    const profile = blankProfile();
+    profile.categories.research = 'priority';
+    profile.study_level = 'undergraduate';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'skippable',
+      rule: 'overview-study-level-mismatch',
+    });
+    profile.study_level = 'doctoral';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: false,
+    });
+    profile.study_level = null;
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: true,
+    });
+  });
+  it.each([
+    'unsupported wording',
+    'omitted doctoral level',
+    'unreadable eligibility',
+    'existing duty',
+  ])('keeps an important notice for review when there is %s', (scenario) => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Only currently enrolled graduate students may apply.',
+      source_quote: '대학원 재학생만 지원 가능',
+    };
+    input.audience = {
+      levels: ['masters', 'doctoral'],
+      restriction: 'only_listed_levels',
+      other_conditions: false,
+      point: 2,
+    };
+    const profile = blankProfile();
+    profile.categories.research = 'priority';
+    profile.study_level = 'undergraduate';
+    if (scenario === 'unsupported wording')
+      input.points[2].text =
+        'Undergraduates considering graduate study are welcome.';
+    if (scenario === 'omitted doctoral level') {
+      input.audience.levels = ['masters'];
+      profile.study_level = 'doctoral';
+    }
+    if (scenario === 'unreadable eligibility')
+      input.uncertainties = [
+        'Eligibility: part of the permitted audience is unreadable.',
+      ];
+    if (scenario === 'existing duty') input.follow_up = 'existing_duty';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: true,
+    });
+  });
   it.each([
     'limited',
     'uncertain',

@@ -649,6 +649,53 @@ describe('multiple-notice inbox', () => {
     expect(readOverview).toHaveBeenCalledTimes(3);
     expect(analyzeImage).not.toHaveBeenCalled();
   });
+  it('re-ranks an education-restricted poster after the study level changes without rereading it', async () => {
+    const p = props();
+    p.profile.categories.events = 'priority';
+    p.profile.study_level = 'masters';
+    const overview = overviewFixture('event');
+    overview.schedule = [];
+    overview.points.splice(1, 1);
+    overview.points[1] = {
+      section: 'eligibility',
+      text: 'Only current undergraduates may participate.',
+      source_quote: '학부 재학생만 참여 가능',
+    };
+    overview.audience = {
+      levels: ['undergraduate'],
+      restriction: 'only_listed_levels',
+      other_conditions: false,
+      point: 1,
+    };
+    vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 1 });
+    const view = render(<NoticeInbox {...p} />);
+    await add(['workshop.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'Read notice' }));
+    await screen.findByText('1 of 1 overviews ready');
+    openPoster();
+    expect(screen.getByRole('article')).toHaveAttribute(
+      'data-priority',
+      'skippable',
+    );
+    expect(
+      screen.getByText('Your study level is outside the stated eligibility.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View details' })).toBeVisible();
+    view.rerender(
+      <NoticeInbox
+        {...p}
+        profile={{ ...p.profile, study_level: 'undergraduate' }}
+      />,
+    );
+    expect(screen.getByRole('article')).toHaveAttribute(
+      'data-priority',
+      'important',
+    );
+    expect(
+      screen.queryByText('Your study level is outside the stated eligibility.'),
+    ).not.toBeInTheDocument();
+    expect(readOverview).toHaveBeenCalledOnce();
+  });
   it.each(['retry', 'remaining'])(
     'pauses on a real rate limit, preserves completed readings and clears the pause on %s',
     async (action) => {

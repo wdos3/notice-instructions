@@ -143,6 +143,10 @@ export function ProfileSettings({
           Potentially important, and Usually irrelevant makes it Can be skipped.
         </p>
         <p>
+          An optional opportunity can be skipped if the notice explicitly limits
+          participation to study levels other than yours.
+        </p>
+        <p>
           Not set leaves room for your more specific preferences. Reading
           warnings and expiry are shown separately.
         </p>

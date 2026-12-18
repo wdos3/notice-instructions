@@ -11,7 +11,10 @@ import {
 } from './profile.js';
 import { quotationIssue } from './evidence.js';
 import { reconcileOverviewSchedule } from './overviewSchedule.js';
-import { isFundingBenefit } from './relevance.js';
+import {
+  isFundingBenefit,
+  supportsStudyLevelRestriction,
+} from './relevance.js';
 import type { PriorityDecision } from './priority.js';
 
 export const overviewSectionSchema = z.enum([
@@ -459,6 +462,37 @@ export function classifyOverview(
     rule,
     needsCheck,
   });
+  const audience = overview.audience;
+  const audiencePoint = audience && overview.points[audience.point];
+  const hasStudyRestriction =
+    overview.status === 'readable' &&
+    overview.coverage === 'clear' &&
+    audience?.restriction === 'only_listed_levels' &&
+    audiencePoint?.section === 'eligibility' &&
+    !pointIssue(audiencePoint) &&
+    supportsStudyLevelRestriction(audiencePoint.text, audience.levels) &&
+    !overview.uncertainties.some((issue) =>
+      /\beligibil\w*\b|\baudience\b|\bstudy[ -]level\b/iu.test(issue),
+    );
+  const matchesStudyLevel =
+    hasStudyRestriction && profile.study_level
+      ? audience.levels.includes(profile.study_level)
+      : undefined;
+  if (
+    matchesStudyLevel === false &&
+    overview.purpose === 'opportunity' &&
+    sourcePurpose &&
+    !conditionalFollowup
+  )
+    return decision(
+      'skippable',
+      'Your study level is outside the stated eligibility.',
+      'overview-study-level-mismatch',
+    );
+  const eligibilityNeedsCheck =
+    !audience ||
+    audience.other_conditions ||
+    (audience.restriction !== 'open_to_everyone' && matchesStudyLevel !== true);
   const preference = category && profile.categories[category];
   if (category && preference && preference !== 'unset') {
     const level = {
@@ -480,8 +514,7 @@ export function classifyOverview(
         (preference === 'avoid' && obligation) ||
         feedback === 'unsure' ||
         profile.unresolved.length > 0 ||
-        !overview.audience ||
-        overview.audience.other_conditions,
+        eligibilityNeedsCheck,
     );
   }
   if (feedback === 'more')
@@ -627,7 +660,7 @@ export function classifyOverview(
       positive.preference === 'priority'
         ? 'overview-priority-match'
         : 'overview-possible-match',
-      uncertain || !overview.audience || overview.audience.other_conditions,
+      uncertain || eligibilityNeedsCheck,
     );
   }
   const broadAvoidance = [...topicSet].every(

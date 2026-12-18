@@ -98,6 +98,61 @@ export function isFundingBenefit(
     !/상금|페이백|캐시백|할인|추첨|상품권/u.test(item.source_quote)
   );
 }
+export function supportsStudyLevelRestriction(
+  text: string,
+  statedLevels: NonNullable<SourceRelevance['audience']>['levels'],
+) {
+  const currentStudents =
+    /\b(?:current(?:ly)?(?: enrolled)?|enrolled) students?\b/u;
+  const namedLevels =
+    /\bundergraduates?\b|\bmaster(?:s|’s|'s)?\b|\bdoctoral\b|\bph\.?d\b|\bgraduate students?\b|\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u;
+  // Other eligibility sentences can describe unrelated exclusions such as funding.
+  const wording = text
+    .normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .split(/(?<=[.;!?])\s+|\n+/u)
+    .filter(
+      (passage) => namedLevels.test(passage) || currentStudents.test(passage),
+    )
+    .join(' ');
+  const levels = new Set<NonNullable<UserProfile['study_level']>>();
+  if (/\bundergraduates?\b/u.test(wording)) levels.add('undergraduate');
+  if (/\bmaster(?:s|’s|'s)?\b/u.test(wording)) levels.add('masters');
+  if (/\bdoctoral\b|\bph\.?d\b/u.test(wording)) levels.add('doctoral');
+  if (/\bgraduate students?\b/u.test(wording)) {
+    levels.add('masters');
+    levels.add('doctoral');
+  }
+  if (
+    /\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u.test(
+      wording,
+    )
+  )
+    levels.add('not_student');
+  if (!levels.size && currentStudents.test(wording)) {
+    levels.add('undergraduate');
+    levels.add('masters');
+    levels.add('doctoral');
+  }
+  return (
+    /\benrolled\b|\bcurrent(?:ly)?\b|\bonly\b|\brestricted\b|\bmust be\b|\bundergraduate students?\b|\beligible applicants\b/u.test(
+      wording,
+    ) &&
+    levels.size > 0 &&
+    levels.size === new Set(statedLevels).size &&
+    statedLevels.every((level) => levels.has(level)) &&
+    !/\b(?:expected|prospective|considering|graduating|graduates|alumni|preferred|preference|encouraged|recommended|equivalent)\b/u.test(
+      wording,
+    ) &&
+    !/\b(?:not|except|excluding|ineligible|cannot|can't|neither)\b/u.test(
+      wording.replace(
+        /\bnot (?:currently )?(?:a )?students?\b/gu,
+        'nonstudent',
+      ),
+    )
+  );
+}
+
 export function supportedRelevance(analysis: Analysis) {
   const metadata = analysis.relevance;
   if (!metadata) return null;
@@ -160,46 +215,11 @@ export function supportedRelevance(analysis: Analysis) {
     .filter((item) => audience?.item_keys.includes(`fact:${item.id}`))
     .map((item) => item.text.toLocaleLowerCase('en'))
     .join(' ');
-  if (audienceValid && audience?.restriction === 'only_listed_levels') {
-    // Ignore unrelated exclusions (for example duplicate funding), while keeping
-    // negations or prospective status in study-level statements conservative.
-    const texts = audienceText
-      .split(/(?<=[.;!?])\s+|\n+/u)
-      .filter((text) =>
-        /\bundergraduates?\b|\bmaster(?:s|’s|'s)?\b|\bdoctoral\b|\bph\.?d\b|\bgraduate students?\b|\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u.test(
-          text,
-        ),
-      )
-      .join(' ');
-    const levels = new Set<string>();
-    if (/\bundergraduates?\b/u.test(texts)) levels.add('undergraduate');
-    if (/\bmaster(?:s|’s|'s)?\b/u.test(texts)) levels.add('masters');
-    if (/\bdoctoral\b|\bph\.?d\b/u.test(texts)) levels.add('doctoral');
-    if (/\bgraduate students?\b/u.test(texts)) {
-      levels.add('masters');
-      levels.add('doctoral');
-    }
-    if (
-      /\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?student\b/u.test(texts)
-    )
-      levels.add('not_student');
-    audienceValid =
-      /\benrolled\b|\bcurrent(?:ly)?\b|\bonly\b|\brestricted\b|\bundergraduate students?\b/u.test(
-        texts,
-      ) &&
-      levels.size > 0 &&
-      levels.size === new Set(audience.levels).size &&
-      audience.levels.every((level) => levels.has(level)) &&
-      !/\bexpected\b|\bprospective\b|\bconsidering\b|\bgraduating\b/u.test(
-        texts,
-      ) &&
-      !/\bnot\b|\bexcept\b|\bexcluding\b|\bineligible\b|\bcannot\b|\bcan't\b|\bneither\b/u.test(
-        texts.replace(
-          /\bnot (?:currently )?(?:a )?students?\b/gu,
-          'nonstudent',
-        ),
-      );
-  }
+  if (audienceValid && audience?.restriction === 'only_listed_levels')
+    audienceValid = supportsStudyLevelRestriction(
+      audienceText,
+      audience.levels,
+    );
   if (audienceValid && audience?.restriction === 'open_to_everyone')
     audienceValid =
       /\banyone\b|\beveryone\b|\bopen to all\b|\bno eligibility restrictions\b/u.test(
