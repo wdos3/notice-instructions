@@ -9,6 +9,7 @@ import {
 } from '../../shared/profile';
 import { interpretPreferences } from '../api';
 import { applicableDrafts } from '../profile';
+import { PriorityPresets } from './PriorityPresets';
 
 const preferenceOptions = [
   { value: 'unset', label: 'Not set' },
@@ -135,6 +136,14 @@ export function ProfileSettings({
         Optional. Nothing is assumed from an empty field. Your profile is saved
         on this device.
       </p>
+      <PriorityPresets
+        profile={profile}
+        onLoad={(savedProfile) => {
+          cancel();
+          setRequestError(null);
+          onChange(savedProfile);
+        }}
+      />
       <details className="profile-help">
         <summary>How your choices affect ranking</summary>
         <p>

@@ -1,12 +1,75 @@
 import { test, expect, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { demos, fact } from '../../shared/fixtures';
 import { blankProfile } from '../../shared/profile';
+import { overviewFixture } from '../overviewFixture';
+import { posterFixture } from '../posterFixture';
 import { openNoticeDetails } from './noticeDetails';
 
 async function openProfile(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('.settings-profile > summary').click();
 }
+
+test('loading a saved priority preset updates the badge of a scanned poster', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-08-15T12:00:00Z'));
+  let readings = 0;
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), live_available: true },
+    });
+  });
+  await page.route('**/api/posters', (route) =>
+    route.fulfill({ json: posterFixture() }),
+  );
+  await page.route('**/api/overview', (route) => {
+    readings++;
+    return route.fulfill({
+      json: { overview: overviewFixture('event'), timing_ms: 1 },
+    });
+  });
+  await page.goto('/');
+  await openProfile(page);
+  const events = page.getByLabel('Events and activities', { exact: true });
+  const name = page.getByLabel('Preset name');
+  const save = page.getByRole('button', { name: 'Save preset', exact: true });
+  await events.selectOption('priority');
+  await name.fill('Campus events');
+  await save.click();
+  await events.selectOption('avoid');
+  await name.fill('Job search');
+  await save.click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+  const buffer = await sharp({
+    create: { width: 160, height: 240, channels: 3, background: '#eee' },
+  })
+    .png()
+    .toBuffer();
+  await page.getByLabel('Upload notice image').setInputFiles({
+    name: 'welcome.png',
+    mimeType: 'image/png',
+    buffer,
+  });
+  await page.getByRole('button', { name: 'Read notice', exact: true }).click();
+  const poster = page.locator('.inbox-poster-region');
+  await expect(poster).toHaveAttribute('data-priority', 'skippable');
+
+  await openProfile(page);
+  await page
+    .getByLabel('Saved presets')
+    .selectOption({ label: 'Campus events' });
+  await page.getByRole('button', { name: 'Load preset' }).click();
+  await expect(events).toHaveValue('priority');
+  await expect(page.getByText('Loaded “Campus events”.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(poster).toHaveAttribute('data-priority', 'important');
+  expect(readings).toBe(1);
+});
 
 test('Save settings confirms device persistence without applying drafts, and can retry storage failures', async ({
   page,

@@ -92,6 +92,75 @@ describe('optional profile settings', () => {
       goals: [],
     });
   });
+  it('saves separate presets, loads the full priority setup after remount, and updates a named preset', () => {
+    const active = blankProfile();
+    active.categories.research = 'priority';
+    active.study_level = 'masters';
+    active.notes = 'I need paid AI research.';
+    active.goals = [
+      {
+        label: 'Paid AI research',
+        category: 'research',
+        preference: 'priority',
+        keywords: ['AI'],
+        requires_funding: true,
+      },
+    ];
+    const feedback = [{ key: 'a'.repeat(64), value: 'less' }];
+    localStorage.setItem(
+      PROFILE_STORAGE_KEY,
+      JSON.stringify({ version: 1, profile: active, feedback }),
+    );
+
+    const settings = render(<Editor />);
+    const research = () => screen.getByLabelText('Research opportunities');
+    const studyLevel = () =>
+      screen.getByLabelText('Current study level (optional)');
+    const name = () => screen.getByLabelText('Preset name');
+    fireEvent.change(name(), { target: { value: ' Research setup ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Saved “Research setup”.',
+    );
+
+    fireEvent.change(research(), { target: { value: 'avoid' } });
+    fireEvent.change(studyLevel(), { target: { value: 'not_student' } });
+    fireEvent.change(name(), { target: { value: 'Career setup' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    settings.unmount();
+    render(<Editor />);
+
+    const selectPreset = (key: string) =>
+      fireEvent.change(screen.getByLabelText('Saved presets'), {
+        target: { value: key },
+      });
+    selectPreset('research setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Load preset' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Loaded “Research setup”.',
+    );
+    expect(research()).toHaveValue('priority');
+    expect(studyLevel()).toHaveValue('masters');
+    expect(JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY)!)).toEqual({
+      version: 1,
+      profile: active,
+      feedback,
+    });
+
+    fireEvent.change(research(), { target: { value: 'interested' } });
+    fireEvent.change(name(), { target: { value: 'Research setup' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update preset' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Updated “Research setup”.',
+    );
+    selectPreset('career setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Load preset' }));
+    expect(research()).toHaveValue('avoid');
+    expect(studyLevel()).toHaveValue('not_student');
+    selectPreset('research setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Load preset' }));
+    expect(research()).toHaveValue('interested');
+  });
   it('sends only explicitly submitted notes and keeps interpreted drafts inactive until reviewed', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(interpreted));
     vi.stubGlobal('fetch', fetcher);
