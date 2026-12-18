@@ -105,21 +105,34 @@ export function supportsStudyLevelRestriction(
   const currentStudents =
     /\b(?:current(?:ly)?(?: enrolled)?|enrolled) students?\b/u;
   const namedLevels =
-    /\bundergraduates?\b|\bmaster(?:s|’s|'s)?\b|\bdoctoral\b|\bph\.?d\b|\bgraduate students?\b|\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u;
-  // Other eligibility sentences can describe unrelated exclusions such as funding.
-  const wording = text
-    .normalize('NFKC')
-    .toLocaleLowerCase('en')
-    .split(/(?<=[.;!?])\s+|\n+/u)
+    /\bundergraduates?\b|\bmaster(?:s|’s|'s)?\b|\bdoctoral\b|\bph\.?d\b|\bgraduate (?:students?|applicants?)\b|\bnon[- ]students?\b|\bnot (?:currently )?(?:a )?students?\b/u;
+  const eligibility = text.normalize('NFKC').toLocaleLowerCase('en');
+  if (
+    /\bopen to (?:anyone|everyone|the public)\b|\b(?:graduates|alumni|staff|faculty|the public|anyone|everyone) (?:may|can|are eligible to) (?:also )?(?:apply|participate|join)\b/u.test(
+      eligibility,
+    )
+  )
+    return false;
+  const wording = eligibility
+    .split(/(?<=[.!?])\s+|[;\n]+/u)
     .filter(
       (passage) => namedLevels.test(passage) || currentStudents.test(passage),
     )
+    .filter((passage) => {
+      // A standalone exclusion narrows the listed audience without adding a path into it.
+      return (
+        !/\b(?:are|is) (?:excluded|ineligible)[.!]?$/u.test(passage.trim()) ||
+        /\b(?:but|except|unless|can|may|eligible|apply|qualify)\b/u.test(
+          passage,
+        )
+      );
+    })
     .join(' ');
   const levels = new Set<NonNullable<UserProfile['study_level']>>();
   if (/\bundergraduates?\b/u.test(wording)) levels.add('undergraduate');
   if (/\bmaster(?:s|’s|'s)?\b/u.test(wording)) levels.add('masters');
   if (/\bdoctoral\b|\bph\.?d\b/u.test(wording)) levels.add('doctoral');
-  if (/\bgraduate students?\b/u.test(wording)) {
+  if (/\bgraduate (?:students?|applicants?)\b/u.test(wording)) {
     levels.add('masters');
     levels.add('doctoral');
   }

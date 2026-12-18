@@ -649,23 +649,27 @@ describe('multiple-notice inbox', () => {
     expect(readOverview).toHaveBeenCalledTimes(3);
     expect(analyzeImage).not.toHaveBeenCalled();
   });
-  it('re-ranks an education-restricted poster after the study level changes without rereading it', async () => {
+  it('shows an expired student-only poster as skippable for a non-student without rereading it', async () => {
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'));
     const p = props();
     p.profile.categories.events = 'priority';
-    p.profile.study_level = 'masters';
+    p.profile.study_level = 'undergraduate';
     const overview = overviewFixture('event');
-    overview.schedule = [];
-    overview.points.splice(1, 1);
     overview.points[1] = {
+      section: 'deadlines',
+      text: 'Apply by November 30, 2026',
+      source_quote: '2026년 11월 30일까지 신청',
+    };
+    overview.points[2] = {
       section: 'eligibility',
-      text: 'Only current undergraduates may participate.',
-      source_quote: '학부 재학생만 참여 가능',
+      text: 'Only currently enrolled students may participate.',
+      source_quote: '재학생만 참여 가능',
     };
     overview.audience = {
-      levels: ['undergraduate'],
+      levels: ['undergraduate', 'masters', 'doctoral'],
       restriction: 'only_listed_levels',
       other_conditions: false,
-      point: 1,
+      point: 2,
     };
     vi.mocked(readOverview).mockResolvedValue({ overview, timing_ms: 1 });
     const view = render(<NoticeInbox {...p} />);
@@ -675,25 +679,25 @@ describe('multiple-notice inbox', () => {
     openPoster();
     expect(screen.getByRole('article')).toHaveAttribute(
       'data-priority',
+      'expired',
+    );
+    expect(
+      screen.queryByText('Your study level is outside the stated eligibility.'),
+    ).not.toBeInTheDocument();
+    view.rerender(
+      <NoticeInbox
+        {...p}
+        profile={{ ...p.profile, study_level: 'not_student' }}
+      />,
+    );
+    expect(screen.getByRole('article')).toHaveAttribute(
+      'data-priority',
       'skippable',
     );
     expect(
       screen.getByText('Your study level is outside the stated eligibility.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'View details' })).toBeVisible();
-    view.rerender(
-      <NoticeInbox
-        {...p}
-        profile={{ ...p.profile, study_level: 'undergraduate' }}
-      />,
-    );
-    expect(screen.getByRole('article')).toHaveAttribute(
-      'data-priority',
-      'important',
-    );
-    expect(
-      screen.queryByText('Your study level is outside the stated eligibility.'),
-    ).not.toBeInTheDocument();
     expect(readOverview).toHaveBeenCalledOnce();
   });
   it.each(['retry', 'remaining'])(

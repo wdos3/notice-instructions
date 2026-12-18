@@ -470,7 +470,15 @@ export function classifyOverview(
     audience?.restriction === 'only_listed_levels' &&
     audiencePoint?.section === 'eligibility' &&
     !pointIssue(audiencePoint) &&
-    supportsStudyLevelRestriction(audiencePoint.text, audience.levels) &&
+    supportsStudyLevelRestriction(
+      overview.points
+        .filter(
+          (point) => point.section === 'eligibility' && !pointIssue(point),
+        )
+        .map((point) => point.text)
+        .join('\n'),
+      audience.levels,
+    ) &&
     !overview.uncertainties.some((issue) =>
       /\beligibil\w*\b|\baudience\b|\bstudy[ -]level\b/iu.test(issue),
     );

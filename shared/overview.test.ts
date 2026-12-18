@@ -351,6 +351,47 @@ describe('first-pass personal ranking', () => {
       needsCheck: true,
     });
   });
+  it('combines eligibility for separate student tracks without treating excluded groups as eligible', () => {
+    const input = overviewFixture();
+    input.points[2] = {
+      section: 'eligibility',
+      text: 'Undergraduate applicants must meet enrollment and grade requirements; prospective master’s students are excluded.',
+      source_quote: '학부 재학생으로 성적 기준 충족. 석사 진학 예정자 제외.',
+    };
+    input.points.push({
+      section: 'eligibility',
+      text: 'Master’s and doctoral applicants must be enrolled in a designated research lab.',
+      source_quote: '지정 연구실 석사 또는 박사 과정에 재학 중인 자.',
+    });
+    input.audience = {
+      levels: ['undergraduate', 'masters', 'doctoral'],
+      restriction: 'only_listed_levels',
+      other_conditions: true,
+      point: 2,
+    };
+    const profile = blankProfile();
+    profile.categories.research = 'priority';
+    profile.study_level = 'not_student';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'skippable',
+      rule: 'overview-study-level-mismatch',
+    });
+    profile.study_level = 'masters';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: true,
+    });
+    input.points.push({
+      section: 'eligibility',
+      text: 'Alumni may also apply.',
+      source_quote: '졸업생도 지원할 수 있습니다.',
+    });
+    profile.study_level = 'not_student';
+    expect(classifyOverview(input, profile)).toMatchObject({
+      level: 'important',
+      needsCheck: true,
+    });
+  });
   it.each([
     'unsupported wording',
     'omitted doctoral level',
