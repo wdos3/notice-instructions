@@ -317,22 +317,23 @@ test('compact overview cards line up fact rows, distinguish deadlines and show b
   const icons = important
     .getByRole('list', { name: 'Key notice facts' })
     .locator('svg');
-  await expect(icons).toHaveCount(3);
+  await expect(icons).toHaveCount(2);
   await expect(icons.first()).toHaveClass(/lucide-calendar-days/);
-  const [date, time, place] = await Promise.all(
+  const [date, place] = await Promise.all(
     (await icons.all()).map((icon) => icon.boundingBox()),
   );
-  expect(date!.x).toBe(time!.x);
-  expect(time!.x).toBe(place!.x);
-  expect(date!.y).toBeLessThan(time!.y);
-  expect(time!.y).toBeLessThan(place!.y);
+  expect(date!.x).toBe(place!.x);
+  expect(date!.y).toBeLessThan(place!.y);
+  await expect(
+    important.getByRole('button', { name: 'Sep 19, 2026 · 9:00 AM–12:00 PM' }),
+  ).toBeVisible();
   await expect(important.getByText(/days? left|Due today/)).toHaveCount(0);
 
   await closeOverview(page);
   await showPoster(page, placement.title);
   const application = page.getByRole('article', { name: placement.title });
   const applicationDate = application.getByRole('button', {
-    name: 'Apply by Sep 20, 2026 7 days left',
+    name: 'Apply by Sep 20, 2026 · 18:00 7 days left',
     exact: true,
   });
   await expect(applicationDate.getByText('7 days left')).toBeVisible();
@@ -576,6 +577,14 @@ test('expired posters share one appearance and skipped posters stay skipped at t
     overview.compact_facts = [{ kind: 'date', text: date, point: 1 }];
     if (time)
       overview.compact_facts.push({ kind: 'time', text: time, point: 1 });
+    if (priority === 'skippable') {
+      overview.points[2] = {
+        section: 'eligibility',
+        text: 'Only film-club members can register.',
+        source_quote: 'Only film-club members can register.',
+      };
+      overview.audience = null;
+    }
     if (title === notices[3].title) {
       expect(form.get('include_schedule')).toBe('true');
       overview.schedule = [
@@ -592,6 +601,13 @@ test('expired posters share one appearance and skipped posters stay skipped at t
           date: 'Dec 8, 2026',
           time: '18:00',
           source_quote: 'Second round closes Dec 8, 2026 at 18:00',
+        },
+        {
+          kind: 'event',
+          label: 'Training period',
+          date: 'Dec 14–18, 2026',
+          time: '09:30–17:30',
+          source_quote: 'Training: Dec 14–18, 2026, 09:30–17:30',
         },
       ];
     }
@@ -652,13 +668,19 @@ test('expired posters share one appearance and skipped posters stay skipped at t
       await expect(article.getByText('Expired', { exact: true })).toHaveCount(
         0,
       );
-    if (status === 'skippable')
+    if (status === 'skippable') {
       await expect(article.locator('.inbox-badge')).toHaveText(
         'Can be skipped',
       );
+      await expect(
+        article.getByRole('button', {
+          name: 'Only film-club members can register.',
+        }),
+      ).toBeVisible();
+    }
     if (index === 1)
       await expect(
-        dialog.getByText('Round 2 applications: Nov 30–Dec 6, 2026', {
+        dialog.getByText('Round 2 applications: Nov 30–Dec 6, 2026 · 23:59', {
           exact: true,
         }),
       ).toBeVisible();
@@ -674,8 +696,16 @@ test('expired posters share one appearance and skipped posters stay skipped at t
 
   const lastOpen = await showPoster(page, notices[3].title);
   const facts = lastOpen.getByRole('list', { name: 'Key notice facts' });
-  await expect(facts.getByText('First round: Dec 7, 2026')).toBeVisible();
-  await expect(facts.getByText('Second round: Dec 8, 2026')).toBeVisible();
+  await expect(facts.getByRole('listitem')).toHaveCount(3);
+  await expect(
+    facts.getByText('First round: Dec 7, 2026 · 12:00'),
+  ).toBeVisible();
+  await expect(
+    facts.getByText('Second round: Dec 8, 2026 · 18:00'),
+  ).toBeVisible();
+  await expect(
+    facts.getByText('Training period: Dec 14–18, 2026 · 09:30–17:30'),
+  ).toBeVisible();
   await expect(facts.getByText('Deadline passed')).toBeVisible();
   const dueBadge = facts
     .locator('.inbox-deadline-badge')

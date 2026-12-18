@@ -239,11 +239,29 @@ describe('multiple-notice inbox', () => {
       text: 'Apply by September 20 at 18:00',
       source_quote: '신청 9월 20일 18:00까지',
     };
-    overview.points.push({
-      section: 'locations',
-      text: 'Visit the student hall',
-      source_quote: '학생회관',
-    });
+    overview.points[2] = {
+      section: 'eligibility',
+      text: 'Applicants must be enrolled undergraduate students.',
+      source_quote: '재학 중인 학부생만 지원 가능',
+    };
+    overview.audience = {
+      levels: ['undergraduate'],
+      restriction: 'only_listed_levels',
+      other_conditions: true,
+      point: 2,
+    };
+    overview.points.push(
+      {
+        section: 'locations',
+        text: 'Visit the student hall',
+        source_quote: '학생회관',
+      },
+      {
+        section: 'eligibility',
+        text: 'Advance consultation is required before registering.',
+        source_quote: '신청 전에 사전 상담 필수',
+      },
+    );
     overview.compact_facts = [
       { kind: 'date', text: 'Apply by Sep 20', point: 1 },
       { kind: 'time', text: '18:00', point: 1 },
@@ -269,10 +287,23 @@ describe('multiple-notice inbox', () => {
     expect(
       screen.queryByText('Next steps apply only if you choose to join.'),
     ).not.toBeInTheDocument();
-    for (const name of ['Apply by Sep 20', '18:00', 'Student hall']) {
-      const button = within(card).getByRole('button', { name });
+    const facts = within(card).getByRole('list', { name: 'Key notice facts' });
+    const date = within(facts).getByRole('button', {
+      name: /^Apply by Sep 20.* · 18:00/,
+    });
+    for (const button of [
+      date,
+      within(facts).getByRole('button', { name: 'Student hall' }),
+    ]) {
       expect(button.querySelector('svg')).not.toBeNull();
     }
+    expect(within(facts).queryByRole('button', { name: '18:00' })).toBeNull();
+    expect(
+      within(facts).getByRole('button', { name: overview.points[2].text }),
+    ).toBeVisible();
+    expect(
+      within(facts).getByRole('button', { name: overview.points[5].text }),
+    ).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
     const source = within(card).getByRole('button', {
       name: 'Source & checks',
@@ -285,7 +316,7 @@ describe('multiple-notice inbox', () => {
     ).toBeVisible();
     expect(within(card).getByText('신청 9월 20일 18:00까지')).toBeVisible();
     expect(analyzeImage).not.toHaveBeenCalled();
-    fireEvent.click(within(card).getByRole('button', { name: '18:00' }));
+    fireEvent.click(date);
     await waitFor(() => expect(p.onOpen).toHaveBeenCalledOnce());
     expect(p.onOpen.mock.calls[0][0].target).toBe('deadlines');
     fireEvent.click(within(card).getByRole('button', { name: 'Student hall' }));

@@ -9,16 +9,32 @@ import {
   Info,
   LoaderCircle,
   MapPin,
+  Users,
 } from 'lucide-react';
 import {
   overviewPoints,
   readableOverviewPoints,
+  type Overview,
   type OverviewSection,
 } from '../../shared/overview';
 import { supplementalOverviewPoints } from '../../shared/noticeGroups';
 import type { InboxEntry } from '../useNoticeInbox';
 import type { overviewTiming } from '../overviewDate';
 import { posterStatuses, type PosterStatus } from '../posterStatus';
+
+function isRestriction(
+  point: { section: OverviewSection; index: number },
+  audience: Overview['audience'],
+) {
+  return (
+    point.section === 'eligibility' &&
+    !(
+      audience?.point === point.index &&
+      audience.restriction === 'open_to_everyone' &&
+      !audience.other_conditions
+    )
+  );
+}
 
 export function NoticeOverviewCard({
   entry,
@@ -63,17 +79,29 @@ export function NoticeOverviewCard({
     (point) => point.section === 'locations' && point.index !== fallback?.index,
   );
   const fallbackPoints = [
-    ...(fallback && fallback.index !== summary?.index ? [fallback] : []),
+    ...(fallback &&
+    fallback.section !== 'eligibility' &&
+    fallback.index !== summary?.index
+      ? [fallback]
+      : []),
     ...(location ? [location] : []),
   ];
-  const compactFacts = overview.compact_facts?.length
-    ? overview.compact_facts.map((fact) => ({
-        ...fact,
-        target:
-          fact.kind === 'location'
-            ? ('locations' as const)
-            : ('deadlines' as const),
-      }))
+  const compact = overview.compact_facts ?? [];
+  const compactDate = compact.find(({ kind }) => kind === 'date');
+  const matchingTime = compact.find(
+    ({ kind, point }) => kind === 'time' && point === compactDate?.point,
+  );
+  const compactFacts = compact.length
+    ? compact
+        .filter((fact) => fact !== matchingTime)
+        .map((fact) => ({
+          ...fact,
+          time: fact === compactDate ? matchingTime?.text : undefined,
+          target:
+            fact.kind === 'location'
+              ? ('locations' as const)
+              : ('deadlines' as const),
+        }))
     : fallbackPoints.map((point) => ({
         kind:
           point.section === 'deadlines'
@@ -82,29 +110,21 @@ export function NoticeOverviewCard({
               ? 'location'
               : 'detail',
         text: `${point.text}${/[.!?]$/.test(point.text) ? '' : '.'}`,
+        time: undefined,
         target: point.section,
       }));
+  const restrictions = candidates.filter((point) =>
+    isRestriction(point, overview.audience),
+  );
   const facts = [
-    ...timing.schedule.flatMap(({ item, date, pastDateLabel }) => [
-      {
-        kind: 'date',
-        text: `${item.label}: ${date.text}`,
-        target: 'deadlines' as const,
-        date,
-        pastDateLabel,
-      },
-      ...(item.time
-        ? [
-            {
-              kind: 'time',
-              text: item.time,
-              target: 'deadlines' as const,
-              date: null,
-              pastDateLabel: null,
-            },
-          ]
-        : []),
-    ]),
+    ...timing.schedule.map(({ item, date, pastDateLabel }) => ({
+      kind: 'date',
+      text: `${item.label}: ${date.text}`,
+      time: item.time,
+      target: 'deadlines' as const,
+      date,
+      pastDateLabel,
+    })),
     ...compactFacts.flatMap((fact) => {
       const isDate = fact.kind === 'date' || fact.kind === 'schedule';
       if (timing.schedule.length && (isDate || fact.kind === 'time')) return [];
@@ -118,7 +138,15 @@ export function NoticeOverviewCard({
         },
       ];
     }),
-  ];
+    ...restrictions.map(({ text }) => ({
+      kind: 'restriction',
+      text,
+      time: undefined,
+      target: 'eligibility' as const,
+      date: null,
+      pastDateLabel: null,
+    })),
+  ].filter(({ kind }) => status !== 'skippable' || kind === 'restriction');
   const showSummary =
     summary &&
     summary.text.toLocaleLowerCase() !== overview.title.toLocaleLowerCase() &&
@@ -144,6 +172,10 @@ export function NoticeOverviewCard({
     entry,
     relatedEntries,
     (item) => item.overview!.overview,
+  ).filter(({ item, point }) =>
+    point.section === 'eligibility'
+      ? isRestriction(point, item.overview!.overview.audience)
+      : status !== 'skippable',
   );
   const category = overview.topics[0]?.category;
   const topic = category ? category[0].toUpperCase() + category.slice(1) : null;
@@ -197,7 +229,7 @@ export function NoticeOverviewCard({
           )}
         </div>
       </div>
-      {status !== 'skippable' && facts.length > 0 && (
+      {facts.length > 0 && (
         <ul className="inbox-facts" aria-label="Key notice facts">
           {facts.map((fact, index) => {
             const isDate = fact.kind === 'date' || fact.kind === 'schedule';
@@ -211,7 +243,9 @@ export function NoticeOverviewCard({
                   ? Clock3
                   : fact.kind === 'location'
                     ? MapPin
-                    : Info;
+                    : fact.kind === 'restriction'
+                      ? Users
+                      : Info;
             return (
               <li key={`${fact.kind}:${index}`}>
                 <button
@@ -221,7 +255,12 @@ export function NoticeOverviewCard({
                 >
                   <Icon size={16} aria-hidden="true" />
                   <span className="inbox-fact-value">
-                    <span>{fact.text}</span>{' '}
+                    <span>
+                      {fact.text}
+                      {fact.time &&
+                        !fact.text.includes(fact.time) &&
+                        ` · ${fact.time}`}
+                    </span>{' '}
                     {(date?.expired || daysLeft !== null) && (
                       <span
                         className="inbox-deadline-badge"
@@ -242,7 +281,7 @@ export function NoticeOverviewCard({
           })}
         </ul>
       )}
-      {status !== 'skippable' && supplemental.length > 0 && (
+      {supplemental.length > 0 && (
         <ul className="inbox-facts" aria-label="Additional notice facts">
           {supplemental.map(({ item, point }) => (
             <li key={`${item.id}:${point.index}`}>
@@ -251,7 +290,11 @@ export function NoticeOverviewCard({
                 disabled={disabled}
                 onClick={() => onOpen(point.section, item)}
               >
-                <Info size={16} aria-hidden="true" />
+                {point.section === 'eligibility' ? (
+                  <Users size={16} aria-hidden="true" />
+                ) : (
+                  <Info size={16} aria-hidden="true" />
+                )}
                 <span>{point.text}</span>
               </button>
             </li>
@@ -298,7 +341,7 @@ export function NoticeOverviewCard({
             {issue}
           </p>
         ))}
-        {overview.audience ? (
+        {overview.audience || restrictions.length > 0 ? (
           <p>Eligibility: check the stated conditions.</p>
         ) : (
           <p>Eligibility was not established in this overview.</p>
