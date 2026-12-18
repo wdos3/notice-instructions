@@ -212,8 +212,12 @@
   gap: 0.5rem;
 }
 
-.profile-preset-row + .profile-preset-row {
-  margin-top: 0.75rem;
+.profile-preset-picker {
+  margin-bottom: 0.75rem;
+}
+
+.profile-preset-actions {
+  margin-top: 0.5rem;
 }
 
 .profile-preset-row > label {

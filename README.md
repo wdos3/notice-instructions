@@ -8,7 +8,7 @@ UniVis helps international students read photographed campus notices and decide 
 2. Tap a numbered outline to see a poster's overview. The app shows priority, dates, locations, and source checks where available. Copies of the same notice can share a number within a photo.
 3. Open **View details** for eligibility, benefits, deadlines, application steps, and document checklists. **Save instructions** keeps the result and its source image in this browser.
 
-Priority uses optional preferences. In **Settings → Your priorities**, save named presets to switch between sets of preferences in this browser. Check the source before relying on a deadline or eligibility requirement, especially when the app flags uncertain text. The demo notices use sample data and work without an API key.
+Priority uses optional preferences. In **Settings → Your priorities**, save named presets to switch between sets of preferences in this browser. Select a preset to load it, rename it, remove it, or overwrite it with your current preferences. Check the source before relying on a deadline or eligibility requirement, especially when the app flags uncertain text. The demo notices use sample data and work without an API key.
 
 ## Run locally
 

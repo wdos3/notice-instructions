@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { userProfileSchema, type UserProfile } from '../../shared/profile';
 
@@ -11,6 +11,7 @@ const presetsSchema = z.array(
   }),
 );
 type Preset = z.infer<typeof presetsSchema>[number];
+type PresetEdit = { selected: string; message: string } | { error: string };
 const nameKey = (name: string) => name.trim().toLocaleLowerCase('en');
 
 function readPresets(): { presets: Preset[]; error: string | null } {
@@ -36,9 +37,13 @@ export function PriorityPresets({
 }) {
   const [stored, setStored] = useState(readPresets);
   const [name, setName] = useState('');
+  const [renameName, setRenameName] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
   const [result, setResult] = useState<{ text: string; error?: boolean }>();
+  const nameInput = useRef<HTMLInputElement>(null);
   const preset = stored.presets.find((item) => nameKey(item.name) === selected);
+  const renaming = renameName !== null && Boolean(preset);
+  const formName = renaming ? renameName : name;
   const updating = stored.presets.some(
     (item) => nameKey(item.name) === nameKey(name),
   );
@@ -52,30 +57,88 @@ export function PriorityPresets({
     return () => window.removeEventListener('storage', refresh);
   }, []);
 
-  const savePreset = () => {
-    const presetName = name.trim();
-    if (!presetName) return;
-    const key = nameKey(presetName);
+  const editPresets = (edit: (presets: Preset[]) => PresetEdit) => {
     // Read the latest list so saving here keeps presets added by another tab.
-    const { presets } = readPresets();
-    const snapshot = { name: presetName, profile };
-    const existing = presets.findIndex((item) => nameKey(item.name) === key);
-    if (existing === -1) presets.push(snapshot);
-    else presets[existing] = snapshot;
+    const latest = readPresets();
+    const presets = [...latest.presets];
+    const change = edit(presets);
+    if ('error' in change) {
+      setStored(latest);
+      setResult({ text: change.error, error: true });
+      return false;
+    }
     try {
       const saved = presetsSchema.parse(presets);
       localStorage.setItem(storageKey, JSON.stringify(saved));
       setStored({ presets: saved, error: null });
-      setSelected(key);
-      setName('');
-      setResult({
-        text: `${existing === -1 ? 'Saved' : 'Updated'} “${presetName}”.`,
-      });
+      setSelected(change.selected);
+      setResult({ text: change.message });
+      return true;
     } catch {
       setResult({
-        text: 'The preset could not be saved on this device.',
+        text: 'The preset changes could not be saved in this browser.',
         error: true,
       });
+      return false;
+    }
+  };
+
+  const savePreset = () => {
+    const presetName = name.trim();
+    if (!presetName) return;
+    const key = nameKey(presetName);
+    if (
+      editPresets((presets) => {
+        const existing = presets.findIndex(
+          (item) => nameKey(item.name) === key,
+        );
+        if (updating !== (existing !== -1))
+          return {
+            error: 'The saved presets changed. Review the list and try again.',
+          };
+        const snapshot = { name: presetName, profile };
+        if (existing === -1) presets.push(snapshot);
+        else presets[existing] = snapshot;
+        return {
+          selected: key,
+          message: `${existing === -1 ? 'Saved' : 'Updated'} “${presetName}”.`,
+        };
+      })
+    )
+      setName('');
+  };
+
+  const editSelected = (action: 'rename' | 'overwrite' | 'remove') => {
+    const newName = renameName?.trim() ?? '';
+    if (action === 'rename' && !newName) return;
+    if (
+      editPresets((presets) => {
+        const index = presets.findIndex(
+          (item) => nameKey(item.name) === selected,
+        );
+        if (index === -1)
+          return { error: 'That preset is no longer available.' };
+        const current = presets[index];
+        if (action === 'overwrite') {
+          presets[index] = { ...current, profile };
+          return { selected, message: `Updated “${current.name}”.` };
+        }
+        if (action === 'remove') {
+          presets.splice(index, 1);
+          return { selected: '', message: `Removed “${current.name}”.` };
+        }
+        const key = nameKey(newName);
+        if (
+          key !== selected &&
+          presets.some((item) => nameKey(item.name) === key)
+        )
+          return { error: 'A preset already uses that name.' };
+        presets[index] = { ...current, name: newName };
+        return { selected: key, message: `Renamed to “${newName}”.` };
+      })
+    ) {
+      setRenameName(null);
+      if (action === 'remove') nameInput.current?.focus();
     }
   };
 
@@ -87,57 +150,110 @@ export function PriorityPresets({
         setup.
       </p>
       {stored.presets.length > 0 && (
-        <div className="profile-preset-row">
-          <label>
-            Saved presets
-            <select
-              value={preset ? selected : ''}
-              onChange={(event) => setSelected(event.target.value)}
+        <div className="profile-preset-picker">
+          <div className="profile-preset-row">
+            <label>
+              Saved presets
+              <select
+                value={preset ? selected : ''}
+                onChange={(event) => {
+                  setSelected(event.target.value);
+                  setRenameName(null);
+                  setResult(undefined);
+                }}
+              >
+                <option value="">Choose a preset</option>
+                {stored.presets.map((item) => (
+                  <option key={nameKey(item.name)} value={nameKey(item.name)}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={!preset}
+              onClick={() => {
+                if (!preset) return;
+                onLoad(preset.profile);
+                setResult({ text: `Loaded “${preset.name}”.` });
+              }}
             >
-              <option value="">Choose a preset</option>
-              {stored.presets.map((item) => (
-                <option key={nameKey(item.name)} value={nameKey(item.name)}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={!preset}
-            onClick={() => {
-              if (!preset) return;
-              onLoad(preset.profile);
-              setResult({ text: `Loaded “${preset.name}”.` });
-            }}
-          >
-            Load preset
-          </button>
+              Load preset
+            </button>
+          </div>
+          {preset && (
+            <div className="profile-actions profile-preset-actions">
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => editSelected('overwrite')}
+              >
+                Overwrite preset
+              </button>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => {
+                  setRenameName(preset.name);
+                  setResult(undefined);
+                  nameInput.current?.focus();
+                }}
+              >
+                Rename preset
+              </button>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => editSelected('remove')}
+              >
+                Remove preset
+              </button>
+            </div>
+          )}
         </div>
       )}
       <form
         className="profile-preset-row"
         onSubmit={(event) => {
           event.preventDefault();
-          savePreset();
+          if (renaming) editSelected('rename');
+          else savePreset();
         }}
       >
         <label>
-          Preset name
+          {renaming ? 'New preset name' : 'Preset name'}
           <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+            ref={nameInput}
+            value={formName}
+            onChange={(event) => {
+              if (renaming) setRenameName(event.target.value);
+              else setName(event.target.value);
+            }}
             maxLength={maxNameLength}
           />
         </label>
         <button
           className="secondary-button"
           type="submit"
-          disabled={!name.trim()}
+          disabled={!formName.trim()}
         >
-          {updating ? 'Update preset' : 'Save preset'}
+          {renaming ? 'Save name' : updating ? 'Update preset' : 'Save preset'}
         </button>
+        {renaming && (
+          <button
+            className="text-button"
+            type="button"
+            onClick={() => {
+              setRenameName(null);
+              setResult(undefined);
+              nameInput.current?.focus();
+            }}
+          >
+            Cancel rename
+          </button>
+        )}
       </form>
       {stored.error && (
         <p role="alert" className="profile-error">

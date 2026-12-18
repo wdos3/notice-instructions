@@ -161,6 +161,68 @@ describe('optional profile settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load preset' }));
     expect(research()).toHaveValue('interested');
   });
+  it('renames, overwrites, and removes the selected preset without creating a duplicate', () => {
+    const view = render(<Editor />);
+    const research = () => screen.getByLabelText('Research opportunities');
+    const select = () => screen.getByLabelText('Saved presets');
+    const button = (name: string) => screen.getByRole('button', { name });
+    const save = (name: string, priority: string) => {
+      fireEvent.change(research(), { target: { value: priority } });
+      fireEvent.change(screen.getByLabelText('Preset name'), {
+        target: { value: name },
+      });
+      fireEvent.click(button('Save preset'));
+    };
+    save('Research setup', 'priority');
+    save('Career setup', 'avoid');
+    fireEvent.change(select(), { target: { value: 'research setup' } });
+
+    fireEvent.click(button('Rename preset'));
+    const newName = screen.getByLabelText('New preset name');
+    expect(newName).toHaveFocus();
+    fireEvent.change(newName, { target: { value: 'career setup' } });
+    fireEvent.click(button('Save name'));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'A preset already uses that name.',
+    );
+    fireEvent.change(newName, { target: { value: 'Graduate research' } });
+    fireEvent.click(button('Save name'));
+    expect(select()).toHaveValue('graduate research');
+    expect(
+      screen.queryByRole('option', { name: 'Research setup' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(button('Load preset'));
+    expect(research()).toHaveValue('priority');
+
+    fireEvent.change(research(), { target: { value: 'interested' } });
+    expect(screen.getByLabelText('Preset name')).toHaveValue('');
+    fireEvent.click(button('Overwrite preset'));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Updated “Graduate research”.',
+    );
+    expect(
+      screen.getAllByRole('option', { name: 'Graduate research' }),
+    ).toHaveLength(1);
+    fireEvent.change(select(), { target: { value: 'career setup' } });
+    fireEvent.click(button('Remove preset'));
+    expect(research()).toHaveValue('interested');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed “Career setup”.',
+    );
+
+    view.unmount();
+    render(<Editor />);
+    expect(
+      screen.queryByRole('option', { name: 'Career setup' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('option', { name: 'Graduate research' }),
+    ).toHaveLength(1);
+    fireEvent.change(research(), { target: { value: 'unset' } });
+    fireEvent.change(select(), { target: { value: 'graduate research' } });
+    fireEvent.click(button('Load preset'));
+    expect(research()).toHaveValue('interested');
+  });
   it('sends only explicitly submitted notes and keeps interpreted drafts inactive until reviewed', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(interpreted));
     vi.stubGlobal('fetch', fetcher);
