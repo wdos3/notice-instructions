@@ -226,6 +226,20 @@ function pointIssue(point: Overview['points'][number]): string | null {
   return null;
 }
 
+function quotedAge(text: string, quote: string): boolean {
+  const ages = text.match(/\d+/gu);
+  if (!ages) return false;
+  const expressions = quote
+    .normalize('NFKC')
+    .match(
+      /(?<!\d)\d{1,3}(?:\s*[–—~～-]\s*\d{1,3})?\s*(?:세|살|歳|岁|歲|years?\s+old\b|or\s+(?:older|younger)\b)|(?:\bages?\b\s*:?|\baged\b|\bmust be at least\b)\s*\d{1,3}(?:\s*(?:[–—~-]|to)\s*\d{1,3})?/giu,
+    );
+  const quoted = new Set(
+    expressions?.flatMap((item) => item.match(/\d+/gu) ?? []),
+  );
+  return ages.every((age) => quoted.has(age));
+}
+
 export function normalizeOverview(input: unknown): Overview {
   const value = overviewSchema.parse(input);
   const references = [
@@ -302,6 +316,9 @@ export function normalizeOverview(input: unknown): Overview {
       )
         value.eligibility_summary[key] = null;
     }
+    const age = value.eligibility_summary.age;
+    if (age && !quotedAge(age.text, value.points[age.point].source_quote))
+      value.eligibility_summary.age = null;
   }
   if (value.compact_facts) {
     const kinds = new Set<string>();

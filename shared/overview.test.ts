@@ -34,6 +34,24 @@ describe('compact overview contracts', () => {
       education_employment: null,
     });
   });
+  it('does not turn an edition number or trip duration into an eligibility age', () => {
+    const overview = overviewFixture();
+    overview.points[2] = {
+      section: 'eligibility',
+      text: 'University students are welcome on the 18-day study trip.',
+      source_quote: '18기 대학생 유럽건축기행, 17박18일',
+    };
+    overview.eligibility_summary = {
+      age: { text: '18+', point: 2 },
+      citizenship: null,
+      foreigners: null,
+      education_employment: { text: 'University students', point: 2 },
+    };
+    expect(normalizeOverview(overview).eligibility_summary).toEqual({
+      ...overview.eligibility_summary,
+      age: null,
+    });
+  });
   it('keeps distinct schedule options and withholds unquoted years', () => {
     const input = overviewFixture();
     const first = {
